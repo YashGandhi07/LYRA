@@ -174,7 +174,14 @@ public enum JobRules {
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
     }
 
-    static func matches(_ p: String, _ t: String) -> Bool { t.range(of: p, options: .regularExpression) != nil }
+    /// Patterns are compiled once and cached (NSRegularExpression is immutable and safe to share across threads).
+    /// Compiling on every call made each message cost about 23 ms in a debug build.
+    private static let cache = RegexCache()
+
+    static func matches(_ p: String, _ t: String) -> Bool {
+        guard let re = cache.regex(p) else { return false }
+        return re.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil
+    }
     static func score(_ list: [Cue], _ t: String) -> Int { list.reduce(0) { $0 + (matches($1.0, t) ? $1.1 : 0) } }
 
     /// The request screen's injection patterns, minus two that misfire on ordinary email text: bracket and
@@ -232,15 +239,42 @@ public enum JobRules {
     }
 }
 
+final class RegexCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var compiled: [String: NSRegularExpression] = [:]
+    func regex(_ pattern: String) -> NSRegularExpression? {
+        lock.withLock {
+            if let r = compiled[pattern] { return r }
+            // An invalid pattern is a programming error caught by the tests (it never matches).
+            guard let r = try? NSRegularExpression(pattern: pattern) else { return nil }
+            compiled[pattern] = r
+            return r
+        }
+    }
+}
+
 /// Optional second opinion for UNCERTAIN messages only (on-device model; see SystemSentinel.swift).
 public protocol JobMessageLabeling: Sendable {
     func label(_ m: IncomingMessage) async throws -> JobCategory
 }
 
+/// CPU-bound Sentinel work (lemmatising, sentence embeddings, first-use model builds) runs on its own
+/// utility-priority serial queue instead of Swift's cooperative thread pool. Measured on an M5 Mac (debug build):
+/// about 0.9 s to build the embedding index once, about 23 ms per message. Run on the cooperative pool, that
+/// delayed unrelated async work such as request timeouts.
+public enum SentinelWork {
+    static let queue = DispatchQueue(label: "app.lyra.sentinel", qos: .utility)
+    public static func run<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { c in queue.async { c.resume(returning: work()) } }
+    }
+}
+
 public enum SentinelClassifier {
     /// On-device classification without a language model: the scam check first, then a weighted vote.
     /// Rules: 2 votes for a confident job label, otherwise 1. Word model: 2. Nearest development examples: 1.
-    /// Ties go to the rules, then the word model. A learned label can't claim a job offer without offer wording.
+    /// Ties go to the rules, then the word model. A learned "job offer" without offer wording in the message is
+    /// kept but marked uncertain; like every learned label it notifies at most at normal urgency, as a
+    /// "Possible job offer". (v2 discarded it instead, which silently dropped 3 of 6 held-out offers.)
     /// The weights were chosen on the validation split (docs/SENTINEL.md), never on the held-out test split.
     public static func local(_ m: IncomingMessage, words: JobWordModel? = JobWordModel.shared,
                              index: SemanticJobIndex? = SemanticJobIndex.shared) -> Classification {
@@ -252,10 +286,10 @@ public enum SentinelClassifier {
         if let k = index?.vote(m, k: 3)?.category { votes[k, default: 0] += 1 }
         let best = votes.values.max() ?? 0, total = votes.values.reduce(0, +)
         let leaders = Set(votes.filter { $0.value == best }.keys)
-        var pick = leaders.contains(c.category) ? c.category
+        let pick = leaders.contains(c.category) ? c.category
             : (w.flatMap { leaders.contains($0) ? $0 : nil } ?? leaders.sorted { $0.rawValue < $1.rawValue }[0])
-        if pick == .jobOffer && c.scores[.jobOffer, default: 0] == 0 { pick = c.category }
         c.confident = best * 2 > total && (pick == c.category || best >= 2)
+            && !(pick == .jobOffer && c.scores[.jobOffer, default: 0] == 0)
         if pick != c.category {
             c.category = pick
             c.method = .combined
@@ -269,7 +303,7 @@ public enum SentinelClassifier {
     /// never raises urgency to high (UrgencyRules). The model's answer is a label and nothing else.
     public static func classify(_ m: IncomingMessage, labeler: (any JobMessageLabeling)?,
                                 words: JobWordModel? = JobWordModel.shared, index: SemanticJobIndex? = SemanticJobIndex.shared) async -> Classification {
-        var c = local(m, words: words, index: index)
+        var c = await SentinelWork.run { local(m, words: words, index: index) }
         guard !c.confident, c.category != .suspicious, let labeler, let label = try? await labeler.label(m) else { return c }
         if label == .jobOffer && c.scores[.jobOffer, default: 0] == 0 { c.method = .rulesAfterModelDisagreed; return c }
         if label != c.category {

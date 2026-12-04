@@ -67,6 +67,12 @@ public struct SentinelEvaluation: Sendable {
         evaluate(data) { SentinelClassifier.local($0, words: words, index: index) }
     }
 
+    /// Same as `local`, but run on the Sentinel work queue (off the cooperative thread pool).
+    public static func localOffPool(_ data: [LabeledMessage], words: JobWordModel? = JobWordModel.shared,
+                                    index: SemanticJobIndex? = SemanticJobIndex.shared) async -> SentinelEvaluation {
+        await SentinelWork.run { local(data, words: words, index: index) }
+    }
+
     public static func evaluate(_ data: [LabeledMessage], _ classify: (IncomingMessage) -> Classification) -> SentinelEvaluation {
         SentinelEvaluation(rows: data.map { lm in
             let m = lm.message

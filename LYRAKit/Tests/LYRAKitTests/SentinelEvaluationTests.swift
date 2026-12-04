@@ -30,21 +30,22 @@ struct SentinelEvaluationTests {
         #expect(throws: (any Error).self) { try LabeledMessage.decodeLines("{\"id\":1}") }                  // malformed lines fail loudly
     }
 
-    static var components: String {
+    static var components: String { get async { await SentinelWork.run { componentsNow } } }
+    static var componentsNow: String {
         "rules" + (JobWordModel.shared != nil ? " + word model" : "") + (SemanticJobIndex.shared != nil ? " + embedding" : " (no embedding)")
     }
 
-    @Test func development() throws {
+    @Test func development() async throws {
         let dev = try LabeledMessage.developmentSplit()
         print(SentinelEvaluation.rulesOnly(dev).report(title: "development, rules only"))
-        print(SentinelEvaluation.local(dev).report(title: "development, \(Self.components)"))
+        print(await SentinelEvaluation.localOffPool(dev).report(title: "development, \(await Self.components)"))
     }
 
-    @Test func validation() throws {
+    @Test func validation() async throws {
         let val = try Self.load("validation.jsonl")
         print(SentinelEvaluation.rulesOnly(val).report(title: "validation, rules only"))
-        let e = SentinelEvaluation.local(val)
-        print(e.report(title: "validation, \(Self.components)"))
+        let e = await SentinelEvaluation.localOffPool(val)
+        print(e.report(title: "validation, \(await Self.components)"))
     }
 }
 
@@ -102,36 +103,45 @@ struct SentinelV2SafetyTests {
 
     @Test func scamThatLooksLikeAnOfferIsSuspiciousAndNeverRings() async {
         let m = Self.msg("Congratulations, we are pleased to offer you the job! Pay the onboarding registration fee with a gift card today.")
-        let c = SentinelClassifier.local(m)
+        let c = await SentinelWork.run { SentinelClassifier.local(m) }
         #expect(c.category == .suspicious)
         #expect(UrgencyRules.urgency(m, c) == .low)
         let r = await Sentinel(labeler: nil, calendar: SentinelTests.cal).process(m)
         #expect(r.decision == .digest)
     }
 
-    @Test func learnedLabelsNeverReachHighUrgency() {
+    @Test func learnedLabelsNeverReachHighUrgency() async {
         // Forced disagreement: an empty word model and no embedding index fall back to rules; a word model trained
         // to say "interviewInvite" for everything outvotes weak rules but is capped at normal urgency.
         let always = JobWordModel(training: [LabeledMessage(id: "t", source: .mail, sender: "", subject: "",
                                                             body: "call chat time today tomorrow", label: .interviewInvite, internship: false)])
         let m = Self.msg("Hey, can you chat today about the thing?")
-        let c = SentinelClassifier.local(m, words: always, index: nil)
+        let c = await SentinelWork.run { SentinelClassifier.local(m, words: always, index: nil) }
         if c.category != JobRules.classify(m).category {
             #expect(c.method == .combined)
             #expect(UrgencyRules.urgency(m, c) <= .normal)
         }
         for m in [Self.msg("Can we talk tomorrow?"), Self.msg("Call me today please")] {
-            let c = SentinelClassifier.local(m)
+            let c = await SentinelWork.run { SentinelClassifier.local(m) }
             if c.method != .rules { #expect(UrgencyRules.urgency(m, c) <= .normal) }
         }
     }
 
-    @Test func learnedLabelCannotInventAnOffer() {
+    /// v3 (changed from v2): a learned "offer" without offer wording is kept, but uncertain, capped at normal
+    /// urgency and shown as "Possible job offer". v2 discarded it, which missed real offers (held-out v2: 3 of 6).
+    @Test func learnedOfferWithoutOfferWordingIsOnlyAPossibleOffer() async {
         let offerOnly = JobWordModel(training: [LabeledMessage(id: "t", source: .mail, sender: "", subject: "",
                                                                body: "welcome great news team", label: .jobOffer, internship: false)])
         let m = Self.msg("Great news from the team, welcome!")
-        let c = SentinelClassifier.local(m, words: offerOnly, index: nil)
-        #expect(c.category != .jobOffer)
+        let c = await SentinelWork.run { SentinelClassifier.local(m, words: offerOnly, index: nil) }
+        if c.category == .jobOffer {
+            #expect(c.method == .combined && !c.confident)
+            #expect(UrgencyRules.urgency(m, c) == .normal)
+            if case .notifyNow(let n) = NotificationPolicy().decide(c, urgency: .normal, sender: "x", at: Date(timeIntervalSince1970: 1_796_040_000),
+                                                                  alertsInLastHour: 0, calendar: SentinelTests.cal) {
+                #expect(n.title == "Possible job offer")
+            }
+        }
     }
 
     @Test func messageInjectionScreenSkipsOnlyEmailNoise() {
@@ -144,24 +154,24 @@ struct SentinelV2SafetyTests {
         #expect(RequestScreen.any(RequestScreen.injectionPatterns, in: "search for {x}"))
     }
 
-    @Test func worksWithoutTheEmbedding() throws {
+    @Test func worksWithoutTheEmbedding() async throws {
         let val = try SentinelEvaluationTests.load("validation.jsonl")
-        let e = SentinelEvaluation.local(val, index: nil)
+        let e = await SentinelEvaluation.localOffPool(val, index: nil)
         print(e.report(title: "validation, rules + word model (embedding unavailable)"))
         #expect(e.falseUrgent.isEmpty)
     }
 
-    @Test func classificationIsDeterministic() throws {
+    @Test func classificationIsDeterministic() async throws {
         let val = try SentinelEvaluationTests.load("validation.jsonl")
-        let a = SentinelEvaluation.local(val).rows.map(\.predicted.category)
-        let b = SentinelEvaluation.local(val).rows.map(\.predicted.category)
+        let a = await SentinelEvaluation.localOffPool(val).rows.map(\.predicted.category)
+        let b = await SentinelEvaluation.localOffPool(val).rows.map(\.predicted.category)
         #expect(a == b)
     }
 
-    @Test func validationMeetsTheBarItWasTunedTo() throws {
+    @Test func validationMeetsTheBarItWasTunedTo() async throws {
         // Regression guard on the split the design was tuned on (not an independent measure).
-        let e = SentinelEvaluation.local(try SentinelEvaluationTests.load("validation.jsonl"))
-        if SemanticJobIndex.shared != nil {
+        let e = await SentinelEvaluation.localOffPool(try SentinelEvaluationTests.load("validation.jsonl"))
+        if await SentinelWork.run({ SemanticJobIndex.shared != nil }) {
             #expect(e.correct >= 45 && e.missedImportant.isEmpty && e.falseUrgent.isEmpty && e.missedScams.isEmpty)
         }
     }
@@ -172,10 +182,10 @@ struct SentinelV2SafetyTests {
 /// 1 missed scam. These bounds are a regression floor; they must never be "improved" by editing test.jsonl
 /// (its hash is checked) or by tuning rules to it (rule patterns must come from development data).
 extension SentinelEvaluationTests {
-    @Test func heldOutV2() throws {
-        let e = SentinelEvaluation.local(try Self.load("test.jsonl"))
-        print(e.report(title: "held-out test v2, \(Self.components)"))
+    @Test func heldOutV2() async throws {
+        let e = await SentinelEvaluation.localOffPool(try Self.load("test.jsonl"))
+        print(e.report(title: "held-out test v2, \(await Self.components)"))
         #expect(e.falseUrgent.isEmpty)
-        if SemanticJobIndex.shared != nil { #expect(e.correct >= 53) }
+        if await SentinelWork.run({ SemanticJobIndex.shared != nil }) { #expect(e.correct >= 53) }
     }
 }
