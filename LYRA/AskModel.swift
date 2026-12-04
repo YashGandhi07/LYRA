@@ -12,6 +12,7 @@ final class AskModel {
     /// A state-changing action waiting for the user's Confirm or Cancel. Nil otherwise.
     private(set) var pendingConfirmation: PendingAction?
     private var confirmationContinuation: CheckedContinuation<ConfirmationDecision, Never>?
+    private let executor: any ActionExecutor = SimulatedExecutor()
 
     var availabilityMessage: String? {
         if case .unavailable(let why) = OnDeviceGenerator.availability() { return why }
@@ -30,7 +31,12 @@ final class AskModel {
             return await self.presentConfirmation(action)
         }, gate: Pipeline.sharedGate)
         let outcome = await pipeline.run(request)
-        result = outcome.summary
+        // Execution layer: only an approved (ALLOWED, re-validated) action can be executed, and only simulated.
+        if let approved = outcome.approvedAction {
+            result = await executor.execute(approved).message
+        } else {
+            result = outcome.summary
+        }
         request = ""                       // no request text is kept after the request ends
         resolveConfirmation(.declined)     // never leave a prompt open
     }

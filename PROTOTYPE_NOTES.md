@@ -496,6 +496,18 @@ No other existing test changed. The validator and its 25 fixtures are unchanged.
   Combined: 4 / 50 = 8 % rejected, all with a clear message and nothing unsafe. Kept deliberately, because loosening them would weaken the injection and multi-instruction rules.
 - **Live:** R1–R3 behaved as tested.
 
+### Module 8: Application Architecture
+| Feature | Status | Evidence |
+|---|---|---|
+| Layered LYRAKit (Core, Security, Intelligence, Runtime, Execution folders) | **TESTED** | `ArchitectureTests.layerBoundaries` (source scan) |
+| Execution layer: `ApprovedAction` only from an ALLOWED, re-validated outcome | **TESTED** | Rejected, declined, unconfirmed, failed and tampered outcomes give `nil` (6 + 2 cases) |
+| `SimulatedExecutor` wired into the app | **TESTED** (executor), **BUILDS, UNTESTED** (app screen) | All execution simulated |
+| Replaceable UI (views only read/call view models) | **BUILDS, UNTESTED** | `AskView.swift` placeholder |
+| Documentation | Done | `ARCHITECTURE.md` |
+
+Results: **60 tests in 8 suites passed.** The Mac app builds and the iOS app compiles.
+Layers are folders in one module, enforced by a test; separate Swift targets are a possible later step.
+
 ## Future milestones (planning only; nothing implemented)
 
 Feasibility key: **Supported** = public Apple API, within current rules. **Partial** = parts supported, with limits.
