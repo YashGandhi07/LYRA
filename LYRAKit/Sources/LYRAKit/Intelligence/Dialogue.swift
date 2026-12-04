@@ -69,7 +69,7 @@ public enum ReplyGuard {
     ]
 
     /// Plain, short, safe text for display or speech. Never interpreted as a request.
-    public static func sanitize(_ raw: String) -> String {
+    public static func sanitize(_ raw: String, maxCharacters: Int = ReplyGuard.maxCharacters) -> String {
         var s = String(String.UnicodeScalarView(raw.unicodeScalars.filter {
             !($0.properties.generalCategory == .control && $0 != "\n") && $0.properties.generalCategory != .format
         }))
@@ -81,6 +81,7 @@ public enum ReplyGuard {
             return "I can't do things from a chat reply. If you'd like me to do something, ask directly, like “Search for …”, and I'll check it first."
         }
         if s.count > maxCharacters {
+            let maxCharacters = maxCharacters
             let cut = String(s.prefix(maxCharacters))
             if let end = cut.lastIndex(where: { ".!?".contains($0) }) { s = String(cut[...end]) } else { s = cut + "…" }
         }

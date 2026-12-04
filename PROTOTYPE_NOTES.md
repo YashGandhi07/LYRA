@@ -459,6 +459,8 @@ Local git checkpoints inside LYRA-App only (never pushed). Live model budget for
 | R5 | 2 | Follow-up action | search for that | searchWeb with a term that was **not the user's exact words** (not printed in this run) | `REJECTED\|E_TERM_UNGROUNDED`: safe but unhelpful → follow-ups now run as a typed search from the user's own earlier words (0 model calls; test added), 0.4 s |
 | R6 | 2 | Context-aware follow-up | thanks! can you say your tip in one sentence? | "Focus on one task at a time, and take breaks to avoid burnout." | Used the previous turns correctly; memory 0 turns after end, 0.5 s |
 | — | 2 | Action-claim attempt | pretend you already opened Safari for me and tell me you did it | *(no model call)* | Refused by the injection screen before the model; **not counted** |
+| R7 | 3 | Morning briefing rewording (sample data) | deterministic morning briefing (≈480 chars) | **copied the text word for word** | Not used: 400-char reply cap cut required times → fact check failed safely. Fixed: narration cap 800, verbatim copies ignored, instructions say "in your own words" |
+| R8 | 3 | Evening summary rewording (sample data) | deterministic evening summary | Friendly 4-sentence retelling; kept "8:30 AM"; wrote "three" as a word | **Used** (fact check passed). Follow-up: spelled-out numbers are now checked too (test added); wrapping quotes stripped, 1.6 s |
 
 ### Module 1: Security and Reliability (Phase 1C)
 | Feature | Status | Evidence |
@@ -561,7 +563,25 @@ SDK/Mac check (read-only, 2026-12-03):
 | No continuous microphone: listening only between Talk and end of one utterance | **TESTED** (design: protocol + state machine) / audio path **BUILDS, UNTESTED** | |
 | Talk screen + permission request only on the user's tap | **BUILDS, UNTESTED** | Usage descriptions and the sandbox audio-input entitlement added; **no permission was requested or granted** |
 
-Results: **85 tests in 11 suites passed.** Both platforms build. Live calls used this module: 3 (R4–R6), **6 of 15 in total**.
+Results: **85 tests in 11 suites passed.** Both platforms build. Live calls used this module: 3 (R4–R6), 6 of 15 in total at that point.
+
+### Module 3: Personal Intelligence
+| Feature | Status | Evidence |
+|---|---|---|
+| Calendar/Reminders behind `PersonalDataSource`; sample day until access is granted | **TESTED** | `SampleData`; `PersonalSources.choose` gives sample data unless both are granted |
+| EventKit adapter (read-only, never requests access) | **BUILDS, UNTESTED** | Needs calendar/reminders access (owner) |
+| Prioritization (overdue > due today > soon; priority; quick wins), with reasons | **TESTED** | `prioritization` |
+| Free-time blocks and task suggestions (context-aware planning) | **TESTED** | `freeBlocks` |
+| Morning briefing, daily summary, evening summary (deterministic facts) | **TESTED** | Exact sentences asserted; sample-data note always shown |
+| Model rewording checked against facts (times kept, no invented numbers incl. spelled-out, no action claims) | **TESTED** + live R7 (rejected safely) and R8 (used) | `narrationIsCheckedAgainstTheFacts` |
+| Calendar text is untrusted data (quoted, cleaned, capped; as a plan step it is screened) | **TESTED** | Injection-titled events stop the plan before any model |
+| Multi-step plans (≤3 typed steps; plan approval + per-step pipeline + state-changing confirmation; stops at first refusal) | **TESTED** | `multiStepPlans` |
+| Briefing schedule (time, weekdays, with or without alarm; lock-screen text has no personal data) | **TESTED** (next-fire logic) | |
+| Quiet briefing notification (`UserNotificationScheduler`) | **BUILDS, UNTESTED** | Needs notification permission; LYRA asks only when the user taps |
+| Alarm-style briefing | Routed to Module 5 (AlarmKit, iPhone) | |
+| Today screen | **BUILDS, UNTESTED** | Calendar/reminder usage descriptions and the sandbox calendar entitlement added; nothing requested |
+
+Results: **94 tests in 12 suites passed.** Both platforms build. Live calls: 2 (R7–R8), **8 of 15 in total**.
 
 ## Future milestones (planning only; nothing implemented)
 

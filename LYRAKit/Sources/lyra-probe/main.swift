@@ -19,6 +19,28 @@ if args == ["--voice-check"] {
     exit(frames.frames > 0 ? 0 : 1)
 }
 
+// --briefing morning|evening: sample-data briefing, reworded by the on-device model (one call), then checked.
+if args.count == 2, args[0] == "--briefing", let kind = Briefing.Kind(rawValue: args[1]) {
+    struct Capture: BriefingRephrasing {
+        let inner = OnDeviceBriefingRephraser()
+        func rephrase(_ b: Briefing) async throws -> String {
+            let raw = try await inner.rephrase(b)
+            print("model raw:    \(raw.replacingOccurrences(of: "\n", with: " "))")
+            return raw
+        }
+    }
+    var cal = Calendar(identifier: .gregorian); cal.timeZone = .current
+    let now = cal.date(bySettingHour: kind == .evening ? 21 : 7, minute: kind == .evening ? 0 : 30, second: 0, of: Date())!
+    let b = try await BriefingBuilder.build(kind, source: SampleData(day: now, calendar: cal), now: now, calendar: cal)
+    print("facts text:   \(b.text)")
+    let t0 = Date()
+    let n = await BriefingNarrator.narrate(b, with: Capture())
+    print("used model:   \(n.usedModel)")
+    print("final:        \(n.text)")
+    print("seconds:      \(String(format: "%.1f", Date().timeIntervalSince(t0)))")
+    exit(0)
+}
+
 // --chat "turn 1" ["turn 2" ...]: a typed conversation through DialogueSession (one model call per
 // conversational turn; action turns go through the full pipeline; nothing executes).
 if args.first == "--chat", args.count >= 2 {

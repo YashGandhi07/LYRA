@@ -280,6 +280,9 @@
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "LYRA listens only while you hold Talk, to hear your request. Audio stays on this device and is never saved.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "LYRA turns your voice into text on this device. Nothing is sent to a server or saved.";
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = YES;
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "LYRA reads today's events for your schedule and briefings. Nothing leaves this device or is changed.";
+				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "LYRA reads your reminders to prioritise tasks in briefings. Nothing leaves this device or is changed.";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -316,6 +319,9 @@
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "LYRA listens only while you hold Talk, to hear your request. Audio stays on this device and is never saved.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "LYRA turns your voice into text on this device. Nothing is sent to a server or saved.";
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = YES;
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "LYRA reads today's events for your schedule and briefings. Nothing leaves this device or is changed.";
+				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "LYRA reads your reminders to prioritise tasks in briefings. Nothing leaves this device or is changed.";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
