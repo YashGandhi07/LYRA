@@ -26,10 +26,10 @@ final class AskModel {
         }
         isWorking = true
         defer { isWorking = false }
-        let pipeline = Pipeline(confirmer: ClosureConfirmation { [weak self] action in
+        let pipeline = Pipeline.forApp(confirmer: ClosureConfirmation { [weak self] action in
             guard let self else { return .declined }
             return await self.presentConfirmation(action)
-        }, gate: Pipeline.sharedGate)
+        })
         let outcome = await pipeline.run(request)
         // Execution layer: only an approved (ALLOWED, re-validated) action can be executed, and only simulated.
         if let approved = outcome.approvedAction {

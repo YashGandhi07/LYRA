@@ -508,6 +508,20 @@ No other existing test changed. The validator and its 25 fixtures are unchanged.
 Results: **60 tests in 8 suites passed.** The Mac app builds and the iOS app compiles.
 Layers are folders in one module, enforced by a test; separate Swift targets are a possible later step.
 
+### Module 7: Energy and Privacy
+| Feature | Status | Evidence |
+|---|---|---|
+| Thermal check before each request (serious/critical → `E_THERMAL`) | **TESTED** | Phase 1B tests |
+| **Live** thermal stop: overheating during a model call cancels it at once | **TESTED** (scripted watch) | serious and critical both stop a 5 s call in < 2 s, gate released. Real notifications (`SystemEnergyWatch`) **BUILDS, UNTESTED**, since the Mac can't be made hot safely (no stress testing, by rule) |
+| Low Power Mode limits (200 chars / 8 s) | **TESTED** | Phase 1B tests |
+| Bounded AI: process-wide cap of 20 model calls/minute (`CallBudget`), no queue, no retry | **TESTED** | 5 requests with a budget of 3 → 3 allowed, 2 `E_RATE_LIMITED`; screened requests use no budget |
+| Temporary memory (`EphemeralStore`: TTL, capacity, clear, memory only) | **TESTED** | Expiry, capacity and clear tests |
+| No permanent storage, network, iCloud, background timers or loops in LYRAKit | **TESTED** (source scan) | `noPersistentStorageOrNetworkInLYRAKit`, `noBackgroundLoopsOrTimers` |
+| Diagnostic redaction (`Privacy.redact`) | **TESTED** | |
+| App and "Ask LYRA" use `Pipeline.forApp` (shared gate, shared budget, live energy watch) | **BUILDS, UNTESTED** | |
+
+Results: **68 tests in 9 suites passed.** Both platforms build. No live model calls were used for this module.
+
 ## Future milestones (planning only; nothing implemented)
 
 Feasibility key: **Supported** = public Apple API, within current rules. **Partial** = parts supported, with limits.

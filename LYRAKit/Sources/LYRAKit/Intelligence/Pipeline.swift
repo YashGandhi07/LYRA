@@ -56,6 +56,7 @@ public struct Outcome: Sendable {
             return "I can't do that yet. I can search the web, check your schedule, or open Safari." + nothing
         case "E_APP", "E_APP_UNGROUNDED": return "For now I can only open Safari." + nothing
         case "E_BUSY": return "I'm still finishing your previous request. Please try again in a moment." + nothing
+        case "E_RATE_LIMITED": return "I've answered a lot of requests in the last minute, so I'm pausing briefly to save energy. Please try again shortly." + nothing
         case "E_THERMAL": return "Your device is too warm right now, so I've paused AI requests. Please try again in a few minutes." + nothing
         case "E_UNAVAILABLE": return (verdict.split(separator: "|", maxSplits: 2).dropFirst(2).first.map(String.init) ?? "Apple Intelligence is unavailable.") + nothing
         case "E_TIMEOUT": return "That took too long, so I stopped." + nothing
@@ -79,6 +80,8 @@ public struct Pipeline: Sendable {
     let confirmer: any ActionConfirming
     let gate: RequestGate
     let limits: PipelineLimits
+    let watch: any EnergyWatching
+    let budget: CallBudget?
 
     /// - Parameters: every dependency is injectable, so tests never reach the real model or device state.
     ///   The defaults are the real ones; `gate` defaults to a new gate, so share one `Pipeline` (see `shared`)
@@ -88,13 +91,26 @@ public struct Pipeline: Sendable {
                 energy: @escaping @Sendable () -> EnergyState = EnergyState.current,
                 confirmer: any ActionConfirming = NoConfirmation(),
                 gate: RequestGate = RequestGate(),
-                limits: PipelineLimits = .standard) {
+                limits: PipelineLimits = .standard,
+                watch: any EnergyWatching = NoEnergyWatch(),
+                budget: CallBudget? = nil) {
         self.generator = generator
         self.checkAvailability = checkAvailability
         self.energy = energy
         self.confirmer = confirmer
         self.gate = gate
         self.limits = limits
+        self.watch = watch
+        self.budget = budget
+    }
+
+    /// Model-call cap for the whole app process (Module 7): at most 20 calls a minute from any entry point.
+    public static let sharedBudget = CallBudget(maxCalls: 20, per: .seconds(60))
+
+    /// The configuration every real entry point uses (app window, "Ask LYRA", future voice and briefings):
+    /// shared gate, shared call budget, live thermal/Low Power monitoring.
+    public static func forApp(confirmer: any ActionConfirming) -> Pipeline {
+        Pipeline(confirmer: confirmer, gate: sharedGate, watch: SystemEnergyWatch(), budget: sharedBudget)
     }
 
     /// One gate for the whole app process: the app window and "Ask LYRA" never run two requests at once.
@@ -158,24 +174,40 @@ public struct Pipeline: Sendable {
             return Self.reject(.availability, "E_UNAVAILABLE|\(why)")
         }
 
+        // 5a. Bounded AI use (Module 7): a process-wide cap on model calls. No queue, no retry.
+        if let budget, !(await budget.take()) { return Self.reject(.generation, "E_RATE_LIMITED") }
+
         // 5. One bounded model call. The gate is held until the call itself ends, even after a timeout.
         await gate.retain()
         let generator = self.generator, gate = self.gate
-        let result = await runWithTimeout(active.generationTimeout) { () async throws -> GeneratedRequest in
-            do {
-                let r = try await generator.generate(text)
-                await gate.release()
-                return r
-            } catch {
-                await gate.release()
-                throw error
+        let generation = Task {
+            await runWithTimeout(active.generationTimeout) { () async throws -> GeneratedRequest in
+                do {
+                    let r = try await generator.generate(text)
+                    await gate.release()
+                    return r
+                } catch {
+                    await gate.release()
+                    throw error
+                }
             }
         }
+        // Module 7: if the device becomes too hot while the model runs, stop the call at once.
+        let watch = self.watch, standard = self.limits
+        let heatStop = Task {
+            for await state in watch.changes() {
+                if case .refuse = EnergyPolicy.decide(state, standard: standard) { generation.cancel(); return true }
+            }
+            return false
+        }
+        let result = await withTaskCancellationHandler { await generation.value } onCancel: { generation.cancel() }
+        heatStop.cancel()
+        let stoppedForHeat = await heatStop.value
         let generated: GeneratedRequest
         switch result {
         case .value(let g): generated = g
         case .timedOut: return Self.reject(.generation, "E_TIMEOUT", calls: 1)
-        case .cancelled: return Self.reject(.generation, "E_CANCELLED", calls: 1)
+        case .cancelled: return Self.reject(stoppedForHeat ? .energy : .generation, stoppedForHeat ? "E_THERMAL" : "E_CANCELLED", calls: 1)
         case .failed(let error):
             var o = Self.reject(.generation, "E_GENERATION", calls: 1)
             o.errorDescription = Self.describe(error)

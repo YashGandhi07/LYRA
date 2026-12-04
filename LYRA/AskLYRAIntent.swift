@@ -23,7 +23,7 @@ struct AskLYRAIntent: AppIntent {
                 return .declined          // the user cancelled, or the prompt could not be shown
             }
         }
-        let outcome = await Pipeline(confirmer: confirmer, gate: Pipeline.sharedGate).run(request)
+        let outcome = await Pipeline.forApp(confirmer: confirmer).run(request)
         return .result(dialog: "\(outcome.summary)")
     }
 }
