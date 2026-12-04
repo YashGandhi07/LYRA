@@ -55,7 +55,7 @@ public actor VoiceConversation {
     public func talk() async -> DialogueResponse? {
         let (s1, effect) = TurnTaking.next(state, .talkPressed)
         guard s1 == .listening else { return nil }            // already listening or thinking: ignore
-        if effect == .stopSpeaking { await output.stop(); _ = await speaking?.value; speaking = nil }
+        if effect == .stopSpeaking { await stopSpeech() }
         state = .listening
         let heard: String
         do { heard = try await input.listen(maxDuration: maxListen) }
@@ -70,7 +70,7 @@ public actor VoiceConversation {
     @discardableResult
     public func type(_ text: String) async -> DialogueResponse? {
         guard state == .idle || state == .speaking else { return nil }
-        if state == .speaking { await output.stop(); _ = await speaking?.value; speaking = nil }
+        if state == .speaking { await stopSpeech() }
         state = .listening
         return await respond(to: text)
     }
@@ -81,8 +81,17 @@ public actor VoiceConversation {
     /// Barge-in without starting a new turn.
     public func interrupt() async {
         guard state == .speaking else { return }
+        await stopSpeech()
+    }
+
+    /// Cancels the speaking task as well as calling stop(): a barge-in can arrive after the reply is ready but
+    /// before speech has actually started, when stop() alone has nothing to stop.
+    private func stopSpeech() async {
+        let task = speaking
+        task?.cancel()
         await output.stop()
-        _ = await speaking?.value
+        _ = await task?.value
+        if speaking == task { speaking = nil }
     }
 
     private func respond(to heard: String) async -> DialogueResponse {
@@ -109,7 +118,7 @@ public actor VoiceConversation {
 
     /// Ends the conversation: stops speech, wipes on-screen transcript and the session's memory.
     public func end() async {
-        if state == .speaking { await output.stop() }
+        if state == .speaking { await stopSpeech() }
         await input.stopListening()
         state = .idle
         transcript.removeAll()

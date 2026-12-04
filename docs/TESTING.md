@@ -65,6 +65,27 @@ updated in the same commit, with comments in the test files. None of these chang
   result showed that discarding the label missed real offers. The new rule is no looser about escalation: the label
   stays uncertain, is capped at normal urgency and is shown as "Possible job offer".
 
+## Timing tests made event-based (December 2026)
+On GitHub's 3-core runner some older tests failed because they slept for a fixed time and then assumed something
+had happened (for example "after 150 ms the request holds the gate"). They now wait for the actual event with a
+generous deadline (`eventually` in TestSupport.swift); a condition that never becomes true still fails.
+
+Changed expectations, listed openly:
+- `timeoutWithAProviderThatIgnoresCancellation…`:
+  - the stuck provider now runs 3 s instead of 0.6 s;
+  - the "user answered promptly" bound is now 1 s instead of 0.5 s (the runner measured 0.63 s);
+  - the test now also checks that the gate is released only after the provider really ends (≥ 2.9 s). The
+    property under test, that the user is never kept waiting for a stuck provider, is unchanged.
+- `concurrentRequestsAreRejectedNotDropped`: the provider delay is 2 s instead of 0.3 s, so all 10 requests overlap
+  even on a slow machine. This makes the test stricter, not looser.
+
+Making the barge-in test event-based exposed a **real bug**. `VoiceConversation` set its state to speaking before
+the speech task had started. A Talk press in that gap called `stop()` when there was nothing to stop, so the full
+reply then played (forever, with a fake speaker that never finishes) and the new turn waited for it. Barge-in now
+also cancels the speaking task, and `SpeechOutput` implementations (including `SystemSpeaker`) return
+`.interrupted` when cancelled before or during speech. `immediateBargeInDoesNotWaitForSpeechThatHasNotStarted`
+fails on the old code and passes on the new.
+
 ## Live model testing
 Live calls go through `lyra-probe` / `lyra-adversarial` on a Mac with Apple Intelligence, never through the test
 suite. Every live call (purpose, input, output, result, time) is logged in PROTOTYPE_NOTES.md. The current budget

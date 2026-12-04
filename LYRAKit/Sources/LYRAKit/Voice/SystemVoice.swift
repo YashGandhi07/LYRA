@@ -39,11 +39,17 @@ public final class SystemSpeaker: SpeechOutput {
 
     public func speak(_ text: String) async -> SpeechEnd {
         finish(.interrupted)                                  // never two utterances at once
+        guard !Task.isCancelled else { return .interrupted }  // barge-in arrived before speech started
         let utterance = AVSpeechUtterance(string: text)
         if let voiceIdentifier { utterance.voice = AVSpeechSynthesisVoice(identifier: voiceIdentifier) }
-        return await withCheckedContinuation { c in
-            pending = c
-            synthesizer.speak(utterance)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { c in
+                pending = c
+                synthesizer.speak(utterance)
+            }
+        } onCancel: {
+            // Runs after the continuation above is registered (both on the main actor), so stop() finds it.
+            Task { @MainActor [weak self] in await self?.stop() }
         }
     }
 
