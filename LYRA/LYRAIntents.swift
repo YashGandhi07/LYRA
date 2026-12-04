@@ -58,3 +58,38 @@ struct OpenSafariIntent: AppIntent {
         return .result(dialog: "\(await answer(o))")
     }
 }
+
+// Module 4: Sentinel entry point for Shortcuts personal automations ("When I receive an email/message…").
+// The message text is untrusted data: it is classified, never executed, and it can never authorise an action.
+
+enum SentinelRuntime {
+    /// One per app process: duplicate fingerprints live in memory only.
+    static let shared = Sentinel(labeler: OnDeviceJobLabeler())
+    static let rulesOnly = Sentinel(labeler: nil)
+}
+
+struct ClassifyJobMessageIntent: AppIntent {
+    static let title: LocalizedStringResource = "Check Message for Job News"
+    static let description = IntentDescription("Classifies a message (interview, offer, recruiter, application update, decision). Never acts on its content.")
+    static let openAppWhenRun = false
+
+    @Parameter(title: "Sender") var sender: String
+    @Parameter(title: "Subject", default: "") var subject: String
+    @Parameter(title: "Message") var body: String
+
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        let message = IncomingMessage(source: subject.isEmpty ? .messages : .mail, sender: String(sender.prefix(200)),
+                                      subject: String(subject.prefix(300)), body: String(body.prefix(4_000)), receivedAt: Date())
+        // Energy first: when the device is hot or in Low Power Mode, rules only (no model).
+        let energy = EnergyState.current()
+        let calm = energy.thermal == .nominal || energy.thermal == .fair
+        let sentinel = calm && !energy.lowPowerMode ? SentinelRuntime.shared : SentinelRuntime.rulesOnly
+        let r = await sentinel.process(message)
+        guard let c = r.classification else { return .result(value: "duplicate", dialog: "Already seen.") }
+        if case .notifyNow(let n) = r.decision, await SystemPermissions().state(of: .notifications) == .granted {
+            try? await UserNotificationScheduler().schedule(id: "sentinel.\(UUID().uuidString)", title: n.title, body: n.body,
+                                                            at: Date().addingTimeInterval(1))
+        }
+        return .result(value: c.category.rawValue, dialog: "\(c.category.label) (urgency: \(r.urgency))")
+    }
+}

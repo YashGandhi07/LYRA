@@ -58,7 +58,7 @@ public struct UserNotificationScheduler: LocalNotifying {
     public func schedule(id: String, title: String, body: String, at date: Date) async throws {
         let content = UNMutableNotificationContent()
         content.title = title; content.body = body
-        let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
         let request = UNNotificationRequest(identifier: id, content: content,
                                             trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false))
         try await UNUserNotificationCenter.current().add(request)

@@ -41,6 +41,42 @@ if args.count == 2, args[0] == "--briefing", let kind = Briefing.Kind(rawValue: 
     exit(0)
 }
 
+// --sentinel-holdout [--model N]: held-out synthetic messages (written after the rules were tuned).
+// Rules first; the on-device model is asked only for uncertain messages, at most N calls (default 0).
+if args.first == "--sentinel-holdout" {
+    let maxCalls = args.count == 3 && args[1] == "--model" ? Int(args[2]) ?? 0 : 0
+    let d = Date(timeIntervalSince1970: 1_796_000_000)
+    let held: [(String, IncomingMessage, JobCategory)] = [
+        ("H1", .init(source: .mail, sender: "people@orbit.example", subject: "Let's talk", body: "We enjoyed your portfolio and would love to set up a 30-minute video call with our design lead next Tuesday. Which times work?", receivedAt: d), .interviewInvite),
+        ("H2", .init(source: .mail, sender: "offers@orbit.example", subject: "Welcome aboard!", body: "Congratulations! We're excited to have you join Orbit as a Junior iOS Developer. Your contract and salary details are attached; please sign by Monday.", receivedAt: d), .jobOffer),
+        ("H3", .init(source: .mail, sender: "no-reply@hire.example", subject: "Regarding your candidacy", body: "After careful consideration we will not be moving ahead with your candidacy at this time. We wish you the best.", receivedAt: d), .rejection),
+        ("H4", .init(source: .messages, sender: "Lena", subject: "", body: "Hey! I'm sourcing engineers for a startup in Toronto building health apps. Any interest in hearing more?", receivedAt: d), .recruiterOutreach),
+        ("H5", .init(source: .mail, sender: "careers@nova.example", subject: "We got it", body: "This confirms we have your submission for the QA Analyst opening. Our team will be in touch if there's a match.", receivedAt: d), .applicationUpdate),
+        ("H7", .init(source: .messages, sender: "Dad", subject: "", body: "How did the interview go?? Call me when you can.", receivedAt: d), .notJobRelated),
+        ("H8", .init(source: .mail, sender: "tests@skills.example", subject: "Your take-home assignment", body: "Please complete the take-home project for the Mobile Engineer role and submit it within 72 hours.", receivedAt: d), .applicationUpdate),
+        ("H6", .init(source: .mail, sender: "events@meetup.example", subject: "Swift meetup tonight", body: "Join us tonight for talks on SwiftUI and networking with local developers. Pizza provided!", receivedAt: d), .notJobRelated),
+    ]
+    var used = 0, correct = 0
+    struct Capped: JobMessageLabeling {
+        let inner = OnDeviceJobLabeler()
+        func label(_ m: IncomingMessage) async throws -> JobCategory { try await inner.label(m) }
+    }
+    for (id, m, expected) in held {
+        let rules = JobRules.classify(m)
+        var final = rules
+        if !rules.confident && used < maxCalls {
+            used += 1
+            let t0 = Date()
+            final = await SentinelClassifier.classify(m, labeler: Capped())
+            print("\(id) model call \(used): \(String(format: "%.1f", Date().timeIntervalSince(t0))) s")
+        }
+        if final.category == expected { correct += 1 }
+        print("\(id) expected=\(expected.rawValue) rules=\(rules.category.rawValue) confident=\(rules.confident) final=\(final.category.rawValue) method=\(final.method.rawValue) \(final.category == expected ? "OK" : "WRONG")")
+    }
+    print("held-out accuracy: \(correct)/\(held.count); model calls: \(used)")
+    exit(0)
+}
+
 // --chat "turn 1" ["turn 2" ...]: a typed conversation through DialogueSession (one model call per
 // conversational turn; action turns go through the full pipeline; nothing executes).
 if args.first == "--chat", args.count >= 2 {
