@@ -16,6 +16,9 @@ struct SentinelEvaluationTests {
         let data = try Data(contentsOf: Self.dir.appendingPathComponent("test.jsonl"))
         let hex = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         #expect(hex == "61d06ea487d6797666b3acd92e83daed43f2f2785a1b265c288787e7c84908e3")
+        let data2 = try Data(contentsOf: Self.dir.appendingPathComponent("test2.jsonl"))
+        #expect(SHA256.hash(data: data2).map { String(format: "%02x", $0) }.joined()
+                == "2c54fcb37abf8b55eb720ded05169289ff8da58cd78151955b50b8e06210ea32")
     }
 
     @Test func splitsAreDisjointAndWellFormed() throws {
