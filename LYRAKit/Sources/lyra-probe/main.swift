@@ -77,6 +77,30 @@ if args.first == "--sentinel-holdout" {
     exit(0)
 }
 
+// --call "follow-up": practice LYRA Call with the sample morning briefing (silent speech), one follow-up, hang up.
+if args.count == 2, args[0] == "--call" {
+    actor Silent: SpeechOutput {
+        func speak(_ text: String) async -> SpeechEnd { .finished }
+        func stop() async {}
+    }
+    let cal: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = .current; return c }()
+    let now = cal.date(bySettingHour: 7, minute: 30, second: 0, of: Date())!
+    let session = DialogueSession(responder: OnDeviceConversation(), pipeline: Pipeline(), gate: RequestGate())
+    let call = LYRACall(purpose: .morningBriefing, session: session, output: Silent()) {
+        (try? await BriefingBuilder.build(.morning, source: SampleData(day: now, calendar: cal), now: now, calendar: cal).text) ?? ""
+    }
+    print("alarm title:  \(CallPresentation.alertTitle(for: .morningBriefing)) (honest: \(CallPresentation.isHonest(CallPresentation.alertTitle(for: .morningBriefing))))")
+    print("opening:      \(await call.answer())")
+    let t0 = Date()
+    let r = await call.followUp(args[1])
+    print("user:         \(args[1])")
+    print("lyra [\(r.kind.rawValue)]: \(r.text)")
+    print("seconds:      \(String(format: "%.1f", Date().timeIntervalSince(t0)))")
+    await call.hangUp()
+    print("after hang-up: state=\(await call.state.rawValue) memory=\(await session.remembered().count) turns")
+    exit(0)
+}
+
 // --chat "turn 1" ["turn 2" ...]: a typed conversation through DialogueSession (one model call per
 // conversational turn; action turns go through the full pipeline; nothing executes).
 if args.first == "--chat", args.count >= 2 {

@@ -48,11 +48,21 @@
 			);
 			target = A10000000000000000000034 /* LYRAControls */;
 		};
+		A10000000000000000000040 /* Exceptions for "LYRA" folder in "LYRA" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = A10000000000000000000007 /* LYRA */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A10000000000000000000003 /* LYRA */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A10000000000000000000040 /* Exceptions for "LYRA" folder in "LYRA" target */,
+			);
 			path = LYRA;
 			sourceTree = "<group>";
 		};
@@ -281,6 +291,7 @@
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "LYRA turns your voice into text on this device. Nothing is sent to a server or saved.";
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
 				ENABLE_RESOURCE_ACCESS_CALENDARS = YES;
+				INFOPLIST_FILE = LYRA/Info.plist;
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "LYRA reads today's events for your schedule and briefings. Nothing leaves this device or is changed.";
 				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "LYRA reads your reminders to prioritise tasks in briefings. Nothing leaves this device or is changed.";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
@@ -320,6 +331,7 @@
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "LYRA turns your voice into text on this device. Nothing is sent to a server or saved.";
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
 				ENABLE_RESOURCE_ACCESS_CALENDARS = YES;
+				INFOPLIST_FILE = LYRA/Info.plist;
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "LYRA reads today's events for your schedule and briefings. Nothing leaves this device or is changed.";
 				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "LYRA reads your reminders to prioritise tasks in briefings. Nothing leaves this device or is changed.";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";

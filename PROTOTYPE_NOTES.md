@@ -465,6 +465,7 @@ Local git checkpoints inside LYRA-App only (never pushed). Live model budget for
 | R10 | 4 | H4 (recruiter "sourcing engineers… any interest?") | synthetic | recruiterOutreach | **Correct** (model fixed the rules' miss) |
 | R11 | 4 | H7 (parent: "How did the interview go??") | synthetic | interviewInvite | **Wrong**; urgency capped at normal and the alert says "Possible …" |
 | R12 | 4 | H8 (take-home assignment for a role) | synthetic | notJobRelated | **Wrong** |
+| R13 | 5 | LYRA Call follow-up from briefing context (practice call, silent speech) | sorry, what was the top priority again? | Top priority is "Reply to recruiter email" (due today, high priority, quick). | **Correct**, answered from the call's context; memory 0 turns after hang-up, 0.9 s |
 
 ### Module 1: Security and Reliability (Phase 1C)
 | Feature | Status | Evidence |
@@ -607,6 +608,26 @@ Results: **94 tests in 12 suites passed.** Both platforms build. Live calls: 2 (
 
 Results: **102 tests in 13 suites passed.** Both platforms build. Live calls: 4 (R9–R12), **12 of 15 in total**.
 Also fixed: briefing/Sentinel local notifications now use second-level trigger times (a near-future time could otherwise round into the past minute and never fire).
+
+### Module 5: LYRA Call
+Investigation (27.2 SDKs):
+- **AlarmKit exists only on iOS** (26.0+; `AlarmPresentation.Alert(title:secondaryButton:secondaryButtonBehavior:)` is iOS 26.1+, so there is a 26.0 fallback). There is no macOS AlarmKit.
+- The alarm's secondary button runs a `LiveActivityIntent` (iOS only). With `openAppWhenRun`, the app opens to the Call screen.
+- **Background restrictions:** the app runs no code at alarm time; the system rings. The briefing is built only when the user answers, with no background processing.
+- Alarm permission is requested only from a button.
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Call flow: ring → Answer → spoken briefing → follow-ups → hang up (context discarded) | **TESTED** (fakes) + live R13 | `answerFollowUpHangUp`; nothing is built before Answer; answering twice does nothing |
+| Follow-up requests go through the full pipeline; spoken context never becomes an action | **TESTED** | `injectedBriefingTextIsOnlyContext` |
+| Honest presentation: alarm wording only; "incoming call", "caller", "FaceTime" etc. refused | **TESTED** | `alarmsAreHonestAndNeedPermission` |
+| Scheduling refuses without permission or with an invalid time | **TESTED** | |
+| AlarmKit adapter (`AlarmKitScheduler`, Answer button → `AnswerLYRACallIntent`) | **BUILDS, UNTESTED** | Compiles for iOS; needs an iPhone, a signed build and alarm permission |
+| `NSAlarmKitUsageDescription` | Done | Added through `LYRA/Info.plist` (the build-setting form isn't recognised); all 5 usage strings verified in the built iOS Info.plist |
+| Practice call on Mac (same flow, no alarm) and Call screen | **BUILDS, UNTESTED** (screen) | |
+| Presenting an alarm as a real phone call (CallKit incoming-call UI) | **BLOCKED** | By the owner's rule and Apple's CallKit purpose (real VoIP calls only). The **FaceTime and CallKit tracks stay documented** in Future milestones as research only |
+
+Results: **105 tests in 14 suites passed.** Both platforms build. Live calls: 1 (R13), **13 of 15 in total**.
 
 ## Future milestones (planning only; nothing implemented)
 

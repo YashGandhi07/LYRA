@@ -163,6 +163,9 @@ public actor DialogueSession {
     }
 
     public func end() async { await memory.clear() }
+
+    /// Adds context LYRA has already said (e.g. the briefing read out in a LYRA Call). Temporary memory only.
+    public func seed(_ turn: Turn) async { await memory.append(Turn(turn.role, String(turn.text.prefix(1_000)))) }
     public func remembered() async -> [Turn] { await memory.values() }
 }
 
