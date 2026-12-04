@@ -24,6 +24,9 @@ struct AskLYRAIntent: AppIntent {
             }
         }
         let outcome = await Pipeline.forApp(confirmer: confirmer).run(request)
+        if let approved = outcome.approvedAction {
+            return .result(dialog: "\(await SimulatedExecutor().execute(approved).message)")
+        }
         return .result(dialog: "\(outcome.summary)")
     }
 }
@@ -34,5 +37,17 @@ struct LYRAShortcuts: AppShortcutsProvider {
                     phrases: ["Ask \(.applicationName)"],
                     shortTitle: "Ask LYRA",
                     systemImageName: "sparkles")
+        AppShortcut(intent: CheckScheduleIntent(),
+                    phrases: ["Check my schedule with \(.applicationName)", "What's on my \(.applicationName) schedule"],
+                    shortTitle: "My Schedule",
+                    systemImageName: "calendar")
+        AppShortcut(intent: SearchWebIntent(),
+                    phrases: ["Search with \(.applicationName)"],
+                    shortTitle: "Search",
+                    systemImageName: "magnifyingglass")
+        AppShortcut(intent: OpenSafariIntent(),
+                    phrases: ["Open Safari with \(.applicationName)"],
+                    shortTitle: "Open Safari",
+                    systemImageName: "safari")
     }
 }
