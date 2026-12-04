@@ -116,7 +116,7 @@ using the model or any LYRAKit file imports a UI framework.
 ## 6. How to check it yourself (on the Mac)
 
 ```sh
-cd ~/Desktop/LYRA-App/LYRAKit
+cd LYRA/LYRAKit          # from wherever you cloned the repository
 swift test                                   # 105 tests, no AI calls, ~1 second
 swift build --product lyra-probe
 .build/debug/lyra-probe "search for toronto weather"           # 1 on-device call
@@ -133,7 +133,7 @@ Each live command uses the on-device model. Each call is listed with its purpose
 To build the apps:
 
 ```sh
-cd ~/Desktop/LYRA-App
+cd LYRA
 xcodebuild -project LYRA.xcodeproj -scheme LYRA -destination 'platform=macOS' build
 xcodebuild -project LYRA.xcodeproj -scheme LYRA -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 ```
@@ -172,7 +172,7 @@ xcodebuild -project LYRA.xcodeproj -scheme LYRA -destination 'generic/platform=i
    trust the developer certificate, and install. Note that free personal-team builds expire after 7 days.
 5. **Try in Shortcuts:** check "Ask LYRA" and the other App Shortcuts. Optionally add a personal automation
    (Email/Message) → "Check Message for Job News".
-6. **GitHub:** the commits are local only. Pushing is your call.
+6. **GitHub:** the repository is public at https://github.com/YashGandhi07/LYRA, with CI on every push.
 
 ---
 
