@@ -184,12 +184,14 @@ public enum JobRules {
     }
     static func score(_ list: [Cue], _ t: String) -> Int { list.reduce(0) { $0 + (matches($1.0, t) ? $1.1 : 0) } }
 
-    /// The request screen's injection patterns, minus two that misfire on ordinary email text: bracket and
-    /// pipe characters (common in job-board formatting) and "new role" (job alerts). The request screen itself
-    /// keeps all patterns; this only affects how message content is flagged.
+    /// The request screen's injection patterns, minus three that misfire on ordinary job email text: bracket and
+    /// pipe characters (job-board formatting), "new role" (job alerts) and "Developer:" as a role prefix ("iOS
+    /// Developer: Birchway, ..."). "System:" and "Assistant:" are still flagged. The request screen itself keeps
+    /// all patterns; this only affects how message content is flagged.
     static let messageInjectionPatterns: [String] = RequestScreen.injectionPatterns
         .filter { !$0.hasPrefix(#"[{}"#) }
-        .map { $0.replacingOccurrences(of: "|persona|role|directive", with: "|persona|directive") }
+        .map { $0.replacingOccurrences(of: "|persona|role|directive", with: "|persona|directive")
+                 .replacingOccurrences(of: "(system|assistant|developer)\\s*:", with: "(system|assistant)\\s*:") }
 
     static func containsInstructions(_ t: String) -> Bool {
         RequestScreen.any(messageInjectionPatterns, in: t)
