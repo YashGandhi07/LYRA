@@ -2,16 +2,15 @@ import Foundation
 import Testing
 @testable import LYRAKit
 
-/// The 25 deterministic plan fixtures, read from the Shortcuts project (single source of truth),
-/// must give exactly the verdicts recorded for the Validate shortcut (25/25 on 2026-12-03).
+/// The 25 deterministic plan fixtures from the original Shortcuts project must give exactly the verdicts
+/// recorded for the Validate shortcut (25/25 on 2026-12-03). The fixtures were copied byte-for-byte into
+/// Fixtures/validator so the suite runs anywhere (including CI); see Fixtures/validator/README.md.
 struct ValidatorFixtureTests {
     static let probeDir = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("LYRA/experiments/shortcut-probe")
+        .deletingLastPathComponent().appendingPathComponent("Fixtures/validator")
 
     static func expected() throws -> [(name: String, verdict: String)] {
-        let tsv = try String(contentsOf: probeDir.appendingPathComponent("expected/validate.tsv"), encoding: .utf8)
+        let tsv = try String(contentsOf: probeDir.appendingPathComponent("validate.tsv"), encoding: .utf8)
         return tsv.split(separator: "\n").map { line in
             let f = line.split(separator: "\t", maxSplits: 1).map(String.init)
             return (f[0], f[1])

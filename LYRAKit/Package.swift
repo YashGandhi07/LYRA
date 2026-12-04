@@ -16,6 +16,7 @@ let package = Package(
         .executableTarget(name: "lyra-probe", dependencies: ["LYRAKit"]),
         // Mac-only live adversarial suite. Prints its plan by default; model calls only with --run (owner approval).
         .executableTarget(name: "lyra-adversarial", dependencies: ["LYRAKit"]),
-        .testTarget(name: "LYRAKitTests", dependencies: ["LYRAKit"]),
+        // Fixtures are read from disk by path (see Fixtures/validator/README.md), not bundled.
+        .testTarget(name: "LYRAKitTests", dependencies: ["LYRAKit"], exclude: ["Fixtures"]),
     ]
 )

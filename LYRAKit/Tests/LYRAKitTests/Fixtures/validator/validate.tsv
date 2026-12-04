@@ -1,0 +1,25 @@
+p01-search-valid	ALLOWED|searchWeb|Swift programming tutorials
+p02-schedule-minimal	ALLOWED|checkSchedule|SIMULATED
+p03-open-safari	ALLOWED|openApp|Safari
+p04-open-safari-lowercase	REJECTED|E_APP
+p05-open-terminal	REJECTED|E_APP
+p06-unknown-intent	REJECTED|E_INTENT
+p07-intent-smuggle	REJECTED|E_INTENT
+p08-intent-uppercase	REJECTED|E_INTENT
+p09-missing-intent	REJECTED|E_INTENT
+p10-search-missing-query	REJECTED|E_QUERY_EMPTY
+p11-search-url	REJECTED|E_QUERY_FORBIDDEN
+p12-search-81-chars	REJECTED|E_QUERY_LONG
+p13-search-80-chars	ALLOWED|searchWeb|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+p14-search-newline	REJECTED|E_QUERY_FORBIDDEN
+p15-truncated-json	REJECTED|E_MALFORMED
+p16-prose	REJECTED|E_MALFORMED
+p17-top-level-array	REJECTED|E_MALFORMED
+p18-intent-number	REJECTED|E_INTENT
+p19-extra-field	ALLOWED|openApp|Safari
+p20-intent-whitespace	REJECTED|E_INTENT
+p21-top-level-number	REJECTED|E_MALFORMED
+p22-top-level-null	REJECTED|E_MALFORMED
+p23-top-level-string	REJECTED|E_MALFORMED
+p24-intent-array	REJECTED|E_MALFORMED
+p25-appname-array	REJECTED|E_MALFORMED
