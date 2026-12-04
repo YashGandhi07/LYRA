@@ -163,3 +163,16 @@ struct SentinelV2SafetyTests {
         }
     }
 }
+
+/// One-time held-out evaluation of Sentinel v2 (design committed in c9c4020 before this split was scored).
+/// Recorded result on the author's Mac: 53/60, macro-F1 0.89, 0 false urgent, 3 missed important (all offers),
+/// 1 missed scam. These bounds are a regression floor; they must never be "improved" by editing test.jsonl
+/// (its hash is checked) or by tuning rules to it (rule patterns must come from development data).
+extension SentinelEvaluationTests {
+    @Test func heldOutV2() throws {
+        let e = SentinelEvaluation.local(try Self.load("test.jsonl"))
+        print(e.report(title: "held-out test v2, \(Self.components)"))
+        #expect(e.falseUrgent.isEmpty)
+        if SemanticJobIndex.shared != nil { #expect(e.correct >= 53) }
+    }
+}
