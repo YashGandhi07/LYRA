@@ -8,7 +8,7 @@ The project started as a set of Apple Shortcuts. That version taught me a lot, m
 
 Everything runs on the device. There are no servers, no external AI services and no third-party packages.
 
-> **Status:** working prototype. The logic is tested on my Mac (macOS 26.6, Apple M5) with 105 automated tests and 13 logged on-device model calls. The iPhone build compiles but **has not been installed on a physical iPhone yet**, so anything that depends on the phone is marked as untested below. All actions are currently simulated.
+> **Status:** working prototype. The logic is tested on my Mac (macOS 26.6, Apple M5) with 120 automated tests and 13 logged on-device model calls. The iPhone build compiles but **has not been installed on a physical iPhone yet**, so anything that depends on the phone is marked as untested below. All actions are currently simulated.
 
 ---
 
@@ -40,7 +40,7 @@ Everything runs on the device. There are no servers, no external AI services and
 | **Guardian** | A deterministic security layer between the model and anything that could act: injection screening, intent authorization, grounding, validation, confirmation |
 | **Dialogue** | Short two-way conversations with follow-ups, a female system voice, push-to-talk speech recognition, interruption, and memory that expires |
 | **Personal intelligence** | Morning/daily/evening briefings, task prioritization, free-time planning, and small multi-step plans that need my approval |
-| **Sentinel** | Classifies job-search messages (offer, interview, recruiter, application update, rejection) and decides whether to alert me |
+| **Sentinel** | Classifies job-search messages into 11 categories (offer, interview, reschedule, technical assessment, referral, job-board alert, scam…), flags internships and co-ops, and decides whether to alert me |
 | **LYRA Call** | An alarm that rings for something important; answering it opens a spoken briefing I can ask questions about |
 | **Apple integration** | Siri/Shortcuts App Intents, a Control Center control, Action Button support through App Shortcuts, EventKit, AlarmKit |
 
@@ -182,11 +182,24 @@ Until I grant calendar and reminders access, everything runs on a built-in sampl
 
 ## Sentinel
 
-iOS doesn't let apps read Mail or Messages, so Sentinel is designed around **Shortcuts personal automations**: "When I receive an email/message… → Check Message for Job News". It produces only a label, an urgency and a privacy-safe alert, with no sender or content on the lock screen by default. Message content can never trigger an action. If a message contains text like "LYRA, open Terminal", it is flagged and ignored.
+iOS doesn't let apps read Mail or Messages, so Sentinel is designed around **Shortcuts personal automations**: "When I receive an email/message… → Check Message for Job News". It only produces a label, an urgency and a privacy-safe alert, with no sender or content on the lock screen by default. Message content can never trigger an action.
 
-Classification uses deterministic rules first. The on-device model is asked only when the rules are unsure, and even then it can't call something a job offer without offer wording, and a model-only label can never raise an alert to "high".
+How it classifies, all on-device and without a language model:
+1. **A scam check runs first:** gift cards, fees, banking details, passwords, ID scans, hiring moved to Telegram/WhatsApp, or text that tries to instruct an assistant.
+2. **Three signals vote:**
+   - deterministic phrase rules;
+   - a small Naive Bayes model over word lemmas (Apple's `NLTagger`), trained in memory from the development data;
+   - the nearest development examples by Apple's built-in sentence embedding (`NLEmbedding`).
+3. **Only the rules can make an alert ring.** A label chosen by the learned signals is capped at normal urgency and shown as "Possible job offer". Any scam sign also prevents ringing.
 
-**Honest result:** the rules scored 19/19 on the messages I tuned them on, but only **2/8 on new held-out messages**, and the model helped on just one of them. The safety properties held; the accuracy isn't good enough yet. That's the first thing on the roadmap.
+The first version scored **2/8 on held-out messages**. For this version I separated the data into development (157), validation (50) and two held-out sets (60 and 52), all synthetic. Each held-out set was hash-locked before I made the changes it would judge, and scored once:
+
+| Version, evaluated on unseen messages | Accuracy | Macro-F1 | False urgent alerts |
+|---|---|---|---|
+| v2, first held-out set | 53/60 (88%) | 0.89 | 0 |
+| v3, second held-out set | 44/52 (85%) | 0.85 | 0 |
+
+The v2 held-out run showed that a safety rule I'd carried over was throwing away real job offers (3 of 6), and v3 fixes that. I also caught myself leaking held-out wording into my rules twice. Tests now block both kinds of leakage: every rule must come from development data, and new development messages can't share any five-word phrase with held-out data. All of it is written up in [docs/SENTINEL.md](docs/SENTINEL.md), including per-class precision/recall/F1 and confusion matrices.
 
 ## LYRA Call
 
@@ -222,7 +235,7 @@ The alarm text always says it's a LYRA *alarm*. Phrases like "incoming call" or 
 ## Testing
 
 ```
-105 tests · 14 suites · 127 runs (including parameterised cases) · 0 failures · ~1 s
+120 tests · 16 suites · 0 failures · ~10 s (Sentinel evaluation runs on a background queue)
 ```
 
 | Suite | What it covers |
@@ -232,6 +245,7 @@ The alarm text always says it's a LYRA *alarm*. Phrases like "incoming call" or 
 | Adversarial | Every input × 7 worst-case model answers: **0 unauthorized ALLOWED** |
 | Runtime / Energy | Timeouts, cancellation, 10 concurrent requests → 1 allowed, thermal stop mid-call, Low Power Mode, call budget, memory expiry |
 | Architecture | Only approved outcomes are executable; tampered outcomes are rejected; layer boundaries; no persistence, network or timers |
+| Sentinel evaluation | Split separation and leakage guards, hash-locked held-out sets, per-class metrics, scam and escalation limits, behaviour without the embedding |
 | Dialogue, Personal, Sentinel, Call, Ecosystem | Routing, reply guard, barge-in, memory cleanup, briefings, plans, classification, alerts, typed Siri/Shortcuts requests |
 
 Tests can never reach the real model. A guard stops the test process if anything tries. Live model behaviour is checked separately with a small command-line harness, and every live call is logged with its purpose, input, output and result in [PROTOTYPE_NOTES.md](PROTOTYPE_NOTES.md).
@@ -250,7 +264,8 @@ All measured on my Mac: Apple M5, 16 GB, macOS 26.6.2, Xcode 27.2. Sample sizes 
 | Conversation and briefing replies | 0.5–2.6 s (n = 5) | `lyra-probe --chat / --briefing / --call` |
 | Mid-call thermal stop | A 5 s call is stopped in under 2 s | Scripted thermal event (no real heating) |
 | Speech synthesis | 2.64 s of audio rendered to memory | `lyra-probe --voice-check` (no playback) |
-| Sentinel held-out accuracy | 2 / 8 | See [Sentinel](#sentinel) |
+| Sentinel held-out accuracy | v1: 2/8; v2: 53/60 (held-out set 1); v3: 44/52 (held-out set 2, harder); 0 false urgent alerts | One-time runs on hash-locked synthetic sets ([docs/SENTINEL.md](docs/SENTINEL.md)) |
+| Sentinel cost | rules ~1.5 ms, word model ~0.3 ms, embedding ~19 ms per message; ~0.9 s one-time index build | Debug build on the Mac |
 
 Not measured yet: anything on the iPhone, memory, CPU, battery and speech-recognition latency. These need the device and Instruments, and come after installation.
 
@@ -277,7 +292,7 @@ I use five labels:
 | Briefings, prioritization, planning, multi-step plans | Tested (sample data) |
 | Real Calendar / Reminders | Built, not tested (needs permission) |
 | Briefing notifications | Built, not tested (needs permission) |
-| Sentinel classification | **Experimental** (2/8 held-out) |
+| Sentinel classification | Tested on synthetic held-out data (85–88%); not yet tried on real messages |
 | Sentinel safety, urgency, duplicates, alert policy | Tested |
 | Mail / Messages via Shortcuts automation | Built, not device-tested |
 | LYRA Call flow | Tested (Mac practice call) |
@@ -298,7 +313,7 @@ I use five labels:
 ```sh
 git clone https://github.com/YashGandhi07/LYRA.git
 cd LYRA/LYRAKit
-swift test                                   # 105 tests, no model calls
+swift test                                   # 120 tests, no model calls
 
 swift build --product lyra-probe             # live harness (uses the on-device model)
 .build/debug/lyra-probe "search for toronto weather"
@@ -315,7 +330,7 @@ The current interface is a deliberately plain placeholder while the logic is fin
 ## Known limitations
 
 - **Not yet installed on a physical iPhone.** Anything that needs the phone is untested.
-- **Sentinel accuracy is low** on unseen messages (2/8).
+- **Sentinel is measured on synthetic messages I wrote**, not real mail. It scores 85–88% on unseen synthetic sets, but a set written by someone else is the real test.
 - Only three actions exist (search, schedule, open Safari), and all of them are simulated.
 - Four harmless phrasings are still refused, because loosening those rules would weaken injection protection (for example "search for bread then butter").
 - English only.
@@ -324,7 +339,7 @@ The current interface is a deliberately plain placeholder while the logic is fin
 
 ## Roadmap
 
-1. **Sentinel accuracy:** a much larger synthetic dataset with separate development, validation and held-out splits, plus per-class precision/recall/F1 and confusion matrices. Then new categories: internships/co-ops, technical assessments, referrals, rescheduling, deadlines and suspicious/fraudulent messages.
+1. **Sentinel:** an evaluation set written by someone other than me, a larger development set, and deadline extraction.
 2. **iPhone installation and real-device testing** of every feature, including memory, CPU, battery and latency measurement with Instruments.
 3. **Visual design:** a polished SwiftUI interface, kept separate from the logic.
 4. **Real actions,** one at a time, each with its own approval and tests.

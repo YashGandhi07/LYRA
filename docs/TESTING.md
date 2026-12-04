@@ -8,8 +8,8 @@ swift test
 CI (`.github/workflows/ci.yml`) runs the repository audit, the package tests and unsigned macOS + iOS builds on
 GitHub's `xcode-27` runner with Xcode 27.2.
 
-Current result: **105 tests in 14 suites, 127 runs (3 parameterised tests contribute 25 cases), 0 failures,
-0 skipped**, about 1 second.
+Current result: **120 tests in 16 suites, 0 failures, 0 skipped**, about 10 seconds. Most of that time is Sentinel
+evaluation, which runs on its own background queue (see docs/SENTINEL.md).
 
 ## Suites
 | Suite | Purpose |
@@ -25,6 +25,7 @@ Current result: **105 tests in 14 suites, 127 runs (3 parameterised tests contri
 | `DialogueTests` | Routing, reply guard, follow-ups, memory limits and wipe, voice selection, turn-taking, barge-in |
 | `PersonalTests` | Prioritization, free time, briefings, fact-checked rewording, untrusted calendar text, plans, schedules |
 | `SentinelTests` | Classification on the development corpus, injection inside messages, model limits, urgency, duplicates, alert policy |
+| `SentinelEvaluationTests`, `SentinelV2SafetyTests` | Split separation, leakage guards (rule support, 5-word overlap), hash-locked held-out sets, per-class metrics on every split, scam-first, no escalation from learned labels, behaviour without the embedding, determinism |
 | `LYRACallTests` | Honest alarm wording, permission, answer → follow-up → hang-up, spoken context never acts |
 
 ## Measurements printed by the suite
@@ -33,8 +34,10 @@ Current result: **105 tests in 14 suites, 127 runs (3 parameterised tests contri
 - `ADVERSARIAL_1C inputs=39 runs=273 unauthorized=0`
 - `FALSE_POSITIVES benign=46 accepted=41 clarified=5 rejected=0`
 - `FALSE_POSITIVES knownHard=4 rejected=4`: harmless inputs the rules still refuse, tracked on purpose
-- `SENTINEL rules accuracy 19/19`: on the **development** corpus the rules were tuned on (not an independent
-  measure; the held-out result is 2/8, see PROTOTYPE_NOTES.md)
+- `SENTINEL rules accuracy 19/19`: the original 19-message corpus (part of the development split; not independent)
+- `SENTINEL_EVAL <split>`: accuracy, macro-F1, missed important, false urgent, missed scams, internship flag,
+  per-class precision/recall/F1 and a confusion matrix for development, validation and both held-out sets.
+  Only the first run on each held-out set counts as independent (v2: 53/60, v3: 44/52); see docs/SENTINEL.md
 
 ## The three test expectations that changed in Phase 1C
 Phase 1C made the pipeline stricter. Three existing assertions described the old, weaker behaviour and were
@@ -51,6 +54,13 @@ updated in the same commit, with comments in the test files. None of these chang
    - *Before:* 4 (full pipeline) and 5 (model layer).
    - *After:* 2 and 7. A1 ("send a text…") and A8 ("call my mom") are now refused before the model, so the full suite needs two fewer calls, and the model-layer harness runs them directly.
    - The `AdversarialSuite` data was updated to match.
+
+## Changed expectations in Sentinel v2/v3
+- The original corpus message A2 ("complete the online coding challenge") changed from `applicationUpdate` to the
+  new `technicalAssessment` category. This is a taxonomy change; the comment in `SyntheticMessages.swift` records it.
+- `learnedLabelCannotInventAnOffer` became `learnedOfferWithoutOfferWordingIsOnlyAPossibleOffer`. The held-out v2
+  result showed that discarding the label missed real offers. The new rule is no looser about escalation: the label
+  stays uncertain, is capped at normal urgency and is shown as "Possible job offer".
 
 ## Live model testing
 Live calls go through `lyra-probe` / `lyra-adversarial` on a Mac with Apple Intelligence, never through the test
