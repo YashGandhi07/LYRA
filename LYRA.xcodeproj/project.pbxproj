@@ -277,6 +277,9 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = LYRA;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "LYRA listens only while you hold Talk, to hear your request. Audio stays on this device and is never saved.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "LYRA turns your voice into text on this device. Nothing is sent to a server or saved.";
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -310,6 +313,9 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = LYRA;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "LYRA listens only while you hold Talk, to hear your request. Audio stays on this device and is never saved.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "LYRA turns your voice into text on this device. Nothing is sent to a server or saved.";
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

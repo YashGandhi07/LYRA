@@ -1,0 +1,118 @@
+import Foundation
+
+// Module 2: turn-taking. A pure state machine (testable without audio) plus a driver that connects
+// push-to-talk listening, the dialogue session and speech output. The microphone is used only between
+// `talk()` and the end of that one utterance; there is no wake word and no background listening.
+
+public enum DialogueState: String, Sendable, Equatable { case idle, listening, thinking, speaking }
+
+public enum DialogueEvent: Sendable, Equatable {
+    case talkPressed          // user starts a turn (also barge-in while LYRA speaks)
+    case heard(String)        // one utterance finished
+    case heardNothing         // listening ended with no words, an error, or the time limit
+    case replyReady           // text to speak is ready
+    case speechEnded          // finished or interrupted
+    case cancel               // user cancels / conversation ends
+}
+
+public enum DialogueEffect: Sendable, Equatable {
+    case startListening, stopSpeaking, handle(String), speak, none
+}
+
+public enum TurnTaking {
+    /// Next state and the effect to perform. Unexpected events are ignored (no effect), never crash.
+    public static func next(_ s: DialogueState, _ e: DialogueEvent) -> (DialogueState, DialogueEffect) {
+        switch (s, e) {
+        case (_, .cancel): return (.idle, s == .speaking ? .stopSpeaking : .none)
+        case (.idle, .talkPressed): return (.listening, .startListening)
+        case (.speaking, .talkPressed): return (.listening, .stopSpeaking)          // barge-in, then listen
+        case (.listening, .heard(let t)): return (.thinking, .handle(t))
+        case (.listening, .heardNothing): return (.idle, .none)
+        case (.thinking, .replyReady): return (.speaking, .speak)
+        case (.speaking, .speechEnded): return (.idle, .none)
+        default: return (s, .none)
+        }
+    }
+}
+
+/// Drives one spoken conversation. Each `talk()` is one user turn and one LYRA turn.
+public actor VoiceConversation {
+    public private(set) var state: DialogueState = .idle
+    public private(set) var transcript: [Turn] = []          // what the screen shows; cleared by end()
+    let session: DialogueSession
+    let input: any SpeechInput
+    let output: any SpeechOutput
+    let maxListen: Duration
+    private var speaking: Task<SpeechEnd, Never>?
+
+    public init(session: DialogueSession, input: any SpeechInput, output: any SpeechOutput, maxListen: Duration = .seconds(15)) {
+        self.session = session; self.input = input; self.output = output; self.maxListen = maxListen
+    }
+
+    /// Push-to-talk. While LYRA is speaking this interrupts her first (barge-in).
+    /// Returns LYRA's answer (also spoken), or nil if nothing was heard.
+    @discardableResult
+    public func talk() async -> DialogueResponse? {
+        let (s1, effect) = TurnTaking.next(state, .talkPressed)
+        guard s1 == .listening else { return nil }            // already listening or thinking: ignore
+        if effect == .stopSpeaking { await output.stop(); _ = await speaking?.value; speaking = nil }
+        state = .listening
+        let heard: String
+        do { heard = try await input.listen(maxDuration: maxListen) }
+        catch {
+            state = TurnTaking.next(state, .heardNothing).0
+            return DialogueResponse(kind: .refusal, text: error.message)
+        }
+        return await respond(to: heard)
+    }
+
+    /// Typed turn (same path as speech, without the microphone).
+    @discardableResult
+    public func type(_ text: String) async -> DialogueResponse? {
+        guard state == .idle || state == .speaking else { return nil }
+        if state == .speaking { await output.stop(); _ = await speaking?.value; speaking = nil }
+        state = .listening
+        return await respond(to: text)
+    }
+
+    /// Release of the talk button.
+    public func release() async { await input.stopListening() }
+
+    /// Barge-in without starting a new turn.
+    public func interrupt() async {
+        guard state == .speaking else { return }
+        await output.stop()
+        _ = await speaking?.value
+    }
+
+    private func respond(to heard: String) async -> DialogueResponse {
+        state = TurnTaking.next(state, .heard(heard)).0                   // thinking
+        let r = await session.handle(heard)
+        transcript.append(Turn(.user, heard)); transcript.append(Turn(.lyra, r.text))
+        if transcript.count > DialogueSession.memoryTurns { transcript.removeFirst(transcript.count - DialogueSession.memoryTurns) }
+        state = TurnTaking.next(state, .replyReady).0                     // speaking
+        let output = self.output, text = r.text
+        let task = Task { await output.speak(text) }
+        speaking = task
+        Task { [weak self] in
+            _ = await task.value
+            await self?.speechDone(task)
+        }
+        return r
+    }
+
+    private func speechDone(_ task: Task<SpeechEnd, Never>) {
+        guard speaking == task else { return }
+        speaking = nil
+        state = TurnTaking.next(state, .speechEnded).0
+    }
+
+    /// Ends the conversation: stops speech, wipes on-screen transcript and the session's memory.
+    public func end() async {
+        if state == .speaking { await output.stop() }
+        await input.stopListening()
+        state = .idle
+        transcript.removeAll()
+        await session.end()
+    }
+}

@@ -7,6 +7,37 @@ import Foundation
 import LYRAKit
 
 var args = Array(CommandLine.arguments.dropFirst())
+
+// --voice-check: choose LYRA's voice and render one sentence to memory (no playback, no file, no model call).
+if args == ["--voice-check"] {
+    let installed = SystemVoiceCatalog.installed()
+    guard let choice = VoiceSelector.choose(from: installed) else { print("voice: none"); exit(1) }
+    print("voice:        \(choice.voice.name) \(choice.voice.language) quality=\(choice.voice.quality) female=\(choice.voice.isFemale)")
+    print("suggestion:   \(choice.suggestion ?? "none")")
+    let frames = await VoiceRender.frames(of: "Hi, I'm LYRA. What would you like to do?", voiceIdentifier: choice.voice.identifier)
+    print("rendered:     \(frames.frames) frames at \(frames.sampleRate) Hz = \(String(format: "%.2f", Double(frames.frames) / max(frames.sampleRate, 1))) s (in memory only)")
+    exit(frames.frames > 0 ? 0 : 1)
+}
+
+// --chat "turn 1" ["turn 2" ...]: a typed conversation through DialogueSession (one model call per
+// conversational turn; action turns go through the full pipeline; nothing executes).
+if args.first == "--chat", args.count >= 2 {
+    let session = DialogueSession(responder: OnDeviceConversation(), pipeline: Pipeline(), gate: RequestGate())
+    for turn in args.dropFirst() {
+        let t0 = Date()
+        let r = await session.handle(turn)
+        print("user:         \(turn)")
+        print("lyra [\(r.kind.rawValue)]: \(r.text)")
+        if let o = r.outcome {
+            if let g = o.generated { print("generated:    intent=\(g.intent.rawValue) searchTerm=\(g.searchTerm ?? "nil") appName=\(g.appName ?? "nil")") }
+            print("pipeline:     \(o.verdict) (model calls \(o.modelCalls))")
+        }
+        print("seconds:      \(String(format: "%.1f", Date().timeIntervalSince(t0)))")
+    }
+    await session.end()
+    print("memory after end: \(await session.remembered().count) turns")
+    exit(0)
+}
 var confirmer: any ActionConfirming = NoConfirmation()
 if args.count == 3, args[1] == "--confirm", ["yes", "no"].contains(args[2]) {
     let answer: ConfirmationDecision = args[2] == "yes" ? .confirmed : .declined
