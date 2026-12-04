@@ -522,6 +522,22 @@ Layers are folders in one module, enforced by a test; separate Swift targets are
 
 Results: **68 tests in 9 suites passed.** Both platforms build. No live model calls were used for this module.
 
+### Module 6: Apple Ecosystem
+SDK check: `ControlWidgetButton` is iOS 18.0+ / macOS 26.0+ in the 27.2 SDKs. `requestConfirmation(actionName:dialog:)` offers `.search` and `.open`.
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Typed requests (`TypedRequest` → full checks, 0 model calls) | **TESTED** | Search and schedule allowed with no model. Safari still needs confirmation. Terminal/Messages rejected. 9 hostile parameters rejected. Shares the gate |
+| App Intents: Ask LYRA, Search the Web, Check My Schedule, Open Safari, Open LYRA | **BUILDS, UNTESTED** | The extracted metadata lists all 4 request intents + 4 App Shortcuts (Siri phrases). Not yet tried in Shortcuts or Siri |
+| Siri phrases (App Shortcuts) | **BUILDS, UNTESTED** | "Ask LYRA", "Check my schedule with LYRA", "Search with LYRA", "Open Safari with LYRA" |
+| Action Button (iPhone) | **BUILDS, UNTESTED** | No separate API: the owner assigns a LYRA App Shortcut or the "Ask LYRA" control in Settings → Action Button |
+| Control Center control (`LYRAControls` widget extension, "Ask LYRA" button that only opens the app) | **BUILDS, UNTESTED** | New extension target, embedded in both app bundles (`com.apple.widgetkit-extension`). Needs signing to appear |
+| Permission status (`PermissionReading`, `SystemPermissions`, never prompts) | **TESTED** (logic) / **BUILDS, UNTESTED** (system reader) | Real data only when granted; otherwise sample data with an explanation |
+| Graceful unavailable APIs | **TESTED** | Model unavailable → typed requests still work; permission denied/restricted/unavailable → simulated + message |
+
+Results: **73 tests in 10 suites passed.** Both platforms build (app + extension). No live calls.
+Note: the project now has two targets (LYRA, LYRAControls). The extension was added by editing `project.pbxproj`, with a checkpoint commit before it.
+
 ## Future milestones (planning only; nothing implemented)
 
 Feasibility key: **Supported** = public Apple API, within current rules. **Partial** = parts supported, with limits.
