@@ -42,12 +42,12 @@ jobs:
         working-directory: LYRAKit
         shell: bash
         # pipefail: without it, `swift test | tee` reports success even when tests fail.
-        # The CPU-heavy Sentinel evaluation suites run in their own process so they can't distort the
+        # All Sentinel suites (CPU-heavy: embedding index, evaluations) run in their own process so they can't distort the
         # wall-clock assertions in the runtime tests on the small runner. Both runs must pass.
         run: |
           set -euo pipefail
-          swift test --skip 'SentinelEvaluationTests|SentinelV2SafetyTests' 2>&1 | tee test-output.txt
-          swift test --filter 'SentinelEvaluationTests|SentinelV2SafetyTests' 2>&1 | tee -a test-output.txt
+          swift test --skip 'Sentinel' 2>&1 | tee test-output.txt
+          swift test --filter 'Sentinel' 2>&1 | tee -a test-output.txt
       - name: Summarise
         working-directory: LYRAKit
         if: always()
