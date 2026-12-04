@@ -28,6 +28,11 @@ There is no tagged release yet: the first release will be made after the app has
 - Held-out: 53/60 (v2), 44/52 (v3, new set); 0 false urgent alerts. Previously 2/8.
 - Sentinel CPU work runs off Swift's cooperative pool; patterns are precompiled.
 
+### Fixed
+- Voice: a barge-in pressed before speech had started let the whole reply play and delayed the new turn.
+- Sentinel: the shared models were built on the caller's cooperative thread (default-argument evaluation).
+- CI: test failures were reported as success (missing pipefail); timing tests now wait for events.
+
 ### Known issues
 - Not yet tested on a physical iPhone.
 - Sentinel is evaluated on synthetic data written by one author.

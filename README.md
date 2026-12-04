@@ -8,7 +8,7 @@ The project started as a set of Apple Shortcuts. That version taught me a lot, m
 
 Everything runs on the device. There are no servers, no external AI services and no third-party packages.
 
-> **Status:** working prototype. The logic is tested on my Mac (macOS 26.6, Apple M5) with 120 automated tests and 13 logged on-device model calls. The iPhone build compiles but **has not been installed on a physical iPhone yet**, so anything that depends on the phone is marked as untested below. All actions are currently simulated.
+> **Status:** working prototype. The logic is tested on my Mac (macOS 26.6, Apple M5) with 122 automated tests and 13 logged on-device model calls. The iPhone build compiles but **has not been installed on a physical iPhone yet**, so anything that depends on the phone is marked as untested below. All actions are currently simulated.
 
 ---
 
@@ -235,7 +235,7 @@ The alarm text always says it's a LYRA *alarm*. Phrases like "incoming call" or 
 ## Testing
 
 ```
-120 tests · 16 suites · 0 failures · ~10 s (Sentinel evaluation runs on a background queue)
+122 tests · 16 suites · 0 failures · ~11 s locally (CI runs the Sentinel suites in a separate process)
 ```
 
 | Suite | What it covers |
@@ -313,7 +313,7 @@ I use five labels:
 ```sh
 git clone https://github.com/YashGandhi07/LYRA.git
 cd LYRA/LYRAKit
-swift test                                   # 120 tests, no model calls
+swift test                                   # 122 tests, no model calls
 
 swift build --product lyra-probe             # live harness (uses the on-device model)
 .build/debug/lyra-probe "search for toronto weather"
