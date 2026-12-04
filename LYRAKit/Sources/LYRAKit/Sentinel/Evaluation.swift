@@ -62,15 +62,14 @@ public struct SentinelEvaluation: Sendable {
     public static func rulesOnly(_ data: [LabeledMessage]) -> SentinelEvaluation { evaluate(data, JobRules.classify) }
 
     /// Full on-device classification without a language model (rules + word model + embedding neighbours).
-    public static func local(_ data: [LabeledMessage], words: JobWordModel? = JobWordModel.shared,
-                             index: SemanticJobIndex? = SemanticJobIndex.shared) -> SentinelEvaluation {
-        evaluate(data) { SentinelClassifier.local($0, words: words, index: index) }
+    /// CPU-bound: prefer `localOffPool` from async code.
+    public static func local(_ data: [LabeledMessage], models: SentinelModels = .shared) -> SentinelEvaluation {
+        evaluate(data) { SentinelClassifier.local($0, models: models) }
     }
 
     /// Same as `local`, but run on the Sentinel work queue (off the cooperative thread pool).
-    public static func localOffPool(_ data: [LabeledMessage], words: JobWordModel? = JobWordModel.shared,
-                                    index: SemanticJobIndex? = SemanticJobIndex.shared) async -> SentinelEvaluation {
-        await SentinelWork.run { local(data, words: words, index: index) }
+    public static func localOffPool(_ data: [LabeledMessage], models: SentinelModels = .shared) async -> SentinelEvaluation {
+        await SentinelWork.run { local(data, models: models) }
     }
 
     public static func evaluate(_ data: [LabeledMessage], _ classify: (IncomingMessage) -> Classification) -> SentinelEvaluation {

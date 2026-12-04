@@ -159,7 +159,7 @@ struct SentinelV2SafetyTests {
 
     @Test func worksWithoutTheEmbedding() async throws {
         let val = try SentinelEvaluationTests.load("validation.jsonl")
-        let e = await SentinelEvaluation.localOffPool(val, index: nil)
+        let e = await SentinelEvaluation.localOffPool(val, models: .sharedWithoutEmbedding)
         print(e.report(title: "validation, rules + word model (embedding unavailable)"))
         #expect(e.falseUrgent.isEmpty)
     }
@@ -201,5 +201,17 @@ extension SentinelEvaluationTests {
         print(e.report(title: "held-out test v3, \(await Self.components)"))
         #expect(e.falseUrgent.isEmpty)
         if await SentinelWork.run({ SemanticJobIndex.shared != nil }) { #expect(e.correct >= 44 && e.missedScams.isEmpty) }
+    }
+}
+
+extension SentinelV2SafetyTests {
+    /// Default arguments are evaluated at the call site. A default of `JobWordModel.shared` or
+    /// `SemanticJobIndex.shared` would build the models on the caller's (cooperative) thread.
+    @Test func sharedModelsAreNeverDefaultArguments() throws {
+        let dir = ArchitectureTests.sources.appendingPathComponent("Sentinel")
+        for f in try FileManager.default.contentsOfDirectory(atPath: dir.path) where f.hasSuffix(".swift") {
+            let text = try String(contentsOf: dir.appendingPathComponent(f), encoding: .utf8)
+            #expect(text.range(of: #"=\s*(JobWordModel|SemanticJobIndex)\.shared\s*[,)]"#, options: .regularExpression) == nil, "\(f)")
+        }
     }
 }

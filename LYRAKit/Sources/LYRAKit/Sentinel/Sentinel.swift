@@ -260,6 +260,23 @@ public protocol JobMessageLabeling: Sendable {
     func label(_ m: IncomingMessage) async throws -> JobCategory
 }
 
+/// Which on-device models Sentinel uses. `.shared` is resolved only when classification actually runs, which is
+/// on the Sentinel work queue. (A default argument like `= JobWordModel.shared` is evaluated at the call site, so
+/// it built the models on the caller's cooperative thread and stalled unrelated async work: CI timing tests failed.)
+public enum SentinelModels: Sendable {
+    case shared
+    case sharedWithoutEmbedding
+    case custom(words: JobWordModel?, index: SemanticJobIndex?)
+
+    var resolved: (words: JobWordModel?, index: SemanticJobIndex?) {
+        switch self {
+        case .shared: (JobWordModel.shared, SemanticJobIndex.shared)
+        case .sharedWithoutEmbedding: (JobWordModel.shared, nil)
+        case .custom(let w, let i): (w, i)
+        }
+    }
+}
+
 /// CPU-bound Sentinel work (lemmatising, sentence embeddings, first-use model builds) runs on its own
 /// utility-priority serial queue instead of Swift's cooperative thread pool. Measured on an M5 Mac (debug build):
 /// about 0.9 s to build the embedding index once, about 23 ms per message. Run on the cooperative pool, that
@@ -278,8 +295,9 @@ public enum SentinelClassifier {
     /// kept but marked uncertain; like every learned label it notifies at most at normal urgency, as a
     /// "Possible job offer". (v2 discarded it instead, which silently dropped 3 of 6 held-out offers.)
     /// The weights were chosen on the validation split (docs/SENTINEL.md), never on the held-out test split.
-    public static func local(_ m: IncomingMessage, words: JobWordModel? = JobWordModel.shared,
-                             index: SemanticJobIndex? = SemanticJobIndex.shared) -> Classification {
+    /// Synchronous and CPU-bound: call it on `SentinelWork` (as `classify` does), not from the cooperative pool.
+    public static func local(_ m: IncomingMessage, models: SentinelModels = .shared) -> Classification {
+        let (words, index) = models.resolved
         var c = JobRules.classify(m)
         guard c.category != .suspicious else { return c }
         var votes: [JobCategory: Int] = [c.category: c.confident && c.category != .notJobRelated ? 2 : 1]
@@ -303,9 +321,13 @@ public enum SentinelClassifier {
     /// Local classification decides when it is confident. Otherwise the Foundation Models labeler may choose the
     /// label, with two limits: it can't call something a job offer without offer wording, and a model label
     /// never raises urgency to high (UrgencyRules). The model's answer is a label and nothing else.
+    public static func local(_ m: IncomingMessage, words: JobWordModel?, index: SemanticJobIndex?) -> Classification {
+        local(m, models: .custom(words: words, index: index))
+    }
+
     public static func classify(_ m: IncomingMessage, labeler: (any JobMessageLabeling)?,
-                                words: JobWordModel? = JobWordModel.shared, index: SemanticJobIndex? = SemanticJobIndex.shared) async -> Classification {
-        var c = await SentinelWork.run { local(m, words: words, index: index) }
+                                models: SentinelModels = .shared) async -> Classification {
+        var c = await SentinelWork.run { local(m, models: models) }
         guard !c.confident, c.category != .suspicious, let labeler, let label = try? await labeler.label(m) else { return c }
         if label == .jobOffer && c.scores[.jobOffer, default: 0] == 0 { c.method = .rulesAfterModelDisagreed; return c }
         if label != c.category {
