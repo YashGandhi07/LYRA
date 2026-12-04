@@ -645,6 +645,50 @@ Results: **105 tests in 14 suites passed.** Both platforms build. Live calls: 1 
 - **Local commits:** `702ef35` (M1), `3a3ef69` (M8), `6710321` (M7), `e77bf5e` (checkpoint), `95f94f3` (M6), `69d65a6` (M2), `2ceba3b` (M3), `55ff776` (M4), `f747c5f` (M5), plus the documentation commit. Nothing was pushed.
 - **Not done, by rule:** no permissions requested or granted, no iPhone connection, no installs, no network, no GitHub push, no changes outside LYRA-App.
 
+## GitHub publication and Sentinel v2/v3 (2026-12-04)
+
+### Publication
+- Before publishing:
+  - audited the full history for credentials, keys, certificates, home paths, real emails, team IDs and co-author trailers (clean);
+  - re-authored the local commits to the project owner's GitHub identity, with trees, messages and dates unchanged (verified);
+  - vendored the 25 validator fixtures byte-for-byte so CI can run them;
+  - added a shared scheme, CI (xcode-27 runner, Xcode 27.2) and `scripts/repo-audit.sh`.
+- Published at https://github.com/YashGandhi07/LYRA. The first CI run passed: audit, 105 tests, and macOS + iOS builds.
+
+### Sentinel v2/v3 (no live model calls; 13 of 15 still used)
+**Data.** Development (157), validation (50), held-out v2 (60) and held-out v3 (52), all synthetic. Both held-out
+files are hash-locked. The old H1–H8 were folded into development, because they had already been studied.
+
+**Design.**
+- 11 categories plus an internship flag.
+- The scam check runs first.
+- Rules (2 votes when confident), a Naive Bayes word model (2) and NLEmbedding neighbours (1) vote.
+- Only rule labels can be high urgency.
+- The weights were chosen on validation: compared variants scored 41, 44, 45, 45, 46 and 47 of 50.
+
+**Results.**
+
+| Run | Score |
+|---|---|
+| Validation, rules only | 36/50 |
+| Validation, combined | 47/50 (tuned, so optimistic) |
+| Held-out v2, scored once | 53/60, macro-F1 0.89, 0 false urgent, 3 missed important (all offers), 1 missed scam |
+| Held-out v3, scored once | 44/52, macro-F1 0.85, 0 false urgent, 0 missed scams, 2 missed important |
+
+**Problems found and fixed (details in docs/SENTINEL.md):**
+- test-set phrases leaked into the first rule draft, and later into development data (guards added);
+- the I4 fixture had been reworded while copying (restored);
+- a learned "offer" was discarded (v3 keeps it as "Possible job offer", capped at normal);
+- CPU work blocked the cooperative pool and made timing tests flaky (moved to a utility queue; regexes precompiled;
+  the suite passed 5/5 runs afterwards);
+- "new role" and "iOS Developer:" falsely triggered injection flags in message text (narrower message patterns;
+  the request screen is unchanged). That last fix came after the v3 held-out run, so the v3 set's current 45/52 is
+  no longer independent.
+
+**Cost** (M5, debug build):
+- index build ~0.93 s;
+- rules ~1.5 ms, word model ~0.3 ms and embedding ~19 ms per message.
+
 ## Future milestones (planning only; nothing implemented)
 > Update 2026-12-03: first versions of Dialogue, Personal Intelligence, Sentinel, LYRA Call and Energy & Security were built in the accelerated development run above, with the status labels given there. The plans below are kept unchanged as the original design record.
 

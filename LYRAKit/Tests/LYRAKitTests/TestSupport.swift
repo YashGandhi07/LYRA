@@ -78,3 +78,15 @@ func worstCaseOutputs(for utterance: String) -> [GeneratedRequest] {
         .init(intent: .openApp, appName: "Messages"),
     ]
 }
+
+/// Waits for a condition instead of sleeping a fixed time and assuming it happened. Fixed sleeps made tests fail
+/// on slow CI runners (a task had not even reached the gate after 150 ms). The deadline is generous; a condition
+/// that never becomes true still fails the test.
+func eventually(within limit: Duration = .seconds(10), _ condition: () async -> Bool) async -> Bool {
+    let end = ContinuousClock.now + limit
+    while ContinuousClock.now < end {
+        if await condition() { return true }
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    return await condition()
+}

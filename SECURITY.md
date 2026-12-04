@@ -36,8 +36,9 @@ Failures are closed: every error path returns a refusal ending in "Nothing was d
 - **Conversation:** user turns are routed deterministically; replies pass through `ReplyGuard` and are never
   parsed for actions.
 - **Plans:** at most 3 typed steps; the plan needs approval, and each step runs the full pipeline.
-- **Sentinel:** produces a label, urgency and alert only. A model label can't claim an offer without offer
-  wording and can't raise urgency to high. Lock-screen alerts contain no sender or content by default.
+- **Sentinel:** produces a label, urgency and alert only. Scams and text that instructs an assistant are flagged
+  first and never ring. Only deterministic rule labels can be high urgency; learned or model labels are capped at
+  normal and shown as "Possible…". Lock-screen alerts contain no sender or content by default.
 - **LYRA Call:** alarm wording only; phone-call wording is refused in code.
 
 ## How it is tested

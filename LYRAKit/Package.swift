@@ -11,7 +11,8 @@ let package = Package(
         .executable(name: "lyra-adversarial", targets: ["lyra-adversarial"]),
     ],
     targets: [
-        .target(name: "LYRAKit"),
+        // Sentinel's development split ships with the package (synthetic data only).
+        .target(name: "LYRAKit", resources: [.copy("Sentinel/Resources/dev.jsonl")]),
         // Mac-only test harness: runs ONE request through the real pipeline (exactly one model call).
         .executableTarget(name: "lyra-probe", dependencies: ["LYRAKit"]),
         // Mac-only live adversarial suite. Prints its plan by default; model calls only with --run (owner approval).

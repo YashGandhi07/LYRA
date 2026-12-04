@@ -168,11 +168,16 @@ struct DialogueTests {
         var spoken: [String] = [], interrupted = 0
         private var waiter: CheckedContinuation<SpeechEnd, Never>?
         let holdOpen: Bool
-        init(holdOpen: Bool) { self.holdOpen = holdOpen }
+        let startDelay: Duration                        // like a real synthesizer's start-up latency
+        init(holdOpen: Bool, startDelay: Duration = .zero) { self.holdOpen = holdOpen; self.startDelay = startDelay }
         func speak(_ text: String) async -> SpeechEnd {
             spoken.append(text)
             guard holdOpen else { return .finished }
-            return await withCheckedContinuation { waiter = $0 }
+            if startDelay > .zero { try? await Task.sleep(for: startDelay) }
+            guard !Task.isCancelled else { interrupted += 1; return .interrupted }
+            return await withTaskCancellationHandler {
+                await withCheckedContinuation { waiter = $0 }
+            } onCancel: { Task { await self.stop() } }
         }
         func stop() async { interrupted += 1; waiter?.resume(returning: .interrupted); waiter = nil }
     }
@@ -189,6 +194,24 @@ struct DialogueTests {
         func stopListening() async {}
     }
 
+    /// Regression: pressing Talk immediately after a reply, before speech has really started, used to leave
+    /// the new turn waiting for the whole utterance (forever with a speaker that never finishes).
+    @Test func immediateBargeInDoesNotWaitForSpeechThatHasNotStarted() async {
+        let speaker = FakeSpeaker(holdOpen: true, startDelay: .milliseconds(200))   // barge-in lands before speech starts
+        let listener = FakeListener([.success("tell me a joke"), .success("another one")])
+        let voice = VoiceConversation(session: Self.session(FakeResponder(["First.", "Second."])), input: listener, output: speaker)
+        _ = await voice.talk()
+        let second = Task { await voice.talk() }                 // no waiting at all
+        let finished = await eventually(within: .seconds(5)) {
+            let state = await voice.state, spoken = await speaker.spoken
+            return state != .listening && spoken.count == 2
+        }
+        #expect(finished)
+        guard finished else { return }                          // old behaviour: the second turn never returns
+        _ = await second.value
+        await voice.end()
+    }
+
     @Test func voiceConversationWithBargeIn() async throws {
         let speaker = FakeSpeaker(holdOpen: true)
         let listener = FakeListener([.success("tell me a joke"), .success("another one")])
@@ -196,13 +219,14 @@ struct DialogueTests {
         let voice = VoiceConversation(session: session, input: listener, output: speaker)
         let first = await voice.talk()
         #expect(first?.kind == .reply)
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(await voice.state == .speaking)
+        #expect(await eventually { await voice.state == .speaking })
         let second = await voice.talk()                    // barge-in while speaking
         #expect(second?.text == "Okay, one more.")
-        try await Task.sleep(for: .milliseconds(50))
-        let interrupted = await speaker.interrupted, spoken = await speaker.spoken
-        #expect(interrupted >= 1 && spoken.count == 2)
+        let barged = await eventually {
+            let interrupted = await speaker.interrupted, spoken = await speaker.spoken
+            return interrupted >= 1 && spoken.count == 2
+        }
+        #expect(barged)
         await voice.end()
         let state = await voice.state, transcript = await voice.transcript, memory = await session.remembered()
         #expect(state == .idle && transcript.isEmpty && memory.isEmpty)

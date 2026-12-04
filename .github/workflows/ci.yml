@@ -40,10 +40,18 @@ jobs:
         run: swift build
       - name: Run tests
         working-directory: LYRAKit
-        run: swift test 2>&1 | tee test-output.txt
+        shell: bash
+        # pipefail: without it, `swift test | tee` reports success even when tests fail.
+        # All Sentinel suites (CPU-heavy: embedding index, evaluations) run in their own process so they can't distort the
+        # wall-clock assertions in the runtime tests on the small runner. Both runs must pass.
+        run: |
+          set -euo pipefail
+          swift test --skip 'Sentinel' 2>&1 | tee test-output.txt
+          swift test --filter 'Sentinel' 2>&1 | tee -a test-output.txt
       - name: Summarise
         working-directory: LYRAKit
-        run: grep -E "Test run with|VALIDATOR|ADVERSARIAL|FALSE_POSITIVES|SENTINEL" test-output.txt >> "$GITHUB_STEP_SUMMARY"
+        if: always()
+        run: grep -E "Test run with|VALIDATOR|ADVERSARIAL|FALSE_POSITIVES|SENTINEL" test-output.txt >> "$GITHUB_STEP_SUMMARY" || true
 
   build-apps:
     name: Build app (macOS + iOS, unsigned)

@@ -33,8 +33,7 @@ struct EnergyPrivacyTests {
         let o = await Self.pipe(g, watch: watch, gate: gate).run("Search for pasta")
         #expect(o.verdict == "REJECTED|E_THERMAL" && o.stage == .energy && o.modelCalls == 1)
         #expect(ContinuousClock.now - start < .seconds(2))
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(await gate.isBusy == false)
+        #expect(await eventually { await gate.isBusy == false })
     }
 
     @Test func harmlessEnergyChangesDoNotStopTheCall() async {

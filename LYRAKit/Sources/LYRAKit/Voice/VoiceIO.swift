@@ -6,6 +6,9 @@ import Foundation
 public enum SpeechEnd: Sendable, Equatable { case finished, interrupted }
 
 /// Speaks text. `stop()` interrupts at once (barge-in).
+/// Implementations must also honour task cancellation: if the calling task is cancelled before speech starts, or
+/// while it plays, `speak` returns `.interrupted` promptly. `stop()` alone can't cover a barge-in that arrives
+/// before the speech has begun (there is nothing to stop yet), and speech would then play in full.
 public protocol SpeechOutput: Sendable {
     func speak(_ text: String) async -> SpeechEnd
     func stop() async

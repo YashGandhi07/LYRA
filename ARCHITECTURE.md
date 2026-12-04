@@ -15,8 +15,9 @@ LYRA (app target, iOS 26 + macOS 26)         LYRAKit (Swift package: all logic)
     Answer LYRA Alarm (iOS)                     Voice         VoiceSelector, SystemSpeaker, OnDeviceListener, TurnTaking
   SystemPermissions (reads, never asks)         Personal      sample/EventKit data, Planner, BriefingBuilder,
   AlarmKitScheduler (iOS only)                                BriefingNarrator, PlanRunner, BriefingSchedule
-                                                Sentinel      JobRules, SentinelClassifier, urgency, DuplicateFilter,
-LYRAControls (widget extension)                               NotificationPolicy, synthetic corpus
+                                                Sentinel      JobRules (scam check + rules), JobWordModel, SemanticJobIndex,
+LYRAControls (widget extension)                               SentinelClassifier vote, urgency, DuplicateFilter,
+                                                              NotificationPolicy, SentinelEvaluation, SentinelWork queue
   Control Center "Ask LYRA" (opens app)         Alerts        LYRACall, CallPresentation, AlarmScheduling
 ```
 

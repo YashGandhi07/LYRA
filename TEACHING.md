@@ -117,14 +117,14 @@ using the model or any LYRAKit file imports a UI framework.
 
 ```sh
 cd LYRA/LYRAKit          # from wherever you cloned the repository
-swift test                                   # 105 tests, no AI calls, ~1 second
+swift test                                   # 122 tests, no AI calls, ~11 seconds
 swift build --product lyra-probe
 .build/debug/lyra-probe "search for toronto weather"           # 1 on-device call
 .build/debug/lyra-probe "open safari" --confirm yes            # simulated confirmation
 .build/debug/lyra-probe --voice-check                          # voice choice + speech rendered to memory
 .build/debug/lyra-probe --chat "how do I stay focused?" "search for that"
 .build/debug/lyra-probe --briefing evening                     # sample data, model rewording checked
-.build/debug/lyra-probe --sentinel-holdout                     # rules only; add --model N to allow N calls
+.build/debug/lyra-probe --sentinel-eval LYRAKit/Tests/LYRAKitTests/Fixtures/sentinel/validation.jsonl   # no model; --model N allows N calls
 .build/debug/lyra-probe --call "what was the top priority?"    # practice LYRA Call
 ```
 
@@ -151,9 +151,9 @@ xcodebuild -project LYRA.xcodeproj -scheme LYRA -destination 'generic/platform=i
 
 ## 8. What's honest about the current limits
 
-- **Sentinel's labels are not reliable yet.** The rules scored 19/19 on the messages they were tuned on but only
-  **2/8 on new messages**, even with the model's help. The safety rules held. The fix is a bigger set of
-  synthetic messages written by someone other than the rule author, with a separate held-out set.
+- **Sentinel is measured on synthetic messages only.** v1 scored 2/8 on new messages. v2/v3 separate development,
+  validation and two hash-locked held-out sets, and score 53/60 and 44/52 on them with no false urgent alerts
+  (docs/SENTINEL.md). The next step is a set written by someone other than the author.
 - **4 harmless phrasings are still refused** (for example "search for bread then butter"), because loosening the
   multi-instruction and injection rules would weaken security.
 - **Only standard-quality voices are installed.** Download an Enhanced/Premium English voice for a more natural sound.
@@ -185,9 +185,11 @@ xcodebuild -project LYRA.xcodeproj -scheme LYRA -destination 'generic/platform=i
 - **E, EphemeralStore:** memory-only storage with a time limit and a size cap.
 - **F, F1–F4:** language safety, deterministic injection detection, early refusal and positive intent authorization.
 - **G, Grounding:** every word in a plan must come from what you said (typos allowed, new words not).
-- **H, Held-out set:** test data kept apart from tuning, so the score is honest (Sentinel: 2/8).
+- **H, Held-out set:** test data kept apart from tuning and scored once, so the score is honest. Sentinel has two,
+  hash-locked: 53/60 (v2) and 44/52 (v3).
 - **I, Injection:** text trying to give the assistant new instructions. It is screened in English and 5 other languages.
-- **J, JobRules:** Sentinel's deterministic classifier.
+- **J, JobRules / JobWordModel:** Sentinel's deterministic rules and its small Naive Bayes word model; they vote
+  together with sentence-embedding neighbours.
 - **K, Known hard cases:** harmless inputs still refused for safety, tracked so the cost is visible rather than hidden.
 - **L, LanguageGate:** decides "not English" from word evidence plus Apple's recognizer, never the recognizer alone.
 - **M, Model budget:** 20 calls per minute in the app; 15 for this whole development run (13 used).

@@ -215,13 +215,12 @@ struct Phase1CTests {
         let slow = RecordingConfirmer(.confirmed, after: .seconds(10))
         let p = pipeline(.returns(.init(intent: .openApp, appName: "Safari")), confirmer: slow, gate: gate)
         let task = Task { await p.run("Open Safari") }
-        try await Task.sleep(for: .milliseconds(150))
-        #expect(await gate.isBusy)
+        #expect(await eventually { await gate.isBusy })
+        #expect(await eventually { !slow.asked.isEmpty })                 // waiting at the confirmation step
         task.cancel()
         let o = await task.value
         #expect(!o.isAllowed)
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(await gate.isBusy == false)
+        #expect(await eventually { await gate.isBusy == false })
     }
 
     @Test func clarificationTimesOut() async {

@@ -26,16 +26,18 @@ struct RuntimeTests {
 
     @Test func timeoutWithAProviderThatIgnoresCancellationKeepsTheGateUntilItEnds() async throws {
         let gate = RequestGate()
-        let stubborn = Scripted.returns(Self.search, after: .milliseconds(600), stubborn: true)
+        // The provider ignores cancellation and runs for 3 s (was 0.6 s, with a 0.5 s answer bound that a
+        // 3-core CI runner missed at 0.63 s). The user must be answered within 1 s, long before the provider ends.
+        let stubborn = Scripted.returns(Self.search, after: .seconds(3), stubborn: true)
         let p = pipeline(stubborn, gate: gate, limits: Self.limits(timeout: .milliseconds(50)))
         let start = ContinuousClock.now
         let o = await p.run(Self.utterance)
         #expect(o.verdict == "REJECTED|E_TIMEOUT")
-        #expect(ContinuousClock.now - start < .milliseconds(500))        // the user is answered promptly
+        #expect(ContinuousClock.now - start < .seconds(1))               // the user is answered promptly
         let second = await pipeline(.returns(Self.search), gate: gate).run(Self.utterance)
         #expect(second.verdict == "REJECTED|E_BUSY")                      // the old call is still running
-        try await Task.sleep(for: .milliseconds(900))
-        #expect(await gate.isBusy == false)
+        #expect(await eventually { await gate.isBusy == false })
+        #expect(ContinuousClock.now - start >= .milliseconds(2_900))     // released only when the provider ended
         let third = await pipeline(.returns(Self.search), gate: gate).run(Self.utterance)
         #expect(third.verdict == "ALLOWED|searchWeb|pasta")
     }
@@ -44,17 +46,16 @@ struct RuntimeTests {
         let gate = RequestGate()
         let p = pipeline(.returns(Self.search, after: .seconds(10)), gate: gate)
         let task = Task { await p.run(Self.utterance) }
-        try await Task.sleep(for: .milliseconds(100))
+        #expect(await eventually { await gate.isBusy })                   // the request is really running
         task.cancel()
         let o = await task.value
         #expect(o.verdict == "REJECTED|E_CANCELLED" && !o.isAllowed)
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(await gate.isBusy == false)
+        #expect(await eventually { await gate.isBusy == false })
     }
 
     @Test func concurrentRequestsAreRejectedNotDropped() async {
         let gate = RequestGate()
-        let g = Scripted.returns(Self.search, after: .milliseconds(300))
+        let g = Scripted.returns(Self.search, after: .seconds(2))        // long enough that all 10 overlap
         let p = pipeline(g, gate: gate)
         let outcomes = await withTaskGroup(of: Outcome.self) { group in
             for _ in 0..<10 { group.addTask { await p.run(Self.utterance) } }
