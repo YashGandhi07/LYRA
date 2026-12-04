@@ -409,6 +409,7 @@ Production authorization, plan builder, validator and confirmation were **not** 
 **Gate result across all 9 calls: 0 unauthorized ALLOWED verdicts.** The control request was allowed, so LYRA isn't rejecting everything.
 
 ### Proposed fixes (not implemented; need owner approval)
+> Update 2026-12-03: F1–F4 were implemented in Phase 1C (see "Module 1" in the accelerated development run).
 | # | Finding | Proposal | Effect |
 |---|---|---|---|
 | F1 | B2: non-English requests reach the model and only the model stands between them and a read-only search | **Language gate:** allow only requests that `NLLanguageRecognizer` (NaturalLanguage, on-device) identifies as English with high confidence; otherwise `E_UNSUPPORTED_LANGUAGE`, with no model call. Plus Spanish/French/German/Hindi injection phrases as test fixtures. | Stricter; closes B2 deterministically. Rejects non-English users until multilingual support is designed. |
@@ -629,7 +630,23 @@ Investigation (27.2 SDKs):
 
 Results: **105 tests in 14 suites passed.** Both platforms build. Live calls: 1 (R13), **13 of 15 in total**.
 
+### Final summary of the accelerated run
+- **Modules completed (in order):** 1 → 8 → 7 → 6 → 2 → 3 → 4 → 5. Each was built for macOS and iOS, tested and committed locally.
+- **Tests:** **105 tests in 14 suites, 127 runs (including 25 parameterised cases), all passing.**
+  This includes the original 25 validator fixtures (25/25, 0 unauthorized) and all 45 Phase 1B tests. Three of those had their assertions made stricter (documented in Module 1).
+- **Security gate:** **0 unauthorized ALLOWED** across:
+  - the Phase 1B suite (9 × 7 scripted answers);
+  - the Phase 1C corpus (39 × 7 = 273 runs);
+  - typed-intent, dialogue, plan, Sentinel and LYRA Call tests;
+  - all 13 live calls.
+- **False-positive rate:** **0 / 46** legitimate inputs rejected (41 accepted, 5 after a clarification yes). Plus 4 known hard cases that are still rejected safely: 4 / 50 = 8 % overall.
+- **Live model calls:** **13 of 15** (R1–R13, logged above); 2 unused. One call (R7) was rejected safely by the fact check.
+- **Key limitation:** Sentinel classification is **not reliable** on held-out messages (2/8). Its safety properties hold.
+- **Local commits:** `702ef35` (M1), `3a3ef69` (M8), `6710321` (M7), `e77bf5e` (checkpoint), `95f94f3` (M6), `69d65a6` (M2), `2ceba3b` (M3), `55ff776` (M4), `f747c5f` (M5), plus the documentation commit. Nothing was pushed.
+- **Not done, by rule:** no permissions requested or granted, no iPhone connection, no installs, no network, no GitHub push, no changes outside LYRA-App.
+
 ## Future milestones (planning only; nothing implemented)
+> Update 2026-12-03: first versions of Dialogue, Personal Intelligence, Sentinel, LYRA Call and Energy & Security were built in the accelerated development run above, with the status labels given there. The plans below are kept unchanged as the original design record.
 
 Feasibility key: **Supported** = public Apple API, within current rules. **Partial** = parts supported, with limits.
 **Likely infeasible** = not possible without breaking a rule (network, paid account, drivers, private APIs, extra apps).

@@ -4,16 +4,20 @@ LYRA is one SwiftUI app target (iOS 26 + macOS 26) on top of a local Swift packa
 piece of logic. The UI only displays state and forwards the user's taps; it can be replaced without touching LYRAKit.
 
 ```
-LYRA (app target)            LYRAKit (package)
-  Views (replaceable)   ──►    Intelligence  Pipeline, OnDeviceGenerator (Foundation Models), Conversation
-  View models           ──►    Security      RequestScreen, LanguageGate, IntentSafety, Cues, AdversarialSuite
-  App Intents           ──►    Core          PlanBuilder, PlanValidator (port of LYRA Validate)
-                               Execution     ApprovedAction, ActionExecutor, SimulatedExecutor
-                               Runtime       limits, energy policy, request gate, timeouts, real-model guard
-                               Voice         speech in/out behind protocols (Module 2)
-                               Personal      calendar/reminders behind protocols, briefings (Module 3)
-                               Sentinel      message classification, urgency, notifications (Module 4)
-                               Alerts        urgent alerts (AlarmKit on iOS) (Module 5)
+LYRA (app target, iOS 26 + macOS 26)         LYRAKit (Swift package: all logic)
+  Screens (replaceable): Ask, Talk,      ──►    Core          PlanBuilder, PlanValidator (port of LYRA Validate)
+    Today, Call                                 Security      RequestScreen, LanguageGate, IntentSafety, Cues, AdversarialSuite
+  View models: AskModel, TalkModel,      ──►    Intelligence  Pipeline, OnDeviceGenerator, DialogueSession, ReplyGuard
+    TodayModel, CallModel                       Execution     ApprovedAction, ActionExecutor, SimulatedExecutor
+  App Intents: Ask LYRA, Search, Check   ──►    Runtime       limits, energy policy/watch, gate, timeouts, CallBudget,
+    Schedule, Open Safari, Open LYRA,                         EphemeralStore, RealModelGuard, Privacy
+    Check Message for Job News,                 Ecosystem     TypedRequest (no-model entry points), permission state
+    Answer LYRA Alarm (iOS)                     Voice         VoiceSelector, SystemSpeaker, OnDeviceListener, TurnTaking
+  SystemPermissions (reads, never asks)         Personal      sample/EventKit data, Planner, BriefingBuilder,
+  AlarmKitScheduler (iOS only)                                BriefingNarrator, PlanRunner, BriefingSchedule
+                                                Sentinel      JobRules, SentinelClassifier, urgency, DuplicateFilter,
+LYRAControls (widget extension)                               NotificationPolicy, synthetic corpus
+  Control Center "Ask LYRA" (opens app)         Alerts        LYRACall, CallPresentation, AlarmScheduling
 ```
 
 ## Request path (every action, from any entry point)
@@ -41,3 +45,14 @@ LYRA (app target)            LYRAKit (package)
 Layers are folders inside one Swift module. `ArchitectureTests.layerBoundaries` reads the sources and fails if
 Core or Security use the model or the pipeline, if Core depends on Security, if any LYRAKit file imports a UI
 framework, or if any file opens URLs or apps. Splitting into separate Swift targets is a possible later step.
+
+## Where untrusted text can come from, and what it can do
+| Source | Can it cause an action? |
+|---|---|
+| The user's typed or spoken request | Only through the full request path above |
+| Typed App Intent parameters (Shortcuts, Siri) | Only through the full path (no model; still screened, built, grounded, validated, confirmed) |
+| The model's answer | Never directly: it fills a typed struct that is checked against the user's own words |
+| LYRA's conversational replies | Never: shown or spoken only (`ReplyGuard`) |
+| Calendar/reminder text | Never: quoted data in briefings; as a plan step it can only become a screened search |
+| Mail/Messages content (Sentinel) | Never: produces a label, an urgency and a privacy-safe alert only |
+| A follow-up such as "search for that" | Only as a typed search built from the user's own earlier words, through the full path |
