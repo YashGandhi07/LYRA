@@ -18,4 +18,4 @@ score shows generalisation to new wording by that author, not to real inboxes. A
 next step.
 
 The old 8-message held-out set (H1–H8) was looked at during the previous round, so it can't be used as held-out data
-again. It has been moved into the validation split.
+again. It has been folded into the development split.

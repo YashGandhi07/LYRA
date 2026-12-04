@@ -36,7 +36,8 @@ public enum SyntheticMessages {
         m("A1", .mail, "jobs@northwind.example", "Application received",
           "Thank you for applying to Northwind. We have received your application for Junior Developer and it is now under review.", .applicationUpdate),
         m("A2", .mail, "assess@codeco.example", "Next steps: coding challenge",
-          "As a next step in your application, please complete the online coding challenge within 48 hours.", .applicationUpdate),
+          "As a next step in your application, please complete the online coding challenge within 48 hours.", .technicalAssessment),
+        // A2 was .applicationUpdate before Sentinel v2 added the technicalAssessment category.
         m("A3", .mail, "careers@fable.example", "Application status",
           "Your application status has changed to: Reviewing your application with the hiring team.", .applicationUpdate),
         m("C1", .mail, "maria@talentfirm.example", "Opportunity",
