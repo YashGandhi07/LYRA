@@ -189,3 +189,14 @@ extension SentinelEvaluationTests {
         if await SentinelWork.run({ SemanticJobIndex.shared != nil }) { #expect(e.correct >= 53) }
     }
 }
+
+/// One-time evaluation of the v3 design (committed in 687c885) on the second held-out split (frozen in 90f7b56).
+/// Recorded result on the author's Mac: 44/52, macro-F1 0.85, 0 false urgent, 0 missed scams, 2 missed important.
+extension SentinelEvaluationTests {
+    @Test func heldOutV3() async throws {
+        let e = await SentinelEvaluation.localOffPool(try Self.load("test2.jsonl"))
+        print(e.report(title: "held-out test v3, \(await Self.components)"))
+        #expect(e.falseUrgent.isEmpty)
+        if await SentinelWork.run({ SemanticJobIndex.shared != nil }) { #expect(e.correct >= 44 && e.missedScams.isEmpty) }
+    }
+}
