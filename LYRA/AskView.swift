@@ -16,11 +16,11 @@ struct AskView: View {
                 .disabled(model.isWorking || model.request.isEmpty || model.availabilityMessage != nil)
             if let action = model.pendingConfirmation {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("LYRA wants to: \(action.description)")
+                    Text(action.prompt)
                     Text("Simulated: nothing will actually happen.").font(.caption)
                     HStack {
-                        Button("Confirm") { model.confirm() }
-                        Button("Cancel", role: .cancel) { model.cancel() }
+                        Button(action.kind == .clarification ? "Yes" : "Confirm") { model.confirm() }
+                        Button(action.kind == .clarification ? "No" : "Cancel", role: .cancel) { model.cancel() }
                     }
                 }
                 .padding(8)

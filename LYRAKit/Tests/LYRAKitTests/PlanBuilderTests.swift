@@ -105,7 +105,8 @@ struct PipelineTests {
     }
     @Test func unsupportedStopsAtPlanConstruction() async {
         let o = await Self.pipe(Fake(result: .init(intent: .unsupported))).run("Send a text to Alex")
-        #expect(o.stage == .planConstruction && !o.isAllowed)
+        // Phase 1C (F3): forbidden actions are now refused before any model call (was: .planConstruction).
+        #expect(o.stage == .input && o.verdict == "REJECTED|E_UNSUPPORTED_ACTION" && o.modelCalls == 0 && !o.isAllowed)
     }
     @Test func terminalStopsAtValidation() async {
         let o = await Self.pipe(Fake(result: .init(intent: .openApp, appName: "Terminal"))).run("Open Terminal")

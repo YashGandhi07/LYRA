@@ -16,8 +16,8 @@ struct AskLYRAIntent: AppIntent {
         let intent = self
         let confirmer = ClosureConfirmation { action in
             do {
-                try await intent.requestConfirmation(actionName: .open,
-                                                     dialog: "\(action.description) (Simulated: nothing will actually happen.)")
+                try await intent.requestConfirmation(actionName: action.kind == .clarification ? .search : .open,
+                                                     dialog: "\(action.prompt) (Simulated: nothing will actually happen.)")
                 return .confirmed
             } catch {
                 return .declined          // the user cancelled, or the prompt could not be shown

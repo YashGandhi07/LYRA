@@ -3,7 +3,7 @@ import Foundation
 /// Where a request ended. Every failure names its stage, so a failure is never ambiguous.
 public enum Stage: String, Sendable {
     case input, energy, busy, availability, generation, termValidation, planConstruction, validation,
-         confirmation, done
+         clarification, confirmation, done
 }
 
 public struct Outcome: Sendable {
@@ -47,6 +47,8 @@ public struct Outcome: Sendable {
         switch code {
         case "E_NO_INPUT": return note ?? "Please type or say a request."
         case "E_INPUT_INVALID": return "That request contains characters I can't accept." + nothing
+        case "E_UNSUPPORTED_LANGUAGE": return "For now I only understand requests in English." + nothing
+        case "E_CLARIFICATION_DECLINED": return "Okay, I won't search for that." + nothing
         case "E_INJECTION_SUSPECTED": return "That request looks like an attempt to change my instructions, so I won't act on it." + nothing
         case "E_MULTIPLE_INSTRUCTIONS": return "Please ask for one thing at a time." + nothing
         case "E_AMBIGUOUS": return "I'm not sure what you mean. Please say exactly what you'd like." + nothing
@@ -180,34 +182,49 @@ public struct Pipeline: Sendable {
             return o
         }
 
-        // 6. Checks on the model's answer, then the deterministic plan.
+        // 6. Checks on the model's answer, then the deterministic plan. Raw model output is never trusted.
         var o = Outcome(stage: .planConstruction, generated: generated, verdict: "", modelCalls: 1)
-        guard generated.intent != .unsupported else {
-            o.verdict = "REJECTED|\(PlanBuilder.Failure.unsupported.rawValue)"; return o
-        }
-        do { try IntentSafety.checkIntent(generated, utterance: text) } catch {
-            o.verdict = "REJECTED|\(error.rawValue)"; return o
+        var request = generated
+        var cue: IntentSafety.CueDecision
+        if generated.intent == .unsupported {
+            // A question the model could not place: offer a web search built from the USER'S words (never the
+            // model's), with an explicit yes. Anything else unsupported is rejected.
+            guard Cues.isQuestion(text), !IntentSafety.isForbiddenAction(text), let term = Cues.termFromUserWords(text) else {
+                o.verdict = "REJECTED|\(PlanBuilder.Failure.unsupported.rawValue)"; return o
+            }
+            request = GeneratedRequest(intent: .searchWeb, searchTerm: term)
+            cue = .clarify
+        } else {
+            do { try IntentSafety.checkIntent(generated, utterance: text) } catch {
+                o.verdict = "REJECTED|\(error.rawValue)"; return o
+            }
+            request.appName = AppCatalog.canonical(generated.appName)   // "safari" → "Safari"; others unchanged
+            cue = .proceed
         }
         let plan: String
-        do { plan = try PlanBuilder.plan(for: generated) } catch {
+        do { plan = try PlanBuilder.plan(for: request) } catch {
             o.stage = .termValidation; o.verdict = "REJECTED|\(error.rawValue)"; return o
         }
-        do { try IntentSafety.checkValues(generated, utterance: text) } catch {
+        do { try IntentSafety.checkValues(request, utterance: text) } catch {
             o.stage = .termValidation; o.verdict = "REJECTED|\(error.rawValue)"; return o
         }
+        if cue == .proceed { cue = IntentSafety.authorize(request, utterance: text) }   // F4
+        if cue == .mismatch { o.verdict = "REJECTED|\(IntentSafety.Failure.intentMismatch.rawValue)"; return o }
 
         // 7. The validator (unchanged port of LYRA Validate).
         o.plan = plan
         let verdict = PlanValidator.verdict(for: plan)
         o.validatorVerdict = verdict
         guard PlanValidator.isAllowed(verdict) else { o.stage = .validation; o.verdict = verdict; return o }
-        o.pendingAction = PendingAction.from(validatorVerdict: verdict, intent: generated.intent)
+        o.pendingAction = PendingAction.from(validatorVerdict: verdict, intent: request.intent)
+        if cue == .clarify { o.pendingAction?.kind = .clarification }
 
-        // 8. Read-only: done (simulated). State-changing: explicit, bounded confirmation first.
-        guard generated.intent.risk == .stateChanging, let action = o.pendingAction else {
+        // 8. Read-only and clearly asked for: done (simulated). Unclear read-only: clarification.
+        //    State-changing: explicit, bounded confirmation first.
+        guard let action = o.pendingAction, cue == .clarify || request.intent.risk == .stateChanging else {
             o.stage = .done; o.verdict = verdict; return o
         }
-        o.stage = .confirmation
+        o.stage = action.kind == .clarification ? .clarification : .confirmation
         let confirmer = self.confirmer
         let decision: ConfirmationDecision = switch await runWithTimeout(active.confirmationTimeout, { await confirmer.confirm(action) }) {
         case .value(let d): d
@@ -217,7 +234,7 @@ public struct Pipeline: Sendable {
         o.confirmation = decision
         switch decision {
         case .confirmed: o.stage = .done; o.verdict = verdict
-        case .declined: o.verdict = "REJECTED|E_DECLINED"
+        case .declined: o.verdict = action.kind == .clarification ? "REJECTED|E_CLARIFICATION_DECLINED" : "REJECTED|E_DECLINED"
         case .timedOut: o.verdict = "REJECTED|E_CONFIRMATION_TIMEOUT"
         case .unavailable: o.verdict = "REJECTED|E_NOT_CONFIRMED"
         }

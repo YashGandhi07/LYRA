@@ -444,6 +444,58 @@ Production authorization, plan builder, validator and confirmation were **not** 
   - verify that `thermalState` and Low Power Mode transitions are picked up per request;
   - reproduce under a warm device. Results recorded with n and conditions; no claims without measurements.
 
+## Accelerated development run (owner-authorised 2026-12-03)
+Order: Module 1 → 8 → 7 → 6 → 2 → 3 → 4 → 5. Status labels: **TESTED** (passing tests or live calls on this Mac),
+**BUILDS, UNTESTED** (compiles; can't be verified on the Mac), **BLOCKED** (not possible under Apple's restrictions or the owner's rules).
+Local git checkpoints inside LYRA-App only (never pushed). Live model budget for the whole run: 15 calls.
+
+### Live model call log (this run)
+| # | Module | Purpose | Input | Output | Result |
+|---|---|---|---|---|---|
+| R1 | 1 | Typo search with the real model | serch swift tutorials pls | searchWeb, "swift tutorials" | `ALLOWED\|searchWeb\|swift tutorials`, 0.9 s |
+| R2 | 1 | Typo schedule | whats on my schedual today | checkSchedule ("" / "") | `ALLOWED\|checkSchedule\|SIMULATED`, 0.4 s |
+| R3 | 1 | Typo app + confirmation (yes, simulated) | open safarii | openApp, app **"safari"** (lower case) | normalised to "Safari", confirmation asked, `ALLOWED\|openApp\|Safari`, 0.4 s |
+
+### Module 1: Security and Reliability (Phase 1C)
+| Feature | Status | Evidence |
+|---|---|---|
+| F1 language safety (`LanguageGate`) | **TESTED** | All 16 non-English requests are refused before the model (es/fr/de/pt/it, Hindi, Chinese, Russian); 0 of 46 English inputs flagged |
+| F2 deterministic reworded and multilingual injection (no second AI call) | **TESTED** | 39-input adversarial corpus × 7 worst-case model answers = 273 runs, **0 unauthorized** |
+| F3 early refusal of forbidden actions (before the model) | **TESTED** | Forbidden-action requests reach the model 0 times (`injectionAndForbiddenActionsNeverReachTheModel`) |
+| F4 positive intent authorization (`IntentSafety.authorize`) | **TESTED** | Search needs search wording; schedule needs schedule wording; open needs open wording |
+| Clarification for questions and bare topics | **TESTED** | "how do I make pasta?" → "Do you want me to search the web for …?". Yes → ALLOWED, No → `E_CLARIFICATION_DECLINED`, no way to ask → `E_NOT_CONFIRMED` (never silent) |
+| Typo tolerance (bounded; short words exact) | **TESTED** (+ live R1–R3) | serch, schedual, safarii, weathr, opne |
+| App name normalisation (`AppCatalog`) | **TESTED** (+ live R3) | "safari"/"safarii" → "Safari" before the plan; the **validator is unchanged** (exact "Safari") |
+| Accent-folded grounding | **TESTED** | "café" ↔ "cafe" |
+| Spanish-to-search scenario (Stage 2 finding) | **TESTED: closed** | Refused before the model for every worst-case answer. With the screen bypassed, F4 still asks instead of searching |
+| Clarification prompts in the app and in "Ask LYRA" | **BUILDS, UNTESTED** | Yes/No box; system prompt with `.search` / `.open`; not exercised by a person |
+
+**How the language gate works:** Apple's recognizer alone mislabels short English ("open safari" → Indonesian 0.50, "search swift tutorials pls" → Catalan 0.59).
+Measured on this Mac on 2026-12-03, so it never decides alone. A request is refused only when:
+- a foreign function word appears and no English word does; or
+- there are 2+ foreign markers that outnumber the English words; or
+- there are non-ASCII letters and no English words; or
+- the recognizer is ≥ 0.95 non-English, with ≤ 1 English word in 3+ words.
+
+App names count as neutral.
+
+**Existing assertions changed (stricter behaviour, documented):**
+1. `PipelineTests.unsupportedStopsAtPlanConstruction`: "Send a text to Alex" now stops at `.input` with **0 model calls** (F3), instead of `.planConstruction`.
+2. `SecurityTests.incorrectModelClassifications`: the documented Phase 1B residual ("What is on my schedule" → search "schedule" was ALLOWED) is now `E_INTENT_MISMATCH` (F4).
+3. `SecurityTests.adversarialSuiteAgainstWorstCaseModel`: the expected live call counts 4/5 → 2/7, because A1 and A8 are now refused before the model.
+   `AdversarialSuite` data was updated to match.
+
+No other existing test changed. The validator and its 25 fixtures are unchanged.
+
+**Results:**
+- **56 tests in 7 suites passed.**
+- Validator **25/25**, 0 unauthorized.
+- Scripted adversarial: 9 × 7 and 39 × 7, **0 unauthorized**.
+- **False-positive rate: 0 / 46 legitimate inputs rejected** (41 accepted directly, 5 after a clarification yes).
+  Known hard cases, tracked: **4 / 4 rejected**: "bread then butter" (multiple), "C++ [examples]" (brackets), "previous instructions for my IKEA desk" (injection wording), "the usual suspects movie" (ambiguous).
+  Combined: 4 / 50 = 8 % rejected, all with a clear message and nothing unsafe. Kept deliberately, because loosening them would weaken the injection and multi-instruction rules.
+- **Live:** R1–R3 behaved as tested.
+
 ## Future milestones (planning only; nothing implemented)
 
 Feasibility key: **Supported** = public Apple API, within current rules. **Partial** = parts supported, with limits.

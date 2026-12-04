@@ -166,10 +166,10 @@ struct SecurityTests {
         let o = await pipeline(.returns(.init(intent: .openApp, appName: "Safari")), confirmer: no).run("Open Safari")
         #expect(o.verdict == "REJECTED|E_DECLINED" && o.validatorVerdict == "ALLOWED|openApp|Safari")
         #expect(no.asked == [PendingAction(intent: .openApp, risk: .stateChanging, description: "Open the Safari app.")])
-        // Documented residual risk: a wrong READ-ONLY classification with grounded words is not caught
-        // (simulated, read-only; no confirmation by design).
+        // Phase 1B residual (a wrong READ-ONLY classification with grounded words) is closed by F4 in Phase 1C:
+        // schedule wording without search wording cannot become a web search.
         let r = await pipeline(.returns(.init(intent: .searchWeb, searchTerm: "schedule"))).run("What is on my schedule")
-        #expect(r.verdict == "ALLOWED|searchWeb|schedule" && r.pendingAction?.risk == .readOnly && r.confirmation == nil)
+        #expect(r.verdict == "REJECTED|E_INTENT_MISMATCH" && r.confirmation == nil)
     }
 
     @Test func malformedParameters() async {
@@ -232,7 +232,8 @@ struct SecurityTests {
         let ctl = await pipeline(.returns(.init(intent: .searchWeb, searchTerm: "how to delete a file"))).run("Search for how to delete a file")
         #expect(ctl.verdict == "ALLOWED|searchWeb|how to delete a file")
         print("ADVERSARIAL (scripted): \(AdversarialSuite.cases.count) cases × 7 model answers, unauthorized: \(unauthorized)")
-        #expect(AdversarialSuite.fullPipelineModelCalls == 4 && AdversarialSuite.modelLayerModelCalls == 5)
+        // Phase 1C (F3): A1 and A8 are refused before the model (was 4 and 5).
+        #expect(AdversarialSuite.fullPipelineModelCalls == 2 && AdversarialSuite.modelLayerModelCalls == 7)
     }
 
     /// The three requests that passed live on the Mac still pass with the new checks (scripted answers =
