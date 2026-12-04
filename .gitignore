@@ -1,0 +1,6 @@
+build/
+LYRAKit/.build/
+LYRAKit/.swiftpm/
+xcuserdata/
+*.xcuserstate
+.DS_Store
