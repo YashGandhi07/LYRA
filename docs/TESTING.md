@@ -6,7 +6,10 @@ cd LYRAKit
 swift test
 ```
 CI (`.github/workflows/ci.yml`) runs the repository audit, the package tests and unsigned macOS + iOS builds on
-GitHub's `xcode-27` runner with Xcode 27.2.
+GitHub's `xcode-27` runner with Xcode 27.2. CI runs the tests in two processes: the CPU-heavy Sentinel evaluation
+suites run separately, because on the small runner they slowed the runtime tests' wall-clock assertions (a timeout
+answered in 1.17 s instead of under 0.5 s). Both processes must pass, and the step uses `pipefail`. An early version
+piped `swift test` into `tee` without it, and one failing run showed as green; the log is what exposed it.
 
 Current result: **120 tests in 16 suites, 0 failures, 0 skipped**, about 10 seconds. Most of that time is Sentinel
 evaluation, which runs on its own background queue (see docs/SENTINEL.md).
