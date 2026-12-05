@@ -1,3 +1,4 @@
+import Accelerate
 import AVFoundation
 import Foundation
 import Speech
@@ -30,9 +31,13 @@ public final class SystemSpeaker: SpeechOutput {
     private let voiceIdentifier: String?
     private let proxy = SpeakerDelegate()
     private var pending: CheckedContinuation<SpeechEnd, Never>?
+    private let rate: Float
 
-    public init(voiceIdentifier: String?) {
+    /// `rateScale` multiplies Apple's default speaking rate (1 = default); it is clamped to 0.75…1.25.
+    public init(voiceIdentifier: String?, rateScale: Double = 1) {
         self.voiceIdentifier = voiceIdentifier
+        let r = AVSpeechUtteranceDefaultSpeechRate * Float(min(max(rateScale, 0.75), 1.25))
+        rate = min(max(r, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
         proxy.owner = self
         synthesizer.delegate = proxy
     }
@@ -41,6 +46,8 @@ public final class SystemSpeaker: SpeechOutput {
         finish(.interrupted)                                  // never two utterances at once
         guard !Task.isCancelled else { return .interrupted }  // barge-in arrived before speech started
         let utterance = AVSpeechUtterance(string: text)
+        utterance.rate = rate
+        utterance.postUtteranceDelay = 0.1
         if let voiceIdentifier { utterance.voice = AVSpeechSynthesisVoice(identifier: voiceIdentifier) }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { c in
@@ -82,7 +89,15 @@ public final class OnDeviceListener: SpeechInput, @unchecked Sendable {
     private var endInput: (@Sendable () -> Void)?
     private let permissions: any PermissionReading
 
-    public init(permissions: any PermissionReading) { self.permissions = permissions }
+    private let endpointer: SilenceEndpointer?
+    private let onLevel: (@Sendable (Float) -> Void)?
+
+    /// With an `endpointer`, listening also ends by itself when the user stops talking (or never starts).
+    /// `onLevel` receives the microphone loudness (0…1, about 10 times a second) for a level display.
+    public init(permissions: any PermissionReading, endpointer: SilenceEndpointer? = nil,
+                onLevel: (@Sendable (Float) -> Void)? = nil) {
+        self.permissions = permissions; self.endpointer = endpointer; self.onLevel = onLevel
+    }
 
     public func stopListening() async { lock.withLock { endInput }?() }
 
@@ -127,9 +142,16 @@ public final class OnDeviceListener: SpeechInput, @unchecked Sendable {
         let node = engine.inputNode
         let source = node.outputFormat(forBus: 0)
         guard let converter = AVAudioConverter(from: source, to: target) else { throw ListenError.failed("no converter") }
-        let tapState = TapState(converter: converter, target: target)
+        let tapState = TapState(converter: converter, target: target, endpointer: endpointer)
+        let onLevel = self.onLevel
         node.installTap(onBus: 0, bufferSize: 4096, format: source) { buffer, _ in
+            guard !tapState.ended else { return }
             if let converted = tapState.convert(buffer) { input.yield(AnalyzerInput(buffer: converted)) }
+            let rms = TapState.rms(buffer)
+            onLevel?(min(rms * 8, 1))
+            if tapState.endpoint(rms: rms, seconds: Double(buffer.frameLength) / buffer.format.sampleRate) {
+                input.finish()                                  // the user stopped talking
+            }
         }
         lock.withLock { endInput = { input.finish() } }
         defer {
@@ -162,7 +184,27 @@ public final class OnDeviceListener: SpeechInput, @unchecked Sendable {
 private final class TapState: @unchecked Sendable {
     let converter: AVAudioConverter
     let target: AVAudioFormat
-    init(converter: AVAudioConverter, target: AVAudioFormat) { self.converter = converter; self.target = target }
+    private var endpointer: SilenceEndpointer?
+    private(set) var ended = false
+    init(converter: AVAudioConverter, target: AVAudioFormat, endpointer: SilenceEndpointer?) {
+        self.converter = converter; self.target = target; self.endpointer = endpointer
+    }
+
+    /// True once the endpointer decides the turn is over.
+    func endpoint(rms: Float, seconds: Double) -> Bool {
+        guard var e = endpointer else { return false }
+        let d = e.feed(rms: rms, seconds: seconds)
+        endpointer = e
+        if d != .keepListening { ended = true }
+        return ended
+    }
+
+    static func rms(_ buffer: AVAudioPCMBuffer) -> Float {
+        guard let data = buffer.floatChannelData, buffer.frameLength > 0 else { return 0 }
+        var r: Float = 0
+        vDSP_rmsqv(data[0], 1, &r, vDSP_Length(buffer.frameLength))
+        return r
+    }
 
     func convert(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
         let ratio = target.sampleRate / buffer.format.sampleRate

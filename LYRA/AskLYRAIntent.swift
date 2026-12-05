@@ -33,6 +33,19 @@ struct AskLYRAIntent: AppIntent {
 
 struct LYRAShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: StartLYRAConversationIntent(),
+                    phrases: ["Connect me to \(.applicationName)", "Talk to \(.applicationName)", "Start \(.applicationName)",
+                              "Start a conversation with \(.applicationName)"],
+                    shortTitle: "Talk to LYRA",
+                    systemImageName: "waveform")
+        AppShortcut(intent: OpenLYRABriefingIntent(),
+                    phrases: ["Get my \(.applicationName) briefing", "Open my \(.applicationName) briefing"],
+                    shortTitle: "My Briefing",
+                    systemImageName: "sun.horizon")
+        AppShortcut(intent: OpenLYRAUpdatesIntent(),
+                    phrases: ["Check my \(.applicationName) updates", "Show my \(.applicationName) career updates"],
+                    shortTitle: "Career Updates",
+                    systemImageName: "briefcase")
         AppShortcut(intent: AskLYRAIntent(),
                     phrases: ["Ask \(.applicationName)"],
                     shortTitle: "Ask LYRA",

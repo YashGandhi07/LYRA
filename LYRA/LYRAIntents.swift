@@ -62,12 +62,6 @@ struct OpenSafariIntent: AppIntent {
 // Module 4: Sentinel entry point for Shortcuts personal automations ("When I receive an email/message…").
 // The message text is untrusted data: it is classified, never executed, and it can never authorise an action.
 
-enum SentinelRuntime {
-    /// One per app process: duplicate fingerprints live in memory only.
-    static let shared = Sentinel(labeler: OnDeviceJobLabeler())
-    static let rulesOnly = Sentinel(labeler: nil)
-}
-
 struct ClassifyJobMessageIntent: AppIntent {
     static let title: LocalizedStringResource = "Check Message for Job News"
     static let description = IntentDescription("Classifies a message (interview, offer, recruiter, application update, decision). Never acts on its content.")
@@ -80,16 +74,25 @@ struct ClassifyJobMessageIntent: AppIntent {
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let message = IncomingMessage(source: subject.isEmpty ? .messages : .mail, sender: String(sender.prefix(200)),
                                       subject: String(subject.prefix(300)), body: String(body.prefix(4_000)), receivedAt: Date())
-        // Energy first: when the device is hot or in Low Power Mode, rules only (no model).
+        // Energy first: when the device is hot or in Low Power Mode, no language model (on-device rules and
+        // classifiers only).
         let energy = EnergyState.current()
         let calm = energy.thermal == .nominal || energy.thermal == .fair
-        let sentinel = calm && !energy.lowPowerMode ? SentinelRuntime.shared : SentinelRuntime.rulesOnly
+        let policy = AppSettings.policy()
+        let sentinel = SentinelRuntime.sentinel(policy: policy, allowModel: calm && !energy.lowPowerMode)
         let r = await sentinel.process(message)
         guard let c = r.classification else { return .result(value: "duplicate", dialog: "Already seen.") }
+        await MainActor.run { SentinelFeed.shared.add(message, r, isSample: false) }
         if case .notifyNow(let n) = r.decision, await SystemPermissions().state(of: .notifications) == .granted {
             try? await UserNotificationScheduler().schedule(id: "sentinel.\(UUID().uuidString)", title: n.title, body: n.body,
                                                             at: Date().addingTimeInterval(1))
         }
-        return .result(value: c.category.rawValue, dialog: "\(c.category.label) (urgency: \(r.urgency))")
+        #if os(iOS) && canImport(AlarmKit)
+        let ringEnabled = UserDefaults.standard.bool(forKey: "ringUrgent")
+        if await SentinelRuntime.ringer.shouldRing(r, enabled: ringEnabled, policy: policy, now: Date(), calendar: .current) {
+            _ = await CallModel.ringForJobNews(scheduler: AlarmKitScheduler())
+        }
+        #endif
+        return .result(value: c.category.rawValue, dialog: "\(c.category.label) (urgency: \(String(describing: r.urgency)))")
     }
 }

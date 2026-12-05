@@ -30,7 +30,7 @@ public struct OnDeviceJobLabeler: JobMessageLabeling {
     public init() {}
 
     public func label(_ m: IncomingMessage) async throws -> JobCategory {
-        try RealModelGuard.checkRealCallAllowed()
+        RealModelGuard.checkRealCallAllowed()
         let session = LanguageModelSession(model: .default, instructions: Self.instructions)
         let text = String(("Subject: \(m.subject)\n\(m.body)").prefix(2_000))
         let r = try await session.respond(to: "Message: <<<\(text)>>>", generating: GeneratedJobLabel.self,

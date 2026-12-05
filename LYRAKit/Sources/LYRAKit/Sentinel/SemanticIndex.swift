@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import NaturalLanguage
 
@@ -20,10 +21,78 @@ public final class SemanticJobIndex: @unchecked Sendable {
         embedding = e
         bank = training.compactMap { lm in e.vector(for: Self.text(lm.message)).map { (lm.label, Self.unit($0)) } }
         guard !bank.isEmpty else { return nil }
+        source = .computed
     }
 
-    /// Shared index built from the shipped development split (built once, on first use).
-    public static let shared: SemanticJobIndex? = (try? LabeledMessage.developmentSplit()).flatMap { SemanticJobIndex(training: $0) }
+    /// Where the development vectors came from: shipped with the app, or computed on this device.
+    public enum Source: Sendable, Equatable { case packaged, computed }
+    public private(set) var source: Source = .computed
+
+    private init(embedding: NLEmbedding, bank: [(category: JobCategory, vector: [Double])]) {
+        self.embedding = embedding; self.bank = bank; source = .packaged
+    }
+
+    /// Shared index for the shipped development split, built once on first use. It uses the vectors packaged
+    /// with the app when they were made with this device's embedding revision for exactly this dev.jsonl;
+    /// otherwise it computes them (about 0.9 s on an M5 Mac), so a stale file can never change results.
+    public static let shared: SemanticJobIndex? = {
+        guard let training = try? LabeledMessage.developmentSplit() else { return nil }
+        if let url = Bundle.module.url(forResource: "dev-embeddings", withExtension: "bin"),
+           let data = try? Data(contentsOf: url), let devHash = developmentHash(),
+           let packaged = SemanticJobIndex(packaged: data, training: training, devHash: devHash) { return packaged }
+        return SemanticJobIndex(training: training)
+    }()
+
+    // MARK: Packaged vectors
+    // Layout: "LYEV", UInt32 version(1), UInt32 embedding revision, UInt32 dimension, UInt32 count,
+    // 32-byte SHA-256 of dev.jsonl, then count × dimension Float64 (little-endian), in dev.jsonl order.
+
+    public static func developmentHashForTools() -> Data? { developmentHash() }
+
+    static func developmentHash() -> Data? {
+        guard let url = Bundle.module.url(forResource: "dev", withExtension: "jsonl"), let d = try? Data(contentsOf: url) else { return nil }
+        return Data(SHA256.hash(data: d))
+    }
+
+    /// Serialises the unit vectors of `training` for the current embedding revision.
+    public static func packagedVectors(for training: [LabeledMessage], devHash: Data) -> Data? {
+        guard let e = NLEmbedding.sentenceEmbedding(for: .english), devHash.count == 32 else { return nil }
+        var out = Data("LYEV".utf8)
+        func u32(_ v: Int) { withUnsafeBytes(of: UInt32(v).littleEndian) { out.append(contentsOf: $0) } }
+        u32(1); u32(e.revision); u32(e.dimension); u32(training.count); out.append(devHash)
+        for lm in training {
+            guard let v = e.vector(for: text(lm.message)), v.count == e.dimension else { return nil }
+            for x in unit(v) { withUnsafeBytes(of: x.bitPattern.littleEndian) { out.append(contentsOf: $0) } }
+        }
+        return out
+    }
+
+    /// Fails (nil) on any mismatch: format, embedding revision, dimension, message count or dev.jsonl hash.
+    convenience init?(packaged data: Data, training: [LabeledMessage], devHash: Data) {
+        guard let e = NLEmbedding.sentenceEmbedding(for: .english) else { return nil }
+        let header = 4 + 16 + 32
+        guard data.count >= header, data.prefix(4) == Data("LYEV".utf8) else { return nil }
+        func u32(_ at: Int) -> Int {
+            Int(UInt32(littleEndian: data.subdata(in: data.startIndex + at ..< data.startIndex + at + 4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }))
+        }
+        let dim = u32(12), count = u32(16)
+        guard u32(4) == 1, u32(8) == e.revision, dim == e.dimension, count == training.count,
+              data.subdata(in: data.startIndex + 20 ..< data.startIndex + 52) == devHash,
+              data.count == header + count * dim * 8 else { return nil }
+        var bank: [(category: JobCategory, vector: [Double])] = []
+        bank.reserveCapacity(count)
+        data.withUnsafeBytes { raw in
+            for (i, lm) in training.enumerated() {
+                let base = header + i * dim * 8
+                let v = (0..<dim).map { j in Double(bitPattern: UInt64(littleEndian: raw.loadUnaligned(fromByteOffset: base + j * 8, as: UInt64.self))) }
+                bank.append((lm.label, v))
+            }
+        }
+        self.init(embedding: e, bank: bank)
+    }
+
+    /// For tests: the stored unit vectors.
+    var vectors: [[Double]] { bank.map(\.vector) }
 
     static func unit(_ v: [Double]) -> [Double] {
         let n = v.reduce(0) { $0 + $1 * $1 }.squareRoot()

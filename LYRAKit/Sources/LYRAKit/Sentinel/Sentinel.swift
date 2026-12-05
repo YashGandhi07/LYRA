@@ -409,7 +409,7 @@ public enum NotificationDecision: Sendable, Equatable {
     case silent
 }
 
-public struct NotificationPolicy: Sendable {
+public struct NotificationPolicy: Sendable, Equatable {
     public var quietStartHour = 22
     public var quietEndHour = 7
     public var maxAlertsPerHour = 3
@@ -419,13 +419,18 @@ public struct NotificationPolicy: Sendable {
     public func decide(_ c: Classification, urgency: Urgency, sender: String, at date: Date, alertsInLastHour: Int,
                        calendar: Calendar) -> NotificationDecision {
         guard c.category != .notJobRelated else { return .silent }
-        let h = calendar.component(.hour, from: date)
-        let quiet = quietStartHour > quietEndHour ? (h >= quietStartHour || h < quietEndHour) : (h >= quietStartHour && h < quietEndHour)
+        let quiet = isQuiet(at: date, calendar: calendar)
         let important = urgency == .high
         if alertsInLastHour >= maxAlertsPerHour { return important && alertsInLastHour < maxAlertsPerHour * 2 ? notify(c, sender) : .digest }
         if quiet && !important { return .digest }
         if urgency >= .normal { return notify(c, sender) }
         return .digest
+    }
+
+    /// Quiet hours may wrap past midnight (22 → 7). Equal start and end means no quiet hours.
+    public func isQuiet(at date: Date, calendar: Calendar) -> Bool {
+        let h = calendar.component(.hour, from: date)
+        return quietStartHour > quietEndHour ? (h >= quietStartHour || h < quietEndHour) : (h >= quietStartHour && h < quietEndHour)
     }
 
     func notify(_ c: Classification, _ sender: String) -> NotificationDecision {

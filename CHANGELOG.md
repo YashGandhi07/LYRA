@@ -4,6 +4,15 @@ Versions follow semantic versioning. Until 1.0.0, minor versions can change beha
 There is no tagged release yet: the first release will be made after the app has been verified on a physical iPhone.
 
 ## [Unreleased]: 0.1.0 (prototype, Mac-verified)
+### Added (app experience)
+- Five-tab SwiftUI app (Home, Chat, Sentinel, Briefing, Settings), onboarding, a full-screen voice conversation
+  with an orb that follows the real microphone level, an app icon, launch screen and accent colour.
+- “Hey Siri, connect me to LYRA” (`StartLYRAConversationIntent`), briefing and updates intents; the Control Center
+  control now opens the voice screen.
+- End-of-speech detection (`SilenceEndpointer`) and hands-free follow-ups; voice picker with previews; speaking speed.
+- Ringing for urgent career news (opt-in, rules-only, quiet hours, 30-minute gap: `JobAlertRinger`).
+- Sentinel sentence vectors shipped with the app and validated against the device's embedding revision.
+
 ### Added
 - **Core:** on-device request understanding with Foundation Models guided generation; deterministic plan builder;
   Swift port of the original Shortcuts validator (25/25 fixtures).

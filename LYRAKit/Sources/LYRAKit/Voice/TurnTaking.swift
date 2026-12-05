@@ -38,6 +38,8 @@ public enum TurnTaking {
 /// Drives one spoken conversation. Each `talk()` is one user turn and one LYRA turn.
 public actor VoiceConversation {
     public private(set) var state: DialogueState = .idle
+    /// What the last spoken turn heard; nil if it heard nothing (or before the first turn).
+    public private(set) var lastHeard: String?
     public private(set) var transcript: [Turn] = []          // what the screen shows; cleared by end()
     let session: DialogueSession
     let input: any SpeechInput
@@ -55,10 +57,11 @@ public actor VoiceConversation {
     public func talk() async -> DialogueResponse? {
         let (s1, effect) = TurnTaking.next(state, .talkPressed)
         guard s1 == .listening else { return nil }            // already listening or thinking: ignore
+        lastHeard = nil
         if effect == .stopSpeaking { await stopSpeech() }
         state = .listening
         let heard: String
-        do { heard = try await input.listen(maxDuration: maxListen) }
+        do { heard = try await input.listen(maxDuration: maxListen); lastHeard = heard }
         catch {
             state = TurnTaking.next(state, .heardNothing).0
             return DialogueResponse(kind: .refusal, text: error.message)
@@ -77,6 +80,10 @@ public actor VoiceConversation {
 
     /// Release of the talk button.
     public func release() async { await input.stopListening() }
+
+    /// Returns when the current reply has finished playing or was interrupted (at once if nothing is playing).
+    /// Awaits the speech task itself: no polling.
+    public func speechFinished() async { _ = await speaking?.value }
 
     /// Barge-in without starting a new turn.
     public func interrupt() async {
@@ -121,6 +128,7 @@ public actor VoiceConversation {
         if state == .speaking { await stopSpeech() }
         await input.stopListening()
         state = .idle
+        lastHeard = nil
         transcript.removeAll()
         await session.end()
     }

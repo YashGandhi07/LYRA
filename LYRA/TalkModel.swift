@@ -3,27 +3,52 @@ import Foundation
 import LYRAKit
 import Observation
 import Speech
+import Synchronization
 
-/// State for the conversation screen (Module 2). No view code. The microphone runs only while the user
-/// holds Talk; permissions are requested only when the user taps "Allow microphone and speech".
+/// One conversation, shared by the Chat tab and the voice screen (typed and spoken turns share the same short
+/// memory). No view code. The microphone is on only during a voice turn on the open voice screen; it stops by
+/// itself when the user stops talking, and never runs in the background.
 @MainActor @Observable
 final class TalkModel {
-    private(set) var transcript: [Turn] = []
+    struct Message: Identifiable, Equatable {
+        enum Role: Equatable { case user, lyra, notice }
+        let id = UUID()
+        var role: Role
+        var text: String
+        var kind: DialogueResponse.Kind?
+    }
+
+    private(set) var messages: [Message] = []
     private(set) var state: DialogueState = .idle
-    private(set) var notice: String?
     private(set) var pendingConfirmation: PendingAction?
+    private(set) var level: Float = 0
+    private(set) var handsFreeRunning = false
     var typed = ""
+    var isMuted = false {
+        didSet {
+            mute.set(isMuted)
+            if isMuted { Task { await stopSpeaking() } }
+        }
+    }
+    /// The voice screen is showing. Voice turns only run while it is.
+    var voiceScreenOpen = false
+
+    static let maxMessages = 60                      // the on-screen log is bounded too
+    static let maxHandsFreeTurns = 12
 
     private var confirmationContinuation: CheckedContinuation<ConfirmationDecision, Never>?
     private var conversation: VoiceConversation?
-    let voiceNote: String?
+    private let mute = MuteFlag()
+    private let settings: AppSettings
 
-    init() {
-        let choice = VoiceSelector.choose(from: SystemVoiceCatalog.installed())
-        voiceNote = choice?.suggestion
-        voiceIdentifier = choice?.voice.identifier
+    init(settings: AppSettings = .shared) { self.settings = settings }
+
+    var availabilityMessage: String? {
+        if case .unavailable(let why) = OnDeviceGenerator.availability() { return why }
+        return nil
     }
-    private let voiceIdentifier: String?
+
+    // MARK: Conversation
 
     private func current() -> VoiceConversation {
         if let conversation { return conversation }
@@ -32,39 +57,113 @@ final class TalkModel {
             return await self.presentConfirmation(action)
         })
         let session = DialogueSession(responder: OnDeviceConversation(), pipeline: pipeline)
-        let c = VoiceConversation(session: session, input: OnDeviceListener(permissions: SystemPermissions()),
-                                  output: SystemSpeaker(voiceIdentifier: voiceIdentifier))
+        let voice = settings.resolvedVoice().identifier
+        let speaker = MutableSpeaker(inner: SystemSpeaker(voiceIdentifier: voice, rateScale: settings.speechRate), muted: mute)
+        let listener = OnDeviceListener(permissions: SystemPermissions(), endpointer: SilenceEndpointer()) { [weak self] level in
+            Task { @MainActor in self?.level = level }
+        }
+        let c = VoiceConversation(session: session, input: listener, output: speaker)
         conversation = c
         return c
     }
 
-    func talkPressed() async {
+    /// A typed turn (Chat tab or the voice screen's keyboard).
+    func send(_ text: String? = nil) async {
+        let t = (text ?? typed).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        if text == nil { typed = "" }
+        let c = current()
+        append(.init(role: .user, text: t))
+        state = .thinking
+        let r = await c.type(t)
+        state = await c.state
+        if let r { append(.init(role: r.kind == .refusal ? .notice : .lyra, text: r.text, kind: r.kind)) }
+        else { append(.init(role: .notice, text: "I'm listening right now. Finish speaking, or tap the microphone to stop.")) }
+    }
+
+    /// One spoken turn. Returns true if something was heard.
+    @discardableResult
+    private func voiceTurn() async -> Bool {
         let c = current()
         state = .listening
         let r = await c.talk()
-        await refresh(c, r)
+        level = 0
+        state = await c.state
+        guard let heard = await c.lastHeard else {
+            if let r { append(.init(role: .notice, text: r.text)) }
+            return false
+        }
+        append(.init(role: .user, text: heard))
+        if let r { append(.init(role: r.kind == .refusal ? .notice : .lyra, text: r.text, kind: r.kind)) }
+        return true
     }
 
-    func talkReleased() async { await conversation?.release() }
-
-    func send() async {
-        let text = typed; typed = ""
-        let c = current()
-        let r = await c.type(text)
-        await refresh(c, r)
+    /// Starts listening. With hands-free follow-ups on, LYRA listens again after each reply until the user goes
+    /// quiet, ends the conversation, or leaves the screen (bounded to `maxHandsFreeTurns`).
+    func startListening() async {
+        guard voiceScreenOpen, !handsFreeRunning else { return }
+        handsFreeRunning = true
+        defer { handsFreeRunning = false; level = 0 }
+        var turns = 0
+        while voiceScreenOpen, turns < Self.maxHandsFreeTurns, !Task.isCancelled {
+            turns += 1
+            guard await voiceTurn() else { break }
+            guard settings.handsFreeFollowUps, let c = conversation else { break }
+            await c.speechFinished()
+            state = await c.state
+            guard conversation === c, voiceScreenOpen else { break }
+        }
     }
 
-    func stopSpeaking() async { await conversation?.interrupt() }
+    /// The microphone button: start listening; while listening, finish the turn now; while LYRA speaks, stop her
+    /// (barge-in; hands-free then listens straight away).
+    func micTapped() async {
+        switch state {
+        case .listening: await conversation?.release()
+        case .speaking: await stopSpeaking()
+        case .thinking: break
+        case .idle: await startListening()
+        }
+    }
 
-    /// Ends the conversation and wipes its memory.
+    func stopSpeaking() async {
+        await conversation?.interrupt()
+        if let c = conversation { state = await c.state }
+    }
+
+    /// Leaving the voice screen stops the microphone and speech but keeps the conversation for the Chat tab.
+    func voiceScreenClosed() async {
+        voiceScreenOpen = false
+        await conversation?.release()
+        await conversation?.interrupt()
+        if let c = conversation { state = await c.state }
+    }
+
+    /// Ends the conversation and wipes its memory and the on-screen log.
     func end() async {
+        voiceScreenOpen = false
         await conversation?.end()
         conversation = nil
-        transcript = []; state = .idle; notice = nil
+        messages = []; state = .idle; level = 0
         resolveConfirmation(.declined)
     }
 
-    /// User-initiated only.
+    /// Settings changed (voice or speed): the next turn builds a fresh conversation with them.
+    func settingsChanged() async { await end() }
+
+    private func append(_ m: Message) {
+        messages.append(m)
+        if messages.count > Self.maxMessages { messages.removeFirst(messages.count - Self.maxMessages) }
+    }
+
+    // MARK: Permissions (user-initiated only)
+
+    func voicePermissionsGranted() async -> Bool {
+        let p = SystemPermissions()
+        let mic = await p.state(of: .microphone), speech = await p.state(of: .speechRecognition)
+        return mic == .granted && speech == .granted
+    }
+
     func requestVoicePermissions() async {
         _ = await AVAudioApplication.requestRecordPermission()
         _ = await withCheckedContinuation { (c: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
@@ -72,14 +171,10 @@ final class TalkModel {
         }
     }
 
+    // MARK: Confirmation
+
     func confirm() { resolveConfirmation(.confirmed) }
     func cancel() { resolveConfirmation(.declined) }
-
-    private func refresh(_ c: VoiceConversation, _ r: DialogueResponse?) async {
-        transcript = await c.transcript
-        state = await c.state
-        notice = (r?.kind == .refusal && transcript.last?.text != r?.text) ? r?.text : nil
-    }
 
     private func presentConfirmation(_ action: PendingAction) async -> ConfirmationDecision {
         await withTaskCancellationHandler {
@@ -98,4 +193,22 @@ final class TalkModel {
         confirmationContinuation?.resume(returning: d)
         confirmationContinuation = nil
     }
+}
+
+/// A thread-safe on/off switch read by the speech path.
+final class MuteFlag: Sendable {
+    private let m = Mutex(false)
+    var isOn: Bool { m.withLock { $0 } }
+    func set(_ v: Bool) { m.withLock { $0 = v } }
+}
+
+/// Speech output with a mute switch: while muted, replies are shown but not spoken.
+struct MutableSpeaker: SpeechOutput {
+    let inner: SystemSpeaker
+    let muted: MuteFlag
+    func speak(_ text: String) async -> SpeechEnd {
+        if muted.isOn { return .finished }
+        return await inner.speak(text)
+    }
+    func stop() async { await inner.stop() }
 }
