@@ -5,11 +5,11 @@ piece of logic. The UI only displays state and forwards the user's taps; it can 
 
 ```
 LYRA (app target, iOS 26 + macOS 26)         LYRAKit (Swift package: all logic)
-  Screens (replaceable): Ask, Talk,      ──►    Core          PlanBuilder, PlanValidator (port of LYRA Validate)
-    Today, Call                                 Security      RequestScreen, LanguageGate, IntentSafety, Cues, AdversarialSuite
-  View models: AskModel, TalkModel,      ──►    Intelligence  Pipeline, OnDeviceGenerator, DialogueSession, ReplyGuard
-    TodayModel, CallModel                       Execution     ApprovedAction, ActionExecutor, SimulatedExecutor
-  App Intents: Ask LYRA, Search, Check   ──►    Runtime       limits, energy policy/watch, gate, timeouts, CallBudget,
+  Screens: Home, Chat, Voice,            ──►    Core          PlanBuilder, PlanValidator (port of LYRA Validate)
+    Sentinel, Briefing, Settings, Call          Security      RequestScreen, LanguageGate, IntentSafety, Cues, AdversarialSuite
+  View models: TalkModel, BriefingModel, ──►    Intelligence  Pipeline, OnDeviceGenerator, DialogueSession, ReplyGuard
+    CallModel, SentinelFeed, AppSettings        Execution     ApprovedAction, ActionExecutor, SimulatedExecutor
+  App Intents: Talk to LYRA (Siri),      ──►    Runtime       limits, energy policy/watch, gate, timeouts, CallBudget,
     Schedule, Open Safari, Open LYRA,                         EphemeralStore, RealModelGuard, Privacy
     Check Message for Job News,                 Ecosystem     TypedRequest (no-model entry points), permission state
     Answer LYRA Alarm (iOS)                     Voice         VoiceSelector, SystemSpeaker, OnDeviceListener, TurnTaking
@@ -20,6 +20,17 @@ LYRAControls (widget extension)                               SentinelClassifier
                                                               NotificationPolicy, SentinelEvaluation, SentinelWork queue
   Control Center "Ask LYRA" (opens app)         Alerts        LYRACall, CallPresentation, AlarmScheduling
 ```
+
+## App layer
+- **Design/Theme.swift** holds every colour, the card and badge styles, the voice orb and the LYRA mark. Screens use
+  only these names, so the look can change in one file.
+- **AppRouter** (in memory) is how Siri, the Action Button, Control Center and alarm answers move the app: they set
+  the tab or open the voice screen.
+- **AppSettings** stores preferences only (voice, speed, appearance, quiet hours, alert options) in UserDefaults
+  on the device. Messages, conversations and calendar data are never stored.
+- **TalkModel** runs one temporary conversation shared by Chat and the voice screen. The microphone is used only
+  while the voice screen is open; going to the background stops it.
+- **SentinelFeed** keeps this session's Sentinel results in memory (at most 50).
 
 ## Request path (every action, from any entry point)
 1. **Energy**: serious/critical thermal state refuses; Low Power Mode lowers the limits.

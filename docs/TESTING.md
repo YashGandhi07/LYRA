@@ -11,7 +11,7 @@ evaluations) run separately, because on the 3-core runner they slowed the runtim
 (a timeout answered in 0.63–1.17 s instead of under 0.5 s). The limits themselves were not changed. Both processes must pass, and the step uses `pipefail`. An early version
 piped `swift test` into `tee` without it, and one failing run showed as green; the log is what exposed it.
 
-Current result: **122 tests in 16 suites, 0 failures, 0 skipped**, about 10 seconds. Most of that time is Sentinel
+Current result: **136 tests in 19 suites, 0 failures, 0 skipped**, about 12 seconds. Most of that time is Sentinel
 evaluation, which runs on its own background queue (see docs/SENTINEL.md).
 
 ## Suites
@@ -64,6 +64,23 @@ updated in the same commit, with comments in the test files. None of these chang
 - `learnedLabelCannotInventAnOffer` became `learnedOfferWithoutOfferWordingIsOnlyAPossibleOffer`. The held-out v2
   result showed that discarding the label missed real offers. The new rule is no looser about escalation: the label
   stays uncertain, is capped at normal urgency and is shown as "Possible job offer".
+
+## App-experience milestone tests (December 2026)
+- `SilenceEndpointerTests`: end of speech after trailing silence, short pauses don't end a turn, silence-only times
+  out as "no speech", steady room noise isn't speech, invalid input is ignored. Writing these found a real bug:
+  ten 0.1 s quiet buffers summed to 0.999… s and didn't count as 1 s of silence. The detector now tolerates that
+  rounding.
+- `DialogueTests.lastHeardAndSpeechFinished`: the two hooks hands-free follow-ups rely on.
+- `SentinelRingTests`: only rule-chosen, important, high-urgency, clean, non-duplicate news can ring, when enabled,
+  outside quiet hours, at most once per 30 minutes; one-off alarms must be in the future and within 24 hours.
+- `SentinelPackagingTests`: the shipped sentence vectors are bit-for-bit what this device computes, and any mismatch
+  (embedding revision, dev.jsonl hash, size, magic, message count) is rejected so the index is computed instead.
+  These tests first ran their ~1 s index build directly on the test's own thread. In a strict single-thread run
+  (`LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`) that starved three timing tests, which then failed. They now do the
+  heavy work on Sentinel's queue, like the product code.
+
+The SwiftUI screens have no unit tests yet. Their logic sits in view models that call LYRAKit, which is tested.
+The screens were checked visually in the iOS Simulator, which is not the same as checking them on the device.
 
 ## Timing tests made event-based (December 2026)
 On GitHub's 3-core runner some older tests failed because they slept for a fixed time and then assumed something

@@ -8,7 +8,7 @@ The project started as a set of Apple Shortcuts. That version taught me a lot, m
 
 Everything runs on the device. There are no servers, no external AI services and no third-party packages.
 
-> **Status:** working prototype. The logic is tested on my Mac (macOS 26.6, Apple M5) with 122 automated tests and 13 logged on-device model calls. The iPhone build compiles but **has not been installed on a physical iPhone yet**, so anything that depends on the phone is marked as untested below. All actions are currently simulated.
+> **Status:** working prototype. The logic is tested on my Mac (macOS 26.6, Apple M5) with 136 automated tests and 13 logged on-device model calls. The app has its full five-tab interface and has been checked in the iOS Simulator, but it **has not been installed on a physical iPhone yet**, so anything that depends on the phone is marked as untested below. All actions are currently simulated.
 
 ---
 
@@ -38,11 +38,12 @@ Everything runs on the device. There are no servers, no external AI services and
 |---|---|
 | **Core** | Understands a request (search the web, check my schedule, open Safari) using the on-device model, and turns it into a checked plan |
 | **Guardian** | A deterministic security layer between the model and anything that could act: injection screening, intent authorization, grounding, validation, confirmation |
-| **Dialogue** | Short two-way conversations with follow-ups, a female system voice, push-to-talk speech recognition, interruption, and memory that expires |
+| **Dialogue** | Two-way voice and text conversations with follow-ups, a female system voice I can choose and preview, on-device speech recognition that notices when I stop talking, interruption, and memory that expires |
 | **Personal intelligence** | Morning/daily/evening briefings, task prioritization, free-time planning, and small multi-step plans that need my approval |
 | **Sentinel** | Classifies job-search messages into 11 categories (offer, interview, reschedule, technical assessment, referral, job-board alert, scam…), flags internships and co-ops, and decides whether to alert me |
 | **LYRA Call** | An alarm that rings for something important; answering it opens a spoken briefing I can ask questions about |
-| **Apple integration** | Siri/Shortcuts App Intents, a Control Center control, Action Button support through App Shortcuts, EventKit, AlarmKit |
+| **Apple integration** | “Hey Siri, connect me to LYRA” (opens the voice screen and listens), other Siri/Shortcuts App Intents, a Control Center control, Action Button support, EventKit, AlarmKit |
+| **App** | Five tabs (Home, Chat, Sentinel, Briefing, Settings) plus a full-screen voice conversation, in native SwiftUI with dark and light mode |
 
 ---
 
@@ -170,7 +171,9 @@ Text that comes from outside the user — message bodies, calendar titles, the m
 - Follow-ups like "search for that" are rebuilt from **my own earlier words**, not the model's paraphrase. I found this on a live run: the model paraphrased my question, so grounding correctly refused the search.
 - Memory is temporary: at most 8 turns, expiring after 10 minutes, and wiped when I end the conversation. It is never written to disk.
 - Voice: LYRA picks the best installed English female voice (premium > enhanced > standard), never a novelty voice or my Personal Voice. Speech can be interrupted mid-sentence.
-- Listening is push-to-talk only, using on-device `SpeechAnalyzer`/`SpeechTranscriber`. There's no wake word and no background microphone. LYRA never downloads speech assets by itself.
+- Listening uses on-device `SpeechAnalyzer`/`SpeechTranscriber`, only while the voice screen is open. A small energy-based detector (`SilenceEndpointer`, unit-tested) ends my turn when I stop talking, so with hands-free follow-ups on, LYRA listens again after each reply until I go quiet, close the screen or end the conversation (at most 12 turns). There's no wake word and no background microphone, and leaving the app stops the microphone at once. LYRA never downloads speech assets by itself.
+- I can pick and preview any installed English voice, and change the speaking speed, in Settings. Whether it actually sounds natural is something I still have to judge on the phone.
+- **Siri:** “Hey Siri, connect me to LYRA” (also “Talk to LYRA” and “Start LYRA”) runs `StartLYRAConversationIntent`, which opens the app on the voice screen and starts listening if the microphone and speech recognition are already allowed. The same intent backs the Control Center control and the Action Button. These phrases are built in but haven't been tried on a real iPhone yet.
 
 ## Personal intelligence
 
@@ -210,6 +213,8 @@ I wanted LYRA to be able to "call" me about something important. Apple doesn't a
 - I can ask follow-up questions;
 - hanging up wipes the context.
 
+Sentinel can also ring for urgent career news, but only if I turn it on in Settings. Only messages that the deterministic rules classify as an important category (offer, interview, assessment, time change) with high urgency can ring, never during quiet hours, at most once every 30 minutes, and never for duplicates or messages that contain instructions (`JobAlertRinger`, tested). Whether iOS lets a Shortcuts automation schedule the alarm in the background still has to be checked on the phone.
+
 The alarm text always says it's a LYRA *alarm*. Phrases like "incoming call" or "FaceTime" are rejected in code. AlarmKit is iPhone-only, so on the Mac there is a practice call that runs the same flow without the alarm.
 
 ## Battery, thermal and privacy
@@ -235,7 +240,7 @@ The alarm text always says it's a LYRA *alarm*. Phrases like "incoming call" or 
 ## Testing
 
 ```
-122 tests · 16 suites · 0 failures · ~11 s locally (CI runs the Sentinel suites in a separate process)
+136 tests · 19 suites · 0 failures · ~12 s locally (CI runs the Sentinel suites in a separate process)
 ```
 
 | Suite | What it covers |
@@ -265,7 +270,7 @@ All measured on my Mac: Apple M5, 16 GB, macOS 26.6.2, Xcode 27.2. Sample sizes 
 | Mid-call thermal stop | A 5 s call is stopped in under 2 s | Scripted thermal event (no real heating) |
 | Speech synthesis | 2.64 s of audio rendered to memory | `lyra-probe --voice-check` (no playback) |
 | Sentinel held-out accuracy | v1: 2/8; v2: 53/60 (held-out set 1); v3: 44/52 (held-out set 2, harder); 0 false urgent alerts | One-time runs on hash-locked synthetic sets ([docs/SENTINEL.md](docs/SENTINEL.md)) |
-| Sentinel cost | rules ~1.5 ms, word model ~0.3 ms, embedding ~19 ms per message; ~0.9 s one-time index build | Debug build on the Mac |
+| Sentinel cost | rules ~1.5 ms, word model ~0.3 ms, embedding ~19 ms per message. Index: ~0.97 s to compute, 0.006–0.09 s to load the vectors shipped with the app | Debug build on the Mac (`SentinelPackagingTests` prints both) |
 
 Not measured yet: anything on the iPhone, memory, CPU, battery and speech-recognition latency. These need the device and Instruments, and come after installation.
 
@@ -284,11 +289,14 @@ I use five labels:
 |---|---|
 | On-device request understanding, structured generation | Tested (Mac) |
 | Security pipeline, confirmation, clarification | Tested |
+| Five-tab app, onboarding, voice screen, settings | Built; checked visually in the iOS Simulator; not device-tested |
+| “Hey Siri, connect me to LYRA” and other Siri phrases | Built, not device-tested |
 | Siri / Shortcuts App Intents and typed requests | Logic tested; Siri invocation built, not device-tested |
 | Control Center control, Action Button | Built, not device-tested |
 | Conversation with follow-ups and temporary memory | Tested (Mac) |
 | Female voice selection and speech output | Tested (rendered to memory); audible playback not yet checked |
-| Push-to-talk speech recognition | Built, not device-tested (needs microphone permission) |
+| Speech recognition with end-of-speech detection, hands-free follow-ups | Detector tested; recognition built, not device-tested (needs microphone permission) |
+| Voice picker with previews, speaking speed | Built; not yet listened to |
 | Briefings, prioritization, planning, multi-step plans | Tested (sample data) |
 | Real Calendar / Reminders | Built, not tested (needs permission) |
 | Briefing notifications | Built, not tested (needs permission) |
@@ -297,6 +305,7 @@ I use five labels:
 | Mail / Messages via Shortcuts automation | Built, not device-tested |
 | LYRA Call flow | Tested (Mac practice call) |
 | LYRA Call alarm (AlarmKit) | Built, not device-tested |
+| Ringing for urgent career news | Policy tested; alarm built, not device-tested |
 | Real actions (actually opening Safari, searching) | Planned. Simulated by design until I approve real execution |
 | Presenting an alarm as a real phone call (CallKit) | Blocked, and not something I want LYRA to do |
 | Reading Mail/Messages/notifications directly | Blocked (no iOS API) |
@@ -313,7 +322,7 @@ I use five labels:
 ```sh
 git clone https://github.com/YashGandhi07/LYRA.git
 cd LYRA/LYRAKit
-swift test                                   # 122 tests, no model calls
+swift test                                   # 136 tests, no model calls
 
 swift build --product lyra-probe             # live harness (uses the on-device model)
 .build/debug/lyra-probe "search for toronto weather"
@@ -325,7 +334,7 @@ To run the app, open `LYRA.xcodeproj`, choose the LYRA scheme and run on "My Mac
 
 ## Screenshots and demo
 
-The current interface is a deliberately plain placeholder while the logic is finished. Screenshots and a demo video will be added after the visual design pass and real iPhone testing, so they show the real thing.
+The native SwiftUI interface is built and I've checked it in the iOS Simulator. I'm not adding Simulator images here, because I want this section to show the app running on my actual iPhone. Those screenshots and a demo video come after installation, each labelled as a real-device capture.
 
 ## Known limitations
 
@@ -343,7 +352,7 @@ The current interface is a deliberately plain placeholder while the logic is fin
 2. **iPhone installation and real-device testing** of every feature, including memory, CPU, battery and latency measurement with Instruments.
 3. **Visual design:** a polished SwiftUI interface, kept separate from the logic.
 4. **Real actions,** one at a time, each with its own approval and tests.
-5. **Voice:** voice-activity detection for natural turn-taking, still with no background listening.
+5. **Voice:** tune end-of-speech detection on the real microphone and pick the most natural voice by ear.
 
 Release notes are in [CHANGELOG.md](CHANGELOG.md). [TEACHING.md](TEACHING.md) walks through the whole project from A to Z.
 
