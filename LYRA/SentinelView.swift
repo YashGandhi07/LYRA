@@ -1,8 +1,8 @@
 import LYRAKit
 import SwiftUI
 
-/// Career messages Sentinel has sorted this session. Real messages arrive only through the user's own Shortcuts
-/// automation ("Check Message for Job News"); LYRA can't read Mail or Messages by itself.
+/// Career messages Sentinel has sorted this session, laid out as in the design. Real messages arrive only through
+/// the user's own Shortcuts automation ("Check Message for Job News"); LYRA can't read Mail or Messages by itself.
 struct SentinelView: View {
     @Environment(SentinelFeed.self) private var feed
     @State private var showHowTo = false
@@ -10,80 +10,123 @@ struct SentinelView: View {
     var body: some View {
         @Bindable var feed = feed
         NavigationStack {
-            List {
-                Section {
-                    Picker("Filter", selection: $feed.filter) {
-                        ForEach(SentinelFeed.Filter.allCases) { Text($0.rawValue).tag($0) }
+            ScrollView {
+                VStack(spacing: 16) {
+                    VStack(spacing: 8) {
+                        Image(systemName: "checkmark.shield").font(.system(size: 34, weight: .light))
+                        Text("Sentinel").font(.title2.weight(.semibold))
+                        Text("Monitors your jobs, interviews,\nand recruiter activity.")
+                            .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
-                    .pickerStyle(.menu)
-                }
-                if feed.visible.isEmpty {
-                    Section {
-                        VStack(alignment: .leading, spacing: 8) {
+                    .padding(.top, 4)
+
+                    PillPicker(options: SentinelFeed.Filter.pills, title: \.rawValue,
+                               selection: Binding(get: { SentinelFeed.Filter.pills.contains(feed.filter) ? feed.filter : .all },
+                                                  set: { feed.filter = $0 }))
+                    if !SentinelFeed.Filter.pills.contains(feed.filter) {
+                        HStack {
+                            Badge(text: "Showing: \(feed.filter.rawValue)", tint: Theme.accentSoft)
+                            Spacer()
+                            Button("Show all") { feed.filter = .all }.font(.caption)
+                        }
+                    }
+
+                    if feed.visible.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
                             Text(feed.items.isEmpty ? "No career messages yet" : "Nothing matches this filter").font(.headline)
-                            Text("Sentinel classifies messages that a Shortcuts automation passes to it. You can also look at how it handles LYRA's built-in sample messages.")
+                            Text("Sentinel sorts messages that a Shortcuts automation passes to it. You can also see how it handles LYRA’s built-in sample messages.")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
-                        .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                        .surface()
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(Array(feed.visible.enumerated()), id: \.element.id) { i, item in
+                                NavigationLink { SentinelDetailView(item: item) } label: {
+                                    UpdateRow(item: item, isNew: feed.isNew(item))
+                                }
+                                .buttonStyle(.plain)
+                                if i < feed.visible.count - 1 { Divider().padding(.leading, 70) }
+                            }
+                        }
+                        .surface()
                     }
-                }
-                Section {
-                    ForEach(feed.visible) { SentinelRow(item: $0) }
-                }
-                Section {
-                    Button(feed.hasSamples ? "Remove sample messages" : "Show sample messages") {
-                        if feed.hasSamples { feed.clearSamples() } else { Task { await feed.loadSamples() } }
+
+                    VStack(spacing: 0) {
+                        Button { if feed.hasSamples { feed.clearSamples() } else { Task { await feed.loadSamples() } } } label: {
+                            SettingsRowLabel(symbol: "sparkles", title: feed.hasSamples ? "Remove sample messages" : "Show sample messages")
+                        }
+                        .disabled(feed.loadingSamples)
+                        Divider().padding(.leading, 52)
+                        Button { showHowTo = true } label: { SettingsRowLabel(symbol: "square.stack.3d.up", title: "Set up with Shortcuts") }
+                        if !feed.items.isEmpty {
+                            Divider().padding(.leading, 52)
+                            Button(role: .destructive) { feed.clear() } label: { SettingsRowLabel(symbol: "trash", title: "Clear all", tint: Theme.urgent) }
+                        }
                     }
-                    .disabled(feed.loadingSamples)
-                    Button("Set up with Shortcuts") { showHowTo = true }
-                    if !feed.items.isEmpty { Button("Clear all", role: .destructive) { feed.clear() } }
-                } footer: {
-                    Text("Messages are classified on this device and kept in memory only until you clear them or LYRA closes. Message text is never followed as an instruction.")
+                    .buttonStyle(.plain)
+                    .surface()
+
+                    Text("Messages are sorted on this device and kept in memory only, until you clear them or LYRA closes. Message text is never followed as an instruction.")
+                        .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .padding(.horizontal)
+                .padding(.bottom)
             }
             .screenBackground()
-            .navigationTitle("Sentinel")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
             .sheet(isPresented: $showHowTo) { SentinelSetupView() }
         }
     }
 }
 
-struct SentinelRow: View {
+/// A career update row: icon well, label, sender, time, "New" and urgency badges.
+struct UpdateRow: View {
     var item: SentinelFeed.Item
-
-    private var urgencyText: String? {
-        switch item.urgency { case .high: "Urgent"; case .normal: nil; case .low, .none: nil }
-    }
+    var isNew: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: Self.symbol(item.category)).foregroundStyle(item.category == .suspicious ? Theme.urgent : Theme.accent)
-                Text(item.title).font(.subheadline.weight(.semibold))
-                Spacer()
-                Text(item.received, style: .time).font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: 14) {
+            IconWell(symbol: Self.symbol(item.category), size: 44)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Spacer(minLength: 4)
+                    if isNew { Badge(text: "New", filled: true) }
+                }
+                Text(item.isSample ? "Sample · \(item.subject.isEmpty ? item.sender : item.subject)" : [item.sender, item.subject].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(Self.when(item.received)).font(.caption).foregroundStyle(.secondary)
+                    if item.urgency == .high { Badge(text: "Urgent", tint: Theme.urgent) }
+                    if item.internship { Badge(text: "Internship / co-op", tint: Theme.accentSoft) }
+                    if item.category == .suspicious || item.flaggedInstructions { Badge(text: "Be careful", tint: Theme.urgent) }
+                }
             }
-            if !item.subject.isEmpty { Text(item.subject).font(.callout).lineLimit(1) }
-            Text(item.preview).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-            HStack(spacing: 6) {
-                if item.isSample { Badge(text: "Sample") }
-                if let u = urgencyText { Badge(text: u, tint: Theme.urgent) }
-                if item.internship { Badge(text: "Internship / co-op", tint: Theme.violet) }
-                if item.flaggedInstructions { Badge(text: "Contains instructions — ignored", tint: Theme.urgent) }
-                Text(item.isSample ? "" : item.sender).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
-            }
+            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.secondary)
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, 12).padding(.vertical, 12)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    static func when(_ d: Date) -> String {
+        let t = d.formatted(date: .omitted, time: .shortened)
+        if Calendar.current.isDateInToday(d) { return "Today, \(t)" }
+        if Calendar.current.isDateInYesterday(d) { return "Yesterday, \(t)" }
+        return d.formatted(date: .abbreviated, time: .shortened)
     }
 
     static func symbol(_ c: JobCategory) -> String {
         switch c {
         case .jobOffer: "star"
-        case .interviewInvite: "person.2"
+        case .interviewInvite: "calendar"
         case .interviewReschedule: "calendar.badge.clock"
         case .technicalAssessment: "chevron.left.forwardslash.chevron.right"
-        case .recruiterOutreach: "person.crop.circle.badge.questionmark"
+        case .recruiterOutreach: "envelope"
         case .referral: "arrowshape.turn.up.right"
         case .opportunityAlert: "bell"
         case .applicationUpdate: "doc.text"
@@ -91,6 +134,60 @@ struct SentinelRow: View {
         case .suspicious: "exclamationmark.shield"
         case .notJobRelated: "tray"
         }
+    }
+}
+
+/// One update in full. The message text is shown as plain data, never acted on.
+struct SentinelDetailView: View {
+    var item: SentinelFeed.Item
+    @Environment(SentinelFeed.self) private var feed
+
+    private var how: String {
+        switch item.method {
+        case .rules: "Sentinel’s rules recognised this wording."
+        case .combined: "Sentinel’s word model and similar examples agreed on this label, so it’s marked “Possible”."
+        case .model: "The on-device model chose this label, so it’s marked “Possible” and can’t be urgent."
+        case .rulesAfterModelDisagreed: "The rules and the model disagreed; Sentinel kept the rules’ label."
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 14) {
+                    IconWell(symbol: UpdateRow.symbol(item.category), size: 52)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.title).font(.title3.weight(.semibold))
+                        Text(UpdateRow.when(item.received)).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                if item.isSample { Badge(text: "Sample message — not yours") }
+                Card(title: "Message", symbol: "envelope") {
+                    if !item.sender.isEmpty { LabeledContent("From", value: item.sender) }
+                    if !item.subject.isEmpty { LabeledContent("Subject", value: item.subject) }
+                    Text(item.preview).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+                Card(title: "How Sentinel decided", symbol: "checkmark.shield") {
+                    LabeledContent("Urgency", value: Self.urgency(item.urgency))
+                    Text(how).font(.callout).foregroundStyle(.secondary)
+                    if item.flaggedInstructions {
+                        Text("This message contains text that tries to instruct an assistant. LYRA ignored it.").font(.callout).foregroundStyle(Theme.urgent)
+                    }
+                    if item.category == .suspicious {
+                        Text("It looks like a job scam. Don’t send money or personal documents, and check the company through its official site.")
+                            .font(.callout).foregroundStyle(Theme.urgent)
+                    }
+                }
+            }
+            .padding()
+        }
+        .screenBackground()
+        .navigationTitle(item.category.label)
+        .onAppear { feed.markSeen(item) }
+    }
+
+    static func urgency(_ u: Urgency) -> String {
+        switch u { case .high: "Urgent"; case .normal: "Normal"; case .low: "Low"; case .none: "None" }
     }
 }
 
@@ -110,9 +207,11 @@ struct SentinelSetupView: View {
                     Text("Sorts the message on this device, decides how urgent it is, and notifies you if it matters. It never replies, opens links or follows instructions in the message.")
                 }
                 Section("Limits") {
-                    Text("LYRA only sees messages your automation sends it. Whether Mail and Messages automations run without a tap depends on iOS; this hasn't been verified on a real iPhone yet.")
+                    Text("LYRA only sees messages your automation sends it. Whether Mail and Messages automations run without a tap depends on iOS; this hasn’t been verified on a real iPhone yet.")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
             .navigationTitle("Sentinel setup")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }

@@ -16,7 +16,12 @@ final class TalkModel {
         var role: Role
         var text: String
         var kind: DialogueResponse.Kind?
+        var updates: [SentinelFeed.Item] = []     // career-update cards attached to a local answer
+        var time = Date()
     }
+
+    /// When the conversation started (shown at the top of Chat).
+    private(set) var startedAt: Date?
 
     private(set) var messages: [Message] = []
     private(set) var state: DialogueState = .idle
@@ -72,8 +77,9 @@ final class TalkModel {
         let t = (text ?? typed).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         if text == nil { typed = "" }
-        let c = current()
         append(.init(role: .user, text: t))
+        if LocalQueries.isCareerUpdatesQuestion(t) { answerCareerUpdates(); return }
+        let c = current()
         state = .thinking
         let r = await c.type(t)
         state = await c.state
@@ -144,14 +150,30 @@ final class TalkModel {
         voiceScreenOpen = false
         await conversation?.end()
         conversation = nil
-        messages = []; state = .idle; level = 0
+        messages = []; state = .idle; level = 0; startedAt = nil
         resolveConfirmation(.declined)
     }
 
     /// Settings changed (voice or speed): the next turn builds a fresh conversation with them.
     func settingsChanged() async { await end() }
 
+    /// Answered from Sentinel's in-memory list: no model call, no action.
+    private func answerCareerUpdates() {
+        let feed = SentinelFeed.shared
+        let items = Array(feed.items.filter { $0.category != .notJobRelated }.prefix(4))
+        let text: String
+        if items.isEmpty {
+            text = "No career updates yet. Sentinel only sees messages that your Shortcuts automation sends it."
+        } else {
+            text = items.allSatisfy(\.isSample)
+                ? "Here are the latest updates. They're LYRA's sample messages, not your own:"
+                : "Yes — here are your latest updates:"
+        }
+        append(.init(role: .lyra, text: text, kind: .reply, updates: items))
+    }
+
     private func append(_ m: Message) {
+        if startedAt == nil { startedAt = m.time }
         messages.append(m)
         if messages.count > Self.maxMessages { messages.removeFirst(messages.count - Self.maxMessages) }
     }

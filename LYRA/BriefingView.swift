@@ -11,6 +11,11 @@ struct BriefingView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.spacing) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Briefing").font(.title.weight(.semibold))
+                        Text(Date().formatted(.dateTime.weekday(.wide).month(.wide).day())).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 6)
                     Picker("Briefing", selection: $model.kind) {
                         Text("Morning").tag(Briefing.Kind.morning)
                         Text("Evening").tag(Briefing.Kind.evening)
@@ -93,7 +98,7 @@ struct BriefingView: View {
                 .padding()
             }
             .screenBackground()
-            .navigationTitle("Briefing")
+            .lyraHeader()
             .refreshable { await model.load() }
             .task { if model.loadedAt == nil { await model.load() } }
             .onDisappear { Task { await model.stopSpeaking() } }
