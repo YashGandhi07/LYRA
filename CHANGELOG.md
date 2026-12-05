@@ -4,6 +4,13 @@ Versions follow semantic versioning. Until 1.0.0, minor versions can change beha
 There is no tagged release yet: the first release will be made after the app has been verified on a physical iPhone.
 
 ## [Unreleased]: 0.1.0 (prototype, Mac-verified)
+### Changed (approved design)
+- Every screen restyled to the owner's approved design: slate background, raised cards, periwinkle-violet accent,
+  the four-point sparkle and letter-spaced wordmark, a glass voice orb with a light ribbon, pill filters, a grouped
+  Settings list with a page per section, and a new sparkle app icon.
+- Chat answers “Do I have any new job updates?” from Sentinel's in-memory list (no model call, read-only).
+- Sentinel rows open a detail page that explains how the label was chosen; opened items lose their “New” badge.
+
 ### Added (app experience)
 - Five-tab SwiftUI app (Home, Chat, Sentinel, Briefing, Settings), onboarding, a full-screen voice conversation
   with an orb that follows the real microphone level, an app icon, launch screen and accent colour.

@@ -13,9 +13,10 @@ as described. "Sim" means the iOS Simulator on the Mac, which is not proof that 
 - [x] Siri: StartLYRAConversationIntent and phrases; briefing and updates intents; Control Center control (built)
 - [x] Urgent career-news ringing policy (tested); AlarmKit one-off alarm (built)
 - [x] App icon, launch screen, accent colour
+- [x] Approved design implemented on every screen; new sparkle icon (compared in Sim, not on the device)
+- [x] Owner approved 25 more live model calls (2026-12-04); none used yet
 
 ## Waiting for the owner
-- [ ] Visual design reference image (the written brief was implemented; the image didn't arrive)
 - [ ] Approval to install on the iPhone; Xcode sign-in and Personal Team signing (owner does these steps)
 - [ ] Microphone, speech, calendar, reminders, notifications and alarm permissions on the phone
 - [ ] More live model calls (2 of 15 left) for on-device conversation and Sentinel testing

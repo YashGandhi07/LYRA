@@ -11,7 +11,7 @@ evaluations) run separately, because on the 3-core runner they slowed the runtim
 (a timeout answered in 0.63–1.17 s instead of under 0.5 s). The limits themselves were not changed. Both processes must pass, and the step uses `pipefail`. An early version
 piped `swift test` into `tee` without it, and one failing run showed as green; the log is what exposed it.
 
-Current result: **136 tests in 19 suites, 0 failures, 0 skipped**, about 12 seconds. Most of that time is Sentinel
+Current result: **138 tests in 20 suites, 0 failures, 0 skipped**, about 12 seconds. Most of that time is Sentinel
 evaluation, which runs on its own background queue (see docs/SENTINEL.md).
 
 ## Suites
@@ -78,6 +78,10 @@ updated in the same commit, with comments in the test files. None of these chang
   These tests first ran their ~1 s index build directly on the test's own thread. In a strict single-thread run
   (`LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`) that starved three timing tests, which then failed. They now do the
   heavy work on Sentinel's queue, like the product code.
+
+`LocalQueriesTests`: Chat answers a career-updates question from Sentinel's in-memory list without the model, but
+only for short questions; anything containing an action verb (search, open, send, add, schedule…) or longer than 14
+words still goes through the full pipeline, so the shortcut can't be used to skip the security checks.
 
 The SwiftUI screens have no unit tests yet. Their logic sits in view models that call LYRAKit, which is tested.
 The screens were checked visually in the iOS Simulator, which is not the same as checking them on the device.

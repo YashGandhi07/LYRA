@@ -8,7 +8,7 @@ The project started as a set of Apple Shortcuts. That version taught me a lot, m
 
 Everything runs on the device. There are no servers, no external AI services and no third-party packages.
 
-> **Status:** working prototype. The logic is tested on my Mac (macOS 26.6, Apple M5) with 136 automated tests and 13 logged on-device model calls. The app has its full five-tab interface and has been checked in the iOS Simulator, but it **has not been installed on a physical iPhone yet**, so anything that depends on the phone is marked as untested below. All actions are currently simulated.
+> **Status:** working prototype. The logic is tested on my Mac (macOS 26.6, Apple M5) with 138 automated tests and 13 logged on-device model calls. The app has its full five-tab interface, built to match my approved design and checked against it in the iOS Simulator, but it **has not been installed on a physical iPhone yet**, so anything that depends on the phone is marked as untested below. All actions are currently simulated.
 
 ---
 
@@ -43,7 +43,7 @@ Everything runs on the device. There are no servers, no external AI services and
 | **Sentinel** | Classifies job-search messages into 11 categories (offer, interview, reschedule, technical assessment, referral, job-board alert, scam…), flags internships and co-ops, and decides whether to alert me |
 | **LYRA Call** | An alarm that rings for something important; answering it opens a spoken briefing I can ask questions about |
 | **Apple integration** | “Hey Siri, connect me to LYRA” (opens the voice screen and listens), other Siri/Shortcuts App Intents, a Control Center control, Action Button support, EventKit, AlarmKit |
-| **App** | Five tabs (Home, Chat, Sentinel, Briefing, Settings) plus a full-screen voice conversation, in native SwiftUI with dark and light mode |
+| **App** | Five tabs (Home, Chat, Sentinel, Briefing, Settings) plus a full-screen voice conversation, in native SwiftUI following my approved dark design, with a light mode too. Asking Chat “Do I have any new job updates?” answers from Sentinel's list with cards, without a model call |
 
 ---
 
@@ -240,7 +240,7 @@ The alarm text always says it's a LYRA *alarm*. Phrases like "incoming call" or 
 ## Testing
 
 ```
-136 tests · 19 suites · 0 failures · ~12 s locally (CI runs the Sentinel suites in a separate process)
+138 tests · 20 suites · 0 failures · ~12 s locally (CI runs the Sentinel suites in a separate process)
 ```
 
 | Suite | What it covers |
@@ -289,7 +289,7 @@ I use five labels:
 |---|---|
 | On-device request understanding, structured generation | Tested (Mac) |
 | Security pipeline, confirmation, clarification | Tested |
-| Five-tab app, onboarding, voice screen, settings | Built; checked visually in the iOS Simulator; not device-tested |
+| Five-tab app in the approved design, welcome screen, voice screen, settings | Built; compared with the design in the iOS Simulator; not device-tested |
 | “Hey Siri, connect me to LYRA” and other Siri phrases | Built, not device-tested |
 | Siri / Shortcuts App Intents and typed requests | Logic tested; Siri invocation built, not device-tested |
 | Control Center control, Action Button | Built, not device-tested |
@@ -322,7 +322,7 @@ I use five labels:
 ```sh
 git clone https://github.com/YashGandhi07/LYRA.git
 cd LYRA/LYRAKit
-swift test                                   # 136 tests, no model calls
+swift test                                   # 138 tests, no model calls
 
 swift build --product lyra-probe             # live harness (uses the on-device model)
 .build/debug/lyra-probe "search for toronto weather"
