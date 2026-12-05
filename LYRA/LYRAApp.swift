@@ -17,7 +17,7 @@ struct LYRAApp: App {
                 .environment(router)
                 .environment(feed)
                 .preferredColorScheme(settings.colorScheme)
-                .tint(Theme.accent)
+                .tint(Theme.accentSoft)
         }
     }
 }
@@ -39,13 +39,13 @@ struct RootView: View {
                     Tab("Home", systemImage: "house", value: AppRouter.Destination.home) {
                         HomeView(talk: talk, briefing: briefing)
                     }
-                    Tab("Chat", systemImage: "bubble.left.and.text.bubble.right", value: AppRouter.Destination.chat) {
+                    Tab("Chat", systemImage: "bubble.left", value: AppRouter.Destination.chat) {
                         ChatView(model: talk)
                     }
-                    Tab("Sentinel", systemImage: "briefcase", value: AppRouter.Destination.sentinel) {
+                    Tab("Sentinel", systemImage: "checkmark.shield", value: AppRouter.Destination.sentinel) {
                         SentinelView()
                     }
-                    Tab("Briefing", systemImage: "sun.horizon", value: AppRouter.Destination.briefing) {
+                    Tab("Briefing", systemImage: "list.clipboard", value: AppRouter.Destination.briefing) {
                         BriefingView(model: briefing, call: call)
                     }
                     Tab("Settings", systemImage: "gearshape", value: AppRouter.Destination.settings) {
@@ -65,6 +65,15 @@ struct RootView: View {
             inbox.pending = nil
             Task { await call.answer(purpose) }
         }
+        #if DEBUG
+        .task {
+            // Simulator screenshots only (launch arguments): load the labelled sample messages, then ask the
+            // local career-updates question. No model call. Not in release builds.
+            let d = UserDefaults.standard
+            if d.bool(forKey: "debugSamples") { await SentinelFeed.shared.loadSamples() }
+            if d.bool(forKey: "debugChat") { await talk.send("Do I have any new job updates today?") }
+        }
+        #endif
         .onChange(of: phase) { _, p in
             // Leaving the app stops the microphone and speech at once; nothing keeps running in the background.
             guard p == .background else { return }

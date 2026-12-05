@@ -25,17 +25,18 @@ final class SentinelFeed {
         var title: String { method == .rules ? category.label : "Possible \(category.label.lowercased())" }
     }
 
+    /// The design's four pills, plus two filters reached from Home (important alerts) and from a row badge.
     enum Filter: String, CaseIterable, Identifiable {
-        case all = "All", important = "Important", interviews = "Interviews", offers = "Offers",
-             applications = "Applications", suspicious = "Suspicious"
+        case all = "All", jobs = "Jobs", interviews = "Interviews", updates = "Updates", important = "Important", suspicious = "Suspicious"
         var id: String { rawValue }
+        static let pills: [Filter] = [.all, .jobs, .interviews, .updates]
         func matches(_ i: Item) -> Bool {
             switch self {
             case .all: i.category != .notJobRelated
-            case .important: i.category.isImportant
+            case .jobs: [.jobOffer, .recruiterOutreach, .referral, .opportunityAlert].contains(i.category)
             case .interviews: [.interviewInvite, .interviewReschedule, .technicalAssessment].contains(i.category)
-            case .offers: i.category == .jobOffer
-            case .applications: [.applicationUpdate, .rejection].contains(i.category)
+            case .updates: [.applicationUpdate, .rejection].contains(i.category)
+            case .important: i.category.isImportant
             case .suspicious: i.category == .suspicious || i.flaggedInstructions
             }
         }
@@ -45,6 +46,13 @@ final class SentinelFeed {
     private(set) var items: [Item] = []
     var filter: Filter = .all
     private(set) var loadingSamples = false
+    /// Items the user has opened (no longer "New"). In memory only.
+    private(set) var seen: Set<UUID> = []
+
+    func isNew(_ i: Item) -> Bool { !seen.contains(i.id) }
+    func markSeen(_ i: Item) { seen.insert(i.id) }
+    var newCount: Int { items.filter { isNew($0) && $0.category != .notJobRelated }.count }
+    var newImportant: [Item] { items.filter { isNew($0) && $0.category.isImportant } }
 
     var visible: [Item] { items.filter(filter.matches) }
     var importantCount: Int { items.filter { $0.category.isImportant && !$0.isSample }.count }
@@ -67,7 +75,7 @@ final class SentinelFeed {
         defer { loadingSamples = false }
         let sentinel = Sentinel(labeler: nil)            // its own duplicate memory: samples never mark real mail as seen
         let now = Date()
-        for (i, sample) in SyntheticMessages.corpus.prefix(16).enumerated() {
+        for (i, sample) in SyntheticMessages.corpus.prefix(16).enumerated().reversed() {   // newest ends up on top
             var m = sample.message
             m.receivedAt = now.addingTimeInterval(-Double(i) * 1_800)
             add(m, await sentinel.process(m), isSample: true)
@@ -75,7 +83,7 @@ final class SentinelFeed {
     }
 
     func clearSamples() { items.removeAll(where: \.isSample) }
-    func clear() { items.removeAll() }
+    func clear() { items.removeAll(); seen.removeAll() }
 
     /// The newest important real item, for LYRA Call's job-alert briefing. Category and time only.
     func latestImportantSummary(showSender: Bool) -> String? {
