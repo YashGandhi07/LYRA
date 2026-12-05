@@ -91,37 +91,50 @@ public enum RaceResult<T: Sendable>: Sendable {
 }
 
 private final class RaceBox<T: Sendable>: Sendable {
-    private let continuation = Mutex<CheckedContinuation<RaceResult<T>, Never>?>(nil)
-    private let tasks = Mutex<[Task<Void, Never>]>([])
+    private struct State {
+        var continuation: CheckedContinuation<RaceResult<T>, Never>?
+        var tasks: [Task<Void, Never>] = []
+        var finished = false
+    }
+    /// One lock for everything: checking "finished" and recording a task must be a single step, or a task
+    /// added while `finish` runs is never cancelled (it then keeps running and holding resources).
+    private let state = Mutex(State())
 
-    func set(_ c: CheckedContinuation<RaceResult<T>, Never>) { continuation.withLock { $0 = c } }
+    func set(_ c: CheckedContinuation<RaceResult<T>, Never>) { state.withLock { $0.continuation = c } }
 
     func add(_ t: Task<Void, Never>) {
-        let finished = continuation.withLock { $0 == nil }
-        if finished { t.cancel() } else { tasks.withLock { $0.append(t) } }
+        let finished = state.withLock { s -> Bool in
+            if !s.finished { s.tasks.append(t) }
+            return s.finished
+        }
+        if finished { t.cancel() }
     }
 
     /// The first result wins; later ones are ignored. The losers are cancelled.
     func finish(_ r: RaceResult<T>) {
-        let c = continuation.withLock { s -> CheckedContinuation<RaceResult<T>, Never>? in
-            defer { s = nil }
-            return s
+        let (c, losers) = state.withLock { s -> (CheckedContinuation<RaceResult<T>, Never>?, [Task<Void, Never>]) in
+            guard let c = s.continuation, !s.finished else { return (nil, []) }
+            s.finished = true; s.continuation = nil
+            defer { s.tasks = [] }
+            return (c, s.tasks)
         }
         guard let c else { return }
         c.resume(returning: r)
-        for t in tasks.withLock({ $0 }) { t.cancel() }
+        for t in losers { t.cancel() }
     }
 }
 
 /// Runs `operation` with a hard time bound. Returns promptly on timeout or cancellation of the caller,
 /// even if the operation ignores cancellation (it is cancelled, and its late result is discarded).
+/// The operation is always started, already cancelled if need be, so its own cleanup always runs
+/// (the pipeline relies on this to release the one-at-a-time gate).
 public func runWithTimeout<T: Sendable>(_ timeout: Duration,
                                         _ operation: @escaping @Sendable () async throws -> T) async -> RaceResult<T> {
     let box = RaceBox<T>()
     return await withTaskCancellationHandler {
         await withCheckedContinuation { c in
             box.set(c)
-            if Task.isCancelled { box.finish(.cancelled); return }
+            defer { if Task.isCancelled { box.finish(.cancelled) } }   // a cancellation that came before set(c)
             box.add(Task {
                 do { box.finish(.value(try await operation())) }
                 catch is CancellationError { box.finish(.cancelled) }

@@ -117,7 +117,7 @@ using the model or any LYRAKit file imports a UI framework.
 
 ```sh
 cd LYRA/LYRAKit          # from wherever you cloned the repository
-swift test                                   # 138 tests, no AI calls, ~12 seconds
+swift test                                   # 139 tests, no AI calls, ~12 seconds
 swift build --product lyra-probe
 .build/debug/lyra-probe "search for toronto weather"           # 1 on-device call
 .build/debug/lyra-probe "open safari" --confirm yes            # simulated confirmation

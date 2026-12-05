@@ -4,6 +4,15 @@ Versions follow semantic versioning. Until 1.0.0, minor versions can change beha
 There is no tagged release yet: the first release will be made after the app has been verified on a physical iPhone.
 
 ## [Unreleased]: 0.1.0 (prototype, Mac-verified)
+### Fixed (found on a physical iPhone and in CI)
+- The app crashed when iOS answered the speech-permission prompt: the callback arrives on a background queue but
+  inherited the main actor. It now runs in a nonisolated helper.
+- A request cancelled before its model call had started left the one-at-a-time gate busy for good, so every later
+  request was refused as busy. The timeout race now always starts the operation (already cancelled, without calling
+  the model) so the gate is released; a related lost-cancellation race in the same code is closed too. A new test
+  reproduced the bug in 400 of 400 runs before the fix.
+### Added
+- `scripts/install-iphone.sh`: signed build with a free Personal Team, signature check, install and launch.
 ### Changed (approved design)
 - Every screen restyled to the owner's approved design: slate background, raised cards, periwinkle-violet accent,
   the four-point sparkle and letter-spaced wordmark, a glass voice orb with a light ribbon, pill filters, a grouped
