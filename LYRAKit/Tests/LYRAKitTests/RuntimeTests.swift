@@ -130,4 +130,32 @@ struct RuntimeTests {
         if case .timedOut = await runWithTimeout(.milliseconds(20), { try await Task.sleep(for: .seconds(5)); return 1 }) {} else { Issue.record("expected timeout") }
         if case .failed = await runWithTimeout(.seconds(1), { () async throws -> Int in throw ScriptedError() }) {} else { Issue.record("expected failure") }
     }
+
+    /// Regression (seen on CI): a request cancelled at any moment must free the one-at-a-time gate.
+    /// Previously, cancelling before the model operation had started skipped the operation entirely,
+    /// so the gate hold it was meant to release leaked and every later request was refused as busy.
+    @Test func cancellationAtAnyMomentFreesTheGate() async {
+        let stuck = Counter()
+        await withTaskGroup(of: Void.self) { group in
+            for i in 0..<400 {
+                group.addTask {
+                    let gate = RequestGate()
+                    let p = pipeline(.returns(Self.search, after: .seconds(30)), gate: gate)
+                    let t = Task { await p.run(Self.utterance) }
+                    var x = 0; for k in 0..<((i % 40) * 300) { x &+= k }   // cancel at many different moments
+                    if x == -1 { print(x) }
+                    t.cancel()
+                    _ = await t.value
+                    if !(await eventually(within: .seconds(3)) { await gate.isBusy == false }) { stuck.add(1) }
+                }
+            }
+        }
+        #expect(stuck.value == 0, "gates left busy after cancellation: \(stuck.value) of 400")
+    }
+
+    final class Counter: @unchecked Sendable {
+        private let lock = NSLock(); private var n = 0
+        var value: Int { lock.withLock { n } }
+        func add(_ d: Int) { lock.withLock { n += d } }
+    }
 }

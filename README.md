@@ -8,7 +8,7 @@ The project started as a set of Apple Shortcuts. That version taught me a lot, m
 
 Everything runs on the device. There are no servers, no external AI services and no third-party packages.
 
-> **Status:** working prototype. The logic is tested on my Mac (macOS 26.6, Apple M5) with 138 automated tests and 13 logged on-device model calls. The app has its full five-tab interface, built to match my approved design and checked against it in the iOS Simulator, but it **has not been installed on a physical iPhone yet**, so anything that depends on the phone is marked as untested below. All actions are currently simulated.
+> **Status:** working prototype. The logic is tested on my Mac (macOS 26.6, Apple M5) with 139 automated tests and 13 logged on-device model calls. The app has its full five-tab interface, built to match my approved design and checked against it in the iOS Simulator. It is now **installed and running on a physical iPhone 18 Pro (iOS 27.2.1)** with free Personal Team signing; every screen opens there, and device testing of voice, Siri, alarms and notifications is in progress, so those stay marked as untested below until each is verified. All actions are currently simulated.
 
 ---
 
@@ -240,7 +240,7 @@ The alarm text always says it's a LYRA *alarm*. Phrases like "incoming call" or 
 ## Testing
 
 ```
-138 tests · 20 suites · 0 failures · ~12 s locally (CI runs the Sentinel suites in a separate process)
+139 tests · 20 suites · 0 failures · ~12 s locally (CI runs the Sentinel suites in a separate process)
 ```
 
 | Suite | What it covers |
@@ -322,7 +322,7 @@ I use five labels:
 ```sh
 git clone https://github.com/YashGandhi07/LYRA.git
 cd LYRA/LYRAKit
-swift test                                   # 138 tests, no model calls
+swift test                                   # 139 tests, no model calls
 
 swift build --product lyra-probe             # live harness (uses the on-device model)
 .build/debug/lyra-probe "search for toronto weather"

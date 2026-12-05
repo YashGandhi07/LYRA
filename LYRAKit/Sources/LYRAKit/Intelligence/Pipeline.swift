@@ -183,6 +183,7 @@ public struct Pipeline: Sendable {
         let generation = Task {
             await runWithTimeout(active.generationTimeout) { () async throws -> GeneratedRequest in
                 do {
+                    try Task.checkCancellation()                  // cancelled before it began: no model call
                     let r = try await generator.generate(text)
                     await gate.release()
                     return r
