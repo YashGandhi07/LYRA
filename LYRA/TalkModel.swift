@@ -188,8 +188,14 @@ final class TalkModel {
 
     func requestVoicePermissions() async {
         _ = await AVAudioApplication.requestRecordPermission()
-        _ = await withCheckedContinuation { (c: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
-            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) }
+        _ = await Self.requestSpeechAuthorization()
+    }
+
+    /// iOS answers the speech-permission prompt on a background queue. The callback must not inherit
+    /// this model's main-actor isolation, or Swift's runtime isolation check stops the app (seen on iPhone).
+    nonisolated static func requestSpeechAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
+        await withCheckedContinuation { c in
+            SFSpeechRecognizer.requestAuthorization { @Sendable status in c.resume(returning: status) }
         }
     }
 
