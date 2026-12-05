@@ -196,6 +196,25 @@ struct DialogueTests {
 
     /// Regression: pressing Talk immediately after a reply, before speech has really started, used to leave
     /// the new turn waiting for the whole utterance (forever with a speaker that never finishes).
+    /// Hands-free follow-ups rely on these two: what the last spoken turn heard, and waiting for speech to end.
+    @Test func lastHeardAndSpeechFinished() async {
+        let speaker = FakeSpeaker(holdOpen: true)
+        let listener = FakeListener([.success("hello there"), .failure(.nothingHeard)])
+        let voice = VoiceConversation(session: Self.session(FakeResponder(["Hi."])), input: listener, output: speaker)
+        _ = await voice.talk()
+        #expect(await voice.lastHeard == "hello there")
+        let waiter = Task { await voice.speechFinished() }
+        #expect(await eventually { await voice.state == .speaking })
+        await voice.interrupt()
+        await waiter.value                                        // returns once speech was stopped
+        _ = await voice.talk()                                    // hears nothing
+        #expect(await voice.lastHeard == nil)
+        await voice.end()
+        let heardAfterEnd = await voice.lastHeard, transcriptAfterEnd = await voice.transcript
+        #expect(heardAfterEnd == nil && transcriptAfterEnd.isEmpty)
+        await voice.speechFinished()                              // nothing playing: returns at once
+    }
+
     @Test func immediateBargeInDoesNotWaitForSpeechThatHasNotStarted() async {
         let speaker = FakeSpeaker(holdOpen: true, startDelay: .milliseconds(200))   // barge-in lands before speech starts
         let listener = FakeListener([.success("tell me a joke"), .success("another one")])
@@ -246,4 +265,45 @@ struct DialogueTests {
 
 extension VoiceDescriptor {
     func with(quality: Quality) -> VoiceDescriptor { var c = self; c.quality = quality; return c }
+}
+
+/// End-of-speech detection for hands-free follow-ups (deterministic: fed synthetic loudness values).
+struct SilenceEndpointerTests {
+    static func run(_ e: inout SilenceEndpointer, _ levels: [Float], step: Double = 0.1) -> [SilenceEndpointer.Decision] {
+        levels.map { e.feed(rms: $0, seconds: step) }
+    }
+
+    @Test func endsAfterSpeechThenSilence() {
+        var e = SilenceEndpointer(trailingSilence: 1.0, noSpeechTimeout: 7)
+        let d = Self.run(&e, Array(repeating: 0.002, count: 5) + Array(repeating: 0.08, count: 10) + Array(repeating: 0.003, count: 10))
+        #expect(d.firstIndex(of: .endOfSpeech) == 24)                       // 10 quiet buffers of 0.1 s after speech
+        #expect(!d.contains(.noSpeech))
+    }
+
+    @Test func shortPausesDoNotEndTheTurn() {
+        var e = SilenceEndpointer(trailingSilence: 1.0, noSpeechTimeout: 7)
+        let talk = Array(repeating: Float(0.08), count: 5), pause = Array(repeating: Float(0.003), count: 6)
+        let d = Self.run(&e, talk + pause + talk + pause + talk)
+        #expect(d.allSatisfy { $0 == .keepListening })
+    }
+
+    @Test func silenceOnlyTimesOutAsNoSpeech() {
+        var e = SilenceEndpointer(trailingSilence: 1.0, noSpeechTimeout: 3)
+        let d = Self.run(&e, Array(repeating: 0.004, count: 40))
+        #expect(d.firstIndex(of: .noSpeech) == 29)
+        #expect(!e.heardSpeech)
+    }
+
+    @Test func steadyRoomNoiseIsNotSpeech() {
+        var e = SilenceEndpointer(trailingSilence: 1.0, noSpeechTimeout: 2)
+        let d = Self.run(&e, (0..<30).map { 0.03 + Float($0 % 3) * 0.002 })          // a fan: loud but steady
+        #expect(d.contains(.noSpeech) && !e.heardSpeech)
+    }
+
+    @Test func invalidInputIsIgnored() {
+        var e = SilenceEndpointer()
+        #expect(e.feed(rms: .nan, seconds: 0.1) == .keepListening)
+        #expect(e.feed(rms: 0.5, seconds: 0) == .keepListening)
+        #expect(!e.heardSpeech)
+    }
 }

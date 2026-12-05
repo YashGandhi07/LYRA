@@ -182,7 +182,7 @@ public struct OnDeviceConversation: ConversationResponder {
     public init() {}
 
     public func reply(to text: String, history: [Turn]) async throws -> String {
-        try RealModelGuard.checkRealCallAllowed()
+        RealModelGuard.checkRealCallAllowed()
         let session = LanguageModelSession(model: .default, instructions: Self.instructions)
         let context = history.suffix(DialogueSession.memoryTurns)
             .map { "\($0.role == .user ? "User" : "LYRA"): \($0.text)" }.joined(separator: "\n")

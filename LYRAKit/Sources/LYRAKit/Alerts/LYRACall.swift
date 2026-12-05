@@ -31,9 +31,11 @@ public struct CallAlarmRequest: Sendable, Equatable {
     public var id: UUID
     public var purpose: CallPurpose
     public var schedule: BriefingSchedule
+    /// A one-off alarm at this moment instead of the daily schedule (urgent job news). Must be within 24 hours.
+    public var fireAt: Date?
     public var title: String { CallPresentation.alertTitle(for: purpose) }
-    public init(id: UUID = UUID(), purpose: CallPurpose, schedule: BriefingSchedule) {
-        self.id = id; self.purpose = purpose; self.schedule = schedule
+    public init(id: UUID = UUID(), purpose: CallPurpose, schedule: BriefingSchedule, fireAt: Date? = nil) {
+        self.id = id; self.purpose = purpose; self.schedule = schedule; self.fireAt = fireAt
     }
 }
 
@@ -50,6 +52,10 @@ public enum CallAlarms {
     /// Validates and schedules. Refuses without permission, with an invalid time, or with call-like wording.
     public static func schedule(_ r: CallAlarmRequest, with scheduler: any AlarmScheduling) async throws(AlarmSchedulingError) {
         guard r.schedule.isValid else { throw .invalidSchedule }
+        if let at = r.fireAt {
+            let lead = at.timeIntervalSinceNow
+            guard lead > 0, lead <= 24 * 3600 else { throw .invalidSchedule }
+        }
         guard CallPresentation.isHonest(r.title) else { throw .dishonestTitle }
         guard await scheduler.authorization() == .granted else { throw .notAuthorized }
         do { try await scheduler.schedule(r) } catch let e as AlarmSchedulingError { throw e } catch { throw .unavailable }
@@ -97,5 +103,27 @@ public actor LYRACall {
         await output.stop()
         await session.end()
         state = .ended
+    }
+}
+
+// MARK: - Ringing for urgent job news
+
+/// Decides whether one Sentinel result may ring a LYRA alarm. Ringing is the loudest thing LYRA can do, so the
+/// bar is higher than for a notification: the user turned it on; the deterministic rules (not a learned model)
+/// chose an important category with high urgency; the message holds no instructions aimed at an assistant;
+/// it isn't quiet hours; and LYRA hasn't rung for job news within `minimumGap`. Duplicates never ring.
+public actor JobAlertRinger {
+    public let minimumGap: TimeInterval
+    private var lastRing: Date?
+
+    public init(minimumGap: TimeInterval = 30 * 60) { self.minimumGap = minimumGap }
+
+    public func shouldRing(_ r: Sentinel.Result, enabled: Bool, policy: NotificationPolicy, now: Date, calendar: Calendar) -> Bool {
+        guard enabled, !r.duplicate, let c = r.classification,
+              c.method == .rules, c.category.isImportant, r.urgency == .high, !c.containsInstructions,
+              !policy.isQuiet(at: now, calendar: calendar) else { return false }
+        if let lastRing, now.timeIntervalSince(lastRing) < minimumGap { return false }
+        lastRing = now
+        return true
     }
 }

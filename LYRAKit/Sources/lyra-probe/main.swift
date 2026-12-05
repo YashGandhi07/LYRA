@@ -44,6 +44,16 @@ if args.count == 2, args[0] == "--briefing", let kind = Briefing.Kind(rawValue: 
 // --sentinel-eval <file.jsonl> [--model N]: Sentinel v2 on a labelled synthetic split. On-device rules, word model
 // and embedding neighbours (no language model); with --model N, at most N uncertain messages also go to the
 // Foundation Models labeler (one live call each). The old 8-message H1–H8 set is now part of the development split.
+// --write-embeddings <path>: writes the packaged sentence vectors for the dev split (no language model).
+if args.first == "--write-embeddings", args.count >= 2 {
+    let start = ContinuousClock.now
+    guard let training = try? LabeledMessage.developmentSplit(), let hash = SemanticJobIndex.developmentHashForTools(),
+          let data = SemanticJobIndex.packagedVectors(for: training, devHash: hash) else { print("embedding unavailable"); exit(1) }
+    try data.write(to: URL(fileURLWithPath: args[1]))
+    print("wrote \(data.count) bytes for \(training.count) messages in \(ContinuousClock.now - start)")
+    exit(0)
+}
+
 if args.first == "--sentinel-eval", args.count >= 2 {
     let data = try LabeledMessage.decodeLines(String(contentsOfFile: args[1], encoding: .utf8))
     let maxCalls = args.count == 4 && args[2] == "--model" ? Int(args[3]) ?? 0 : 0

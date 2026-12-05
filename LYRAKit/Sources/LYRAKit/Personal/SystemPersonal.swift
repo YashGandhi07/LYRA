@@ -78,7 +78,7 @@ public struct OnDeviceBriefingRephraser: BriefingRephrasing {
     """
     public init() {}
     public func rephrase(_ briefing: Briefing) async throws -> String {
-        try RealModelGuard.checkRealCallAllowed()
+        RealModelGuard.checkRealCallAllowed()
         let session = LanguageModelSession(model: .default, instructions: Self.instructions)
         let r = try await session.respond(to: "Briefing: <<<\(briefing.text)>>>",
                                           options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 220))
