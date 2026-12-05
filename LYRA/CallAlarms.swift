@@ -65,7 +65,9 @@ struct AlarmKitScheduler: AlarmScheduling {
             [.sunday, .monday, .tuesday, .wednesday, .thursday, .friday, .saturday][$0 - 1]
         }
         let time = Alarm.Schedule.Relative.Time(hour: request.schedule.hour, minute: request.schedule.minute)
-        let schedule = Alarm.Schedule.relative(.init(time: time, repeats: weekdays.count == 7 || weekdays.isEmpty ? .never : .weekly(weekdays)))
+        let schedule: Alarm.Schedule = if let at = request.fireAt { .fixed(at) } else {
+            .relative(.init(time: time, repeats: weekdays.count == 7 || weekdays.isEmpty ? .never : .weekly(weekdays)))
+        }
         _ = try await AlarmManager.shared.schedule(id: request.id, configuration: .alarm(
             schedule: schedule, attributes: attributes, secondaryIntent: AnswerLYRACallIntent(purpose: request.purpose)))
     }
