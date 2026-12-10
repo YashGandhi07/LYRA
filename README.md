@@ -1,5 +1,9 @@
 # LYRA
 
+<img src="docs/screenshots/app-icon.png" width="88" alt="LYRA app icon">
+
+[![CI](https://github.com/YashGandhi07/LYRA/actions/workflows/ci.yml/badge.svg)](https://github.com/YashGandhi07/LYRA/actions/workflows/ci.yml)
+
 A personal assistant for iPhone and Mac that runs entirely on the device, built in Swift with SwiftUI and Apple's
 Foundation Models framework.
 
@@ -12,13 +16,7 @@ no external AI APIs and no third-party packages.
 > runs on an iPhone 18 Pro (iOS 27.2.1) with free Personal Team signing. Voice, Siri, alarms and notifications are
 > still being verified on that phone, and every action is simulated (see [Feature status](#feature-status)).
 
-[![CI](https://github.com/YashGandhi07/LYRA/actions/workflows/ci.yml/badge.svg)](https://github.com/YashGandhi07/LYRA/actions/workflows/ci.yml)
-
 ## Screenshots
-
-<p>
-  <img src="docs/screenshots/app-icon.png" width="96" alt="LYRA app icon">
-</p>
 
 | Home (morning) | Voice | Chat | Daily Briefing |
 |---|---|---|---|
@@ -71,6 +69,33 @@ approved plan, but the executor only simulates them. Real execution will be enab
 
 The app target only holds screens, view models and adapters for Apple's system frameworks. All logic lives in a
 local Swift package, **LYRAKit**, so it can be tested without a UI, a device or the real model.
+
+```mermaid
+flowchart TB
+    subgraph App["LYRA app (SwiftUI)"]
+        UI["Screens"]
+        VM["View models"]
+        AI["App Intents"]
+    end
+    CC["Control Center control"]
+    subgraph Kit["LYRAKit (Swift package)"]
+        INT["Intelligence"]
+        SEC["Security"]
+        CORE["Core"]
+        EXE["Execution"]
+        RT["Runtime"]
+        DOM["Voice, Personal,<br/>Sentinel, Alerts"]
+    end
+    FM[("Foundation Models")]
+    UI --> VM --> INT
+    AI --> INT
+    CC --> AI
+    INT --> SEC
+    INT --> FM
+    INT --> CORE --> EXE
+    DOM --> INT
+    RT -. limits .-> INT
+```
 
 | LYRAKit layer | Responsibility |
 |---|---|

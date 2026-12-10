@@ -5,22 +5,22 @@ of the logic. The app shows state and passes on the user's taps. It has no rules
 (as it did in the v2 redesign) without touching LYRAKit or its tests.
 
 ```mermaid
-flowchart LR
-    subgraph App["LYRA app target (SwiftUI)"]
-        UI["Screens: Home · Chat · Automations · Insights<br/>Briefing · Settings · Voice · Call"]
-        VM["View models: TalkModel · BriefingModel<br/>CallModel · SentinelFeed · AppSettings"]
-        AI["App Intents: Siri, Shortcuts, Action Button"]
+flowchart TB
+    subgraph App["LYRA app (SwiftUI)"]
+        UI["Screens"]
+        VM["View models"]
+        AI["App Intents"]
     end
-    CC["LYRAControls<br/>(Control Center extension)"]
+    CC["Control Center control"]
     subgraph Kit["LYRAKit (Swift package)"]
-        SEC["Security"]
         INT["Intelligence"]
+        SEC["Security"]
         CORE["Core"]
         EXE["Execution"]
         RT["Runtime"]
-        DOM["Voice · Personal · Sentinel · Alerts · Ecosystem"]
+        DOM["Voice, Personal,<br/>Sentinel, Alerts"]
     end
-    FM[("Foundation Models<br/>on-device")]
+    FM[("Foundation Models")]
     UI --> VM --> INT
     AI --> INT
     CC --> AI
@@ -61,24 +61,26 @@ acted on.
 
 ```mermaid
 flowchart TD
-    A[Request] --> B{Energy and input limits}
-    B -->|too hot / too long| X[Refused: nothing was done]
-    B --> C{Deterministic screen<br/>injection · language · several instructions · forbidden · ambiguous}
-    C -->|finding| X
-    C --> D{One request at a time}
+    A[Request] --> B{Limits OK?}
+    B -->|no| X[Nothing was done]
+    B -->|yes| C{Screen passes?}
+    C -->|no| X
+    C -->|yes| D{Gate free?}
     D -->|busy| X
-    D --> E[On-device model fills a typed struct]
-    E --> F{Checked against the user's own words<br/>intent cues · grounding · plan builder}
-    F -->|fails| X
-    F --> G{Validator}
-    G -->|rejected| X
-    G --> H{State-changing or unclear?}
-    H -->|yes| I[Ask: confirm or clarify]
+    D -->|yes| E[Model fills typed struct]
+    E --> F{Grounded?}
+    F -->|no| X
+    F -->|yes| G{Valid plan?}
+    G -->|no| X
+    G -->|yes| H{Needs a yes?}
+    H -->|yes| I[Ask the user]
     I -->|no / timeout| X
-    H -->|no| J[ApprovedAction]
-    I -->|yes| J
-    J --> K[Executor: simulated]
+    I -->|yes| J[ApprovedAction]
+    H -->|no| J
+    J --> K[Simulated executor]
 ```
+
+The numbered steps below are the same checks in more detail.
 
 1. **Energy**: a serious or critical thermal state refuses the request; Low Power Mode lowers the limits.
 2. **Input bounds**: 500 characters / 2,000 bytes (200 / 800 in Low Power Mode), and no control or invisible characters.
@@ -102,16 +104,19 @@ Conversation turns that aren't actions skip steps 6–9. They produce a plain-te
 ```mermaid
 stateDiagram-v2
     [*] --> idle
-    idle --> listening: mic tapped / Siri "connect me to LYRA"
-    listening --> thinking: end of speech (1.2 s quiet) or tap
-    listening --> idle: nothing heard (7 s)
+    idle --> listening: mic or Siri
+    listening --> thinking: user stops
+    listening --> idle: silence
     thinking --> speaking: reply ready
-    speaking --> listening: hands-free follow-up (max 12 turns)
-    speaking --> listening: barge-in (mic tapped while speaking)
-    speaking --> idle: reply finished
-    idle --> [*]: screen closed / app backgrounded
+    speaking --> listening: follow-up
+    speaking --> listening: barge-in
+    speaking --> idle: done
+    idle --> [*]: screen closed
 ```
 
+- **Transitions:** "user stops" means 1.2 s of quiet after speech; "silence" means nothing was heard for 7 s;
+  "follow-up" is hands-free mode listening again (at most 12 turns); "barge-in" is tapping the mic while LYRA
+  speaks; "screen closed" also covers the app going to the background.
 - **Input:** `OnDeviceListener` uses `SpeechAnalyzer` / `SpeechTranscriber` on the device. The microphone is on only
   while the voice screen is open and a turn is running. `SilenceEndpointer` is a small energy-based voice activity
   detector that ends a turn after 1.2 s of quiet following speech. It is pure code, so it is unit-tested.
