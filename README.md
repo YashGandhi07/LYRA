@@ -209,8 +209,8 @@ scripts/           install-iphone.sh, repo-audit.sh, make-app-icon.swift
 Release notes: [CHANGELOG.md](CHANGELOG.md). A longer walkthrough written for learning the codebase:
 [docs/TEACHING.md](docs/TEACHING.md).
 
-## About
+## Maintainer
 
-Built by Yash Gandhi. I designed LYRA, set its requirements and safety rules, and reviewed and tested the work.
-I also used AI coding assistance during development. The engineering history, including the failures, is in
+**Yash Gandhi** designed LYRA, set its requirements and safety rules, and reviews and tests every change. Parts of
+the code were written with AI coding assistance. The engineering history, including what failed and why, is in
 [docs/DEVELOPMENT_LOG.md](docs/DEVELOPMENT_LOG.md).
