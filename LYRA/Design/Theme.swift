@@ -299,6 +299,16 @@ struct CreamBackground: View {
     }
 }
 
+/// The always-dark plum behind the voice screen and the answered alarm, with a soft violet glow in the middle.
+struct NightBackground: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Theme.night, Theme.nightLow], startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [Theme.accent.opacity(0.35), .clear], center: .center, startRadius: 0, endRadius: 360)
+        }
+    }
+}
+
 extension View {
     func screenBackground() -> some View { modifier(ScreenBackground()) }
 

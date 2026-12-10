@@ -71,11 +71,11 @@ public enum Automation: String, Sendable, CaseIterable, Identifiable {
 
     public var subtitle: String {
         switch self {
-        case .morningBriefing: "A daily reminder with your schedule and priorities"
-        case .jobAlerts: "Notify me when Sentinel finds important career news"
-        case .interviewPrep: "A daily reminder to practise an answer with LYRA"
-        case .studyRoutine: "A daily reminder to start studying"
-        case .focusSession: "A timed session with a gentle notice at the end"
+        case .morningBriefing: "Schedule and top priorities"
+        case .jobAlerts: "Notify me about important career news"
+        case .interviewPrep: "Daily practice with LYRA"
+        case .studyRoutine: "A nudge to start studying"
+        case .focusSession: "Timed session, gentle notice at the end"
         }
     }
 

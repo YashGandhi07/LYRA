@@ -135,7 +135,7 @@ private struct AutomationRow: View {
         } else if case .dailyReminder = a.mechanism, model.isOn(a), let t = model.times[a] {
             Text("Every day at \(t.formatted(date: .omitted, time: .shortened))").font(.subheadline).foregroundStyle(.secondary)
         } else {
-            Text(a.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            Text(a.subtitle).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

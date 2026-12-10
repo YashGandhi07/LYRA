@@ -74,13 +74,7 @@ struct CallView: View {
             .padding(.vertical, 12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            ZStack {
-                LinearGradient(colors: [Theme.night, Theme.nightLow], startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [Theme.accent.opacity(0.35), .clear], center: .center, startRadius: 0, endRadius: 360)
-            }
-            .ignoresSafeArea()
-        }
+        .background { NightBackground().ignoresSafeArea() }
         .preferredColorScheme(.dark)
         .presentationDetents([.large])
     }
