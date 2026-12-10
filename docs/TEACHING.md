@@ -163,13 +163,13 @@ xcodebuild -project LYRA.xcodeproj -scheme LYRA -destination 'generic/platform=i
 
 ## 9. Your next steps (each one is your decision)
 
-1. **Signing:** in Xcode, set your Personal Team for the LYRA and LYRAControls targets.
+1. **Signing:** put your Personal Team ID in the git-ignored `Local.xcconfig` ([INSTALL.md](INSTALL.md)).
 2. **Voice:** Settings → Accessibility → Spoken Content → Voices → download an Enhanced or Premium English voice.
 3. **Permissions, when you want those features:** microphone and speech (Talk), calendar and reminders (real
    briefings), notifications (briefing alerts, Sentinel), alarms (LYRA Call on iPhone). LYRA asks only when
    you tap the "Allow…" buttons.
-4. **Phase 2, iPhone (needs your explicit approval first):** connect the iPhone, enable Developer Mode,
-   trust the developer certificate, and install. Note that free personal-team builds expire after 7 days.
+4. **iPhone:** done once (December 2026). To reinstall, connect the phone and run `scripts/install-iphone.sh`
+   ([INSTALL.md](INSTALL.md)). Free personal-team builds expire after 7 days.
 5. **Try in Shortcuts:** check "Ask LYRA" and the other App Shortcuts. Optionally add a personal automation
    (Email/Message) → "Check Message for Job News".
 6. **GitHub:** the repository is public at https://github.com/YashGandhi07/LYRA, with CI on every push.
