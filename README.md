@@ -143,9 +143,8 @@ cd LYRA/LYRAKit
 swift test                                   # no model calls
 ```
 
-To run the app on the Mac, open `LYRA.xcodeproj`, choose the **LYRA** scheme and *My Mac*.
-To install on an iPhone with a free Apple Account, follow [docs/INSTALL.md](docs/INSTALL.md). Your team ID goes in a
-git-ignored `Local.xcconfig`, and `scripts/install-iphone.sh` builds, verifies, installs and launches the app.
+To run the app on the Mac, open `LYRA.xcodeproj`, choose the **LYRA** scheme and *My Mac*. For an iPhone, see
+[docs/INSTALL.md](docs/INSTALL.md).
 
 There's also a command-line harness for trying the real on-device model on a Mac:
 

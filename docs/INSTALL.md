@@ -55,12 +55,8 @@ On first launch iOS may block the app until you trust the developer:
 
 | Problem | What worked |
 |---|---|
-| "No connected iPhone" | Use a cable, unlock the phone, check `xcrun devicectl list devices` shows it as *connected* (not only *paired*) |
+| "No connected iPhone" | Use a cable, unlock the phone and trust the Mac. `xcrun devicectl device info details --device <name>` should show *Pairing State: paired* and *Transport Type: wired* |
+| `devicectl list devices` says "available (paired)" while the cable is in | Normal: the developer tunnel opens only when a tool needs it. The install script reads the JSON output for this reason |
 | Install succeeds but the app won't open ("Unable to verify app") | Trust the developer (above). If it still fails: turn Developer Mode off, restart, turn it back on |
 | `Provisioning profile … doesn't include` errors | Check `Local.xcconfig` has the right team, then build once from Xcode so it can create the profile |
 | Voice screen says speech isn't available | Allow Microphone and Speech Recognition from the voice screen's "Allow" button. LYRA never downloads speech assets itself |
-
-## Running on the Mac instead
-
-Open `LYRA.xcodeproj`, pick the **LYRA** scheme and *My Mac*, and run. AlarmKit is iPhone-only, so on the Mac
-LYRA Call offers a practice call instead of an alarm.
