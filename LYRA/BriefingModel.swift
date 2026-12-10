@@ -8,7 +8,7 @@ import Observation
 final class BriefingModel {
     struct Focus: Identifiable, Equatable { let id = UUID(); var title: String; var start: Date; var minutes: Int }
 
-    var kind: Briefing.Kind = Calendar.current.component(.hour, from: Date()) >= 17 ? .evening : .morning
+    var kind: Briefing.Kind = AppClock.hour() >= 17 ? .evening : .morning
     private(set) var isSimulated = true
     private(set) var lines: [String] = []
     private(set) var events: [CalendarEvent] = []

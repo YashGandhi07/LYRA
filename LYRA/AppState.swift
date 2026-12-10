@@ -124,3 +124,15 @@ final class AppSettings {
         speakingStyle = .conversational
     }
 }
+
+/// The hour that picks Home's sky, the greeting and morning vs evening briefing.
+enum AppClock {
+    /// Debug builds accept `-debugHour 8` so screenshots can show each sky; release builds always use the clock.
+    static func hour() -> Int {
+        #if DEBUG
+        let d = UserDefaults.standard
+        if d.object(forKey: "debugHour") != nil, (0..<24).contains(d.integer(forKey: "debugHour")) { return d.integer(forKey: "debugHour") }
+        #endif
+        return Calendar.current.component(.hour, from: Date())
+    }
+}

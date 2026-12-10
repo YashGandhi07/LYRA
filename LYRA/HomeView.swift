@@ -10,7 +10,7 @@ struct HomeView: View {
     @Environment(SentinelFeed.self) private var feed
     @Environment(\.colorScheme) private var scheme
     @State private var ask = ""
-    @State private var phase = DayPhase.current()
+    @State private var phase = DayPhase.at(hour: AppClock.hour())
 
     private var careerItems: [SentinelFeed.Item] { feed.items.filter { $0.category != .notJobRelated && feed.isNew($0) } }
 
@@ -56,8 +56,8 @@ struct HomeView: View {
             #if os(iOS)
             .toolbar(.hidden, for: .navigationBar)
             #endif
-            .refreshable { phase = DayPhase.current(); await briefing.load() }
-            .task { phase = DayPhase.current(); if briefing.loadedAt == nil { await briefing.load() } }
+            .refreshable { phase = DayPhase.at(hour: AppClock.hour()); await briefing.load() }
+            .task { phase = DayPhase.at(hour: AppClock.hour()); if briefing.loadedAt == nil { await briefing.load() } }
             .navigationDestination(for: AppRouter.HomeRoute.self) { route in
                 switch route {
                 case .briefing: BriefingView(model: briefing)
@@ -93,7 +93,7 @@ struct HomeView: View {
 
                 Spacer(minLength: 0)
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(DayPhase.greeting(hour: Calendar.current.component(.hour, from: Date()), name: settings.preferredName))
+                    Text(DayPhase.greeting(hour: AppClock.hour(), name: settings.preferredName))
                         .font(.system(.largeTitle, design: .serif).weight(.medium))
                         .lineLimit(1).minimumScaleFactor(0.7)
                     Image(systemName: Self.sky(phase)).symbolRenderingMode(.multicolor).font(.title)
