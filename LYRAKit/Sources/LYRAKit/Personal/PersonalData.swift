@@ -57,7 +57,7 @@ public struct SampleData: PersonalDataSource {
         [CalendarEvent(title: "Team stand-up", start: at(9, 30), end: at(9, 45), location: "Video call"),
          CalendarEvent(title: "Design review", start: at(11), end: at(12), location: "Room 4B"),
          CalendarEvent(title: "Lunch with Sam", start: at(12, 30), end: at(13, 30)),
-         CalendarEvent(title: "Interview prep", start: at(15), end: at(16)),
+         CalendarEvent(title: "Project work", start: at(15), end: at(16)),
          CalendarEvent(title: "Gym", start: at(18), end: at(19)),
          CalendarEvent(title: "Dentist", start: at(8, 30, dayOffset: 1), end: at(9, 15, dayOffset: 1), location: "Main St Clinic")]
         + extraEvents
@@ -69,7 +69,7 @@ public struct SampleData: PersonalDataSource {
 
     public func reminders() async throws -> [ReminderItem] {
         [ReminderItem(title: "Submit expense report", due: at(17, dayOffset: -1), priority: .medium, estimatedMinutes: 20),
-         ReminderItem(title: "Reply to recruiter email", due: at(14), priority: .high, estimatedMinutes: 15),
+         ReminderItem(title: "Reply to Alex's email", due: at(14), priority: .high, estimatedMinutes: 15),
          ReminderItem(title: "Buy groceries", due: at(20), priority: .low, estimatedMinutes: 45),
          ReminderItem(title: "Read chapter 3", priority: .none, estimatedMinutes: 60),
          ReminderItem(title: "Book flights", due: at(12, dayOffset: 3), priority: .medium, estimatedMinutes: 30),

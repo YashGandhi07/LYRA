@@ -5,8 +5,29 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -f Local.xcconfig ] || { echo "Create Local.xcconfig with: DEVELOPMENT_TEAM = <your Personal Team ID>"; exit 1; }
-DEVICE=$(xcrun devicectl list devices 2>/dev/null | awk '/physical/ && /connected/ && /iPhone/ { for (i=1;i<=NF;i++) if ($i ~ /^[0-9A-F]{8}-[0-9A-F]{16}$/) print $i }' | head -1)
-[ -n "$DEVICE" ] || { echo "No connected iPhone. Connect it by cable, unlock it and turn on Developer Mode."; exit 1; }
+# Read devicectl's JSON rather than its table. A cabled iPhone is normally listed as "available (paired)": CoreDevice
+# opens the developer tunnel on demand (xcodebuild and devicectl do that), so "connected" only shows while one is open.
+# A usable iPhone is physical, paired and has a transport (cable preferred over the local network).
+DEVICES_JSON=$(mktemp -t lyra-devices)
+trap 'rm -f "$DEVICES_JSON"' EXIT
+xcrun devicectl list devices --json-output "$DEVICES_JSON" >/dev/null 2>&1 || true
+DEVICE=$(/usr/bin/python3 -I - "$DEVICES_JSON" <<'PY'
+import json, sys
+try:
+    devices = json.load(open(sys.argv[1]))["result"]["devices"]
+except Exception:
+    sys.exit(0)
+usable = []
+for d in devices:
+    hw, conn = d.get("hardwareProperties", {}), d.get("connectionProperties", {})
+    if (hw.get("reality") == "physical" and hw.get("deviceType") == "iPhone"
+            and conn.get("pairingState") == "paired" and conn.get("transportType") in ("wired", "localNetwork")):
+        usable.append((conn.get("transportType") != "wired", hw.get("udid", "")))
+if usable:
+    print(sorted(usable)[0][1])
+PY
+)
+[ -n "$DEVICE" ] || { echo "No connected iPhone. Connect it by cable, unlock it, trust this Mac and turn on Developer Mode. Check with: xcrun devicectl device info details --device <name>"; exit 1; }
 xcodebuild -project LYRA.xcodeproj -scheme LYRA -configuration Debug -destination "id=$DEVICE" \
   -derivedDataPath build/device -xcconfig Local.xcconfig -allowProvisioningUpdates build -quiet
 APP=build/device/Build/Products/Debug-iphoneos/LYRA.app

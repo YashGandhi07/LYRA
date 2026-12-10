@@ -17,6 +17,7 @@ final class TalkModel {
         var text: String
         var kind: DialogueResponse.Kind?
         var updates: [SentinelFeed.Item] = []     // career-update cards attached to a local answer
+        var card: ResponseCard?                    // a live schedule or task card under the reply
         var time = Date()
     }
 
@@ -27,6 +28,8 @@ final class TalkModel {
     private(set) var state: DialogueState = .idle
     private(set) var pendingConfirmation: PendingAction?
     private(set) var level: Float = 0
+    /// When LYRA last started a spoken word (drives the orb while she speaks).
+    private(set) var lastWord: Date?
     private(set) var handsFreeRunning = false
     var typed = ""
     var isMuted = false {
@@ -62,8 +65,9 @@ final class TalkModel {
             return await self.presentConfirmation(action)
         })
         let session = DialogueSession(responder: OnDeviceConversation(), pipeline: pipeline)
-        let voice = settings.resolvedVoice().identifier
-        let speaker = MutableSpeaker(inner: SystemSpeaker(voiceIdentifier: voice, rateScale: settings.speechRate), muted: mute)
+        let inner = settings.makeSpeaker()
+        inner.onWord = { [weak self] in self?.lastWord = Date() }
+        let speaker = MutableSpeaker(inner: inner, muted: mute)
         let listener = OnDeviceListener(permissions: SystemPermissions(), endpointer: SilenceEndpointer()) { [weak self] level in
             Task { @MainActor in self?.level = level }
         }
@@ -83,7 +87,8 @@ final class TalkModel {
         state = .thinking
         let r = await c.type(t)
         state = await c.state
-        if let r { append(.init(role: r.kind == .refusal ? .notice : .lyra, text: r.text, kind: r.kind)) }
+        if let r { append(.init(role: r.kind == .refusal ? .notice : .lyra, text: r.text, kind: r.kind,
+                                card: r.kind == .refusal ? nil : ResponseCard.for(t))) }
         else { append(.init(role: .notice, text: "I'm listening right now. Finish speaking, or tap the microphone to stop.")) }
     }
 
@@ -100,7 +105,8 @@ final class TalkModel {
             return false
         }
         append(.init(role: .user, text: heard))
-        if let r { append(.init(role: r.kind == .refusal ? .notice : .lyra, text: r.text, kind: r.kind)) }
+        if let r { append(.init(role: r.kind == .refusal ? .notice : .lyra, text: r.text, kind: r.kind,
+                                card: r.kind == .refusal ? nil : ResponseCard.for(heard))) }
         return true
     }
 

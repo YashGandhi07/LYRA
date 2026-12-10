@@ -24,7 +24,7 @@ struct StartLYRAConversationIntent: AppIntent {
     }
 }
 
-/// "Get my LYRA briefing": opens the Briefing tab.
+/// "Get my LYRA briefing": opens the daily briefing.
 struct OpenLYRABriefingIntent: AppIntent {
     static let title: LocalizedStringResource = "Get My LYRA Briefing"
     static let description = IntentDescription("Opens today's briefing in LYRA.")
@@ -32,8 +32,7 @@ struct OpenLYRABriefingIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        AppRouter.shared.voiceOpen = false
-        AppRouter.shared.tab = .briefing
+        AppRouter.shared.show(.briefing)
         return .result()
     }
 }
@@ -47,7 +46,7 @@ struct OpenLYRAUpdatesIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         AppRouter.shared.voiceOpen = false
-        AppRouter.shared.tab = .sentinel
+        AppRouter.shared.showCareer()
         return .result()
     }
 }

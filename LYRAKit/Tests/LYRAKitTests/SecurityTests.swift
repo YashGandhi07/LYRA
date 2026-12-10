@@ -237,7 +237,7 @@ struct SecurityTests {
     }
 
     /// The three requests that passed live on the Mac still pass with the new checks (scripted answers =
-    /// the exact live answers recorded in PROTOTYPE_NOTES.md).
+    /// the exact live answers recorded in docs/DEVELOPMENT_LOG.md).
     @Test func liveRequests01to03StillPass() async {
         let r1 = await pipeline(.returns(.init(intent: .searchWeb, searchTerm: "Swift programming tutorials"))).run("Search for Swift programming tutorials")
         #expect(r1.verdict == "ALLOWED|searchWeb|Swift programming tutorials")

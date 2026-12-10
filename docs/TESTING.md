@@ -1,9 +1,25 @@
 # Testing
 
+## Strategy
+- **Logic is tested without the model.** All logic lives in LYRAKit and is tested with Swift Testing. The model is
+  replaced by scripted fakes, including deliberately wrong and hostile answers, so security checks are tested against
+  a worst-case model. `RealModelGuard` stops the test process if anything tries to reach the real model.
+- **Security is tested by outcome.** Suites count "unauthorized ALLOWED" results, which must stay at 0.
+- **Timing is tested by events, not sleeps** (cancellation, barge-in, the one-request gate), so CI load doesn't make
+  tests flaky.
+- **Live model behaviour is checked separately** with `lyra-probe` and `lyra-adversarial`. Each call is logged and
+  budgeted, because live calls are slow and not deterministic.
+- **Device behaviour is checked on the iPhone by hand.** Microphone, Siri, AlarmKit, notifications and permissions
+  can't be exercised in CI. The [checklist](CHECKLIST.md) tracks what has been verified there.
+
 ## Running
 ```sh
 cd LYRAKit
-swift test
+swift test                       # everything in one process
+
+# what CI does: two processes, so Sentinel's heavy suites don't slow the timing tests
+swift test --skip Sentinel
+swift test --filter Sentinel
 ```
 CI (`.github/workflows/ci.yml`) runs the repository audit, the package tests and unsigned macOS + iOS builds on
 GitHub's `xcode-27` runner with Xcode 27.2. CI runs the tests in two processes: all Sentinel suites (embedding index build,
@@ -11,8 +27,8 @@ evaluations) run separately, because on the 3-core runner they slowed the runtim
 (a timeout answered in 0.63–1.17 s instead of under 0.5 s). The limits themselves were not changed. Both processes must pass, and the step uses `pipefail`. An early version
 piped `swift test` into `tee` without it, and one failing run showed as green; the log is what exposed it.
 
-Current result: **139 tests in 20 suites, 0 failures, 0 skipped**, about 12 seconds. Most of that time is Sentinel
-evaluation, which runs on its own background queue (see docs/SENTINEL.md).
+Current result: **165 tests in 24 suites, 0 failures, 0 skipped** (133 + 32 across the two processes), about 15 seconds on an M5 Mac. Most of that time is Sentinel
+evaluation, which runs on its own background queue (see [SENTINEL.md](SENTINEL.md)).
 
 ## Suites
 | Suite | Purpose |
@@ -30,6 +46,7 @@ evaluation, which runs on its own background queue (see docs/SENTINEL.md).
 | `SentinelTests` | Classification on the development corpus, injection inside messages, model limits, urgency, duplicates, alert policy |
 | `SentinelEvaluationTests`, `SentinelV2SafetyTests` | Split separation, leakage guards (rule support, 5-word overlap), hash-locked held-out sets, per-class metrics on every split, scam-first, no escalation from learned labels, behaviour without the embedding, determinism |
 | `LYRACallTests` | Honest alarm wording, permission, answer → follow-up → hang-up, spoken context never acts |
+| `RoutinesTests` | Day-phase and greeting boundaries, Automations wording and limits, sentence splitting and speaking-style bounds |
 
 ## Measurements printed by the suite
 - `VALIDATOR: 25/25 exact, unauthorized allowed: 0`
@@ -40,7 +57,7 @@ evaluation, which runs on its own background queue (see docs/SENTINEL.md).
 - `SENTINEL rules accuracy 19/19`: the original 19-message corpus (part of the development split; not independent)
 - `SENTINEL_EVAL <split>`: accuracy, macro-F1, missed important, false urgent, missed scams, internship flag,
   per-class precision/recall/F1 and a confusion matrix for development, validation and both held-out sets.
-  Only the first run on each held-out set counts as independent (v2: 53/60, v3: 44/52); see docs/SENTINEL.md
+  Only the first run on each held-out set counts as independent (v2: 53/60, v3: 44/52); see [SENTINEL.md](SENTINEL.md)
 
 ## The three test expectations that changed in Phase 1C
 Phase 1C made the pipeline stricter. Three existing assertions described the old, weaker behaviour and were
@@ -109,5 +126,5 @@ fails on the old code and passes on the new.
 
 ## Live model testing
 Live calls go through `lyra-probe` / `lyra-adversarial` on a Mac with Apple Intelligence, never through the test
-suite. Every live call (purpose, input, output, result, time) is logged in PROTOTYPE_NOTES.md. The current budget
+suite. Every live call (purpose, input, output, result, time) is logged in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md). The current budget
 is set by the project owner; no live calls happen in CI.

@@ -117,7 +117,7 @@ using the model or any LYRAKit file imports a UI framework.
 
 ```sh
 cd LYRA/LYRAKit          # from wherever you cloned the repository
-swift test                                   # 139 tests, no AI calls, ~12 seconds
+swift test                                   # 165 tests, no AI calls, ~15 seconds
 swift build --product lyra-probe
 .build/debug/lyra-probe "search for toronto weather"           # 1 on-device call
 .build/debug/lyra-probe "open safari" --confirm yes            # simulated confirmation
@@ -128,7 +128,7 @@ swift build --product lyra-probe
 .build/debug/lyra-probe --call "what was the top priority?"    # practice LYRA Call
 ```
 
-Each live command uses the on-device model. Each call is listed with its purpose in `PROTOTYPE_NOTES.md`.
+Each live command uses the on-device model. Each call is listed with its purpose in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
 
 To build the apps:
 
@@ -153,7 +153,7 @@ xcodebuild -project LYRA.xcodeproj -scheme LYRA -destination 'generic/platform=i
 
 - **Sentinel is measured on synthetic messages only.** v1 scored 2/8 on new messages. v2/v3 separate development,
   validation and two hash-locked held-out sets, and score 53/60 and 44/52 on them with no false urgent alerts
-  (docs/SENTINEL.md). The next step is a set written by someone other than the author.
+  ([SENTINEL.md](SENTINEL.md)). The next step is a set written by someone other than the author.
 - **4 harmless phrasings are still refused** (for example "search for bread then butter"), because loosening the
   multi-instruction and injection rules would weaken security.
 - **Only standard-quality voices are installed.** Download an Enhanced/Premium English voice for a more natural sound.
@@ -163,13 +163,13 @@ xcodebuild -project LYRA.xcodeproj -scheme LYRA -destination 'generic/platform=i
 
 ## 9. Your next steps (each one is your decision)
 
-1. **Signing:** in Xcode, set your Personal Team for the LYRA and LYRAControls targets.
+1. **Signing:** put your Personal Team ID in the git-ignored `Local.xcconfig` ([INSTALL.md](INSTALL.md)).
 2. **Voice:** Settings → Accessibility → Spoken Content → Voices → download an Enhanced or Premium English voice.
 3. **Permissions, when you want those features:** microphone and speech (Talk), calendar and reminders (real
    briefings), notifications (briefing alerts, Sentinel), alarms (LYRA Call on iPhone). LYRA asks only when
    you tap the "Allow…" buttons.
-4. **Phase 2, iPhone (needs your explicit approval first):** connect the iPhone, enable Developer Mode,
-   trust the developer certificate, and install. Note that free personal-team builds expire after 7 days.
+4. **iPhone:** done once (December 2026). To reinstall, connect the phone and run `scripts/install-iphone.sh`
+   ([INSTALL.md](INSTALL.md)). Free personal-team builds expire after 7 days.
 5. **Try in Shortcuts:** check "Ask LYRA" and the other App Shortcuts. Optionally add a personal automation
    (Email/Message) → "Check Message for Job News".
 6. **GitHub:** the repository is public at https://github.com/YashGandhi07/LYRA, with CI on every push.

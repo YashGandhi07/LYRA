@@ -14,10 +14,12 @@ struct LYRAApp: App {
         WindowGroup {
             RootView(talk: talk, briefing: briefing, call: call)
                 .environment(settings)
+                .environment(briefing)
                 .environment(router)
                 .environment(feed)
                 .preferredColorScheme(settings.colorScheme)
                 .tint(Theme.accentSoft)
+                .environment(ActivityStore.shared)
         }
     }
 }
@@ -36,21 +38,21 @@ struct RootView: View {
         Group {
             if settings.onboardingComplete {
                 TabView(selection: $router.tab) {
-                    Tab("Home", systemImage: "house", value: AppRouter.Destination.home) {
-                        HomeView(talk: talk, briefing: briefing)
-                    }
-                    Tab("Chat", systemImage: "bubble.left", value: AppRouter.Destination.chat) {
+                    Tab(value: AppRouter.Destination.home) {
+                        HomeView(talk: talk, briefing: briefing, call: call)
+                    } label: { TabLabel(title: "Home", symbol: "house") }
+                    Tab(value: AppRouter.Destination.chat) {
                         ChatView(model: talk)
-                    }
-                    Tab("Sentinel", systemImage: "checkmark.shield", value: AppRouter.Destination.sentinel) {
-                        SentinelView()
-                    }
-                    Tab("Briefing", systemImage: "list.clipboard", value: AppRouter.Destination.briefing) {
-                        BriefingView(model: briefing, call: call)
-                    }
-                    Tab("Settings", systemImage: "gearshape", value: AppRouter.Destination.settings) {
-                        SettingsView(talk: talk, call: call)
-                    }
+                    } label: { TabLabel(title: "Assistant", symbol: "sparkles") }
+                    Tab(value: AppRouter.Destination.automations) {
+                        AutomationsView(call: call)
+                    } label: { TabLabel(title: "Automations", symbol: "square.stack.3d.up") }
+                    Tab(value: AppRouter.Destination.insights) {
+                        InsightsView()
+                    } label: { TabLabel(title: "Insights", symbol: "chart.bar") }
+                    Tab(value: AppRouter.Destination.you) {
+                        NavigationStack { SettingsView(talk: talk, call: call) }
+                    } label: { TabLabel(title: "You", symbol: "person.crop.circle") }
                 }
             } else {
                 OnboardingView()
@@ -72,6 +74,7 @@ struct RootView: View {
             let d = UserDefaults.standard
             if d.bool(forKey: "debugSamples") { await SentinelFeed.shared.loadSamples() }
             if d.bool(forKey: "debugChat") { await talk.send("Do I have any new job updates today?") }
+            if d.bool(forKey: "debugCall") { await call.answer(.jobAlert) }   // practice call screen; no model call
         }
         #endif
         .onChange(of: phase) { _, p in
@@ -117,5 +120,14 @@ struct TalkButton: View {
             }
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// A tab label with an outline symbol, as in the design (the tab bar would otherwise fill it).
+private struct TabLabel: View {
+    var title: String
+    var symbol: String
+    var body: some View {
+        Label { Text(title) } icon: { Image(systemName: symbol).environment(\.symbolVariants, .none) }
     }
 }
