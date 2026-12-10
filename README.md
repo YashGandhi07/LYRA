@@ -227,7 +227,7 @@ LYRA/              SwiftUI app: screens, view models, App Intents, Design/Theme.
 LYRAControls/      Control Center extension
 LYRAKit/           Swift package with all logic, tests and the lyra-probe / lyra-adversarial harnesses
 docs/              Architecture, testing, Sentinel, install guide, development log, screenshots
-scripts/           install-iphone.sh, repo-audit.sh, make-app-icon.swift
+scripts/           install-iphone.sh, repo-audit.sh, make-artwork.swift (icon, orb, planet, landscapes)
 ```
 
 Release notes: [CHANGELOG.md](CHANGELOG.md). A longer walkthrough written for learning the codebase:
