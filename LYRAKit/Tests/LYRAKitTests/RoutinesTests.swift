@@ -29,14 +29,15 @@ struct RoutinesTests {
         #expect(Automation.allCases.filter(\.enabledByDefault) == [.jobAlerts])
     }
 
-    @Test func automationGroupsAndLimits() {
-        #expect(Automation.filtered(nil).count == Automation.allCases.count)
-        #expect(Automation.filtered(.work) == [.jobAlerts, .interviewPrep])
-        #expect(Automation.filtered(.study) == [.studyRoutine, .focusSession])
-        #expect(Automation.filtered(.personal) == [.morningBriefing])
-        let c = Automation.dailyComponents(hour: 30, minute: -5)
-        #expect(c.hour == 23 && c.minute == 0 && c.day == nil)          // hour and minute only: repeats daily
-        #expect(Automation.focusMinutes(1) == 5 && Automation.focusMinutes(500) == 120 && Automation.focusMinutes(25) == 25)
+    @Test func automationLimitsAndCustomRoutines() {
+        #expect(Set(Automation.allCases.map(\.title)).count == Automation.allCases.count)
+        #expect(!Automation.allCases.map(\.notificationID).contains(where: Automation.retiredNotificationIDs.contains))
+        #expect(Automation.focusMinutes(1) == 5 && Automation.focusMinutes(500) == 120)
+        #expect(Automation.dailyComponents(hour: 30, minute: -4) == DateComponents(hour: 23, minute: 0))
+        let r = CustomRoutine(title: "  Water   the plants\n", hour: 25, minute: 75)
+        #expect(r.title == "Water the plants" && r.hour == 23 && r.minute == 59 && r.isValid)
+        #expect(!CustomRoutine(title: "   ", hour: 8, minute: 0).isValid)
+        #expect(r.notificationID.hasPrefix("routine.custom."))
     }
 
     @Test func sentencesAreSplitForNaturalPauses() {

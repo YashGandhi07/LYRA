@@ -107,8 +107,21 @@ public struct ProductivityReport: Sendable, Equatable {
     ///     would show a meaningless 0% to someone who has never used the feature).
     public init(range: InsightRange, records: [ActivityRecord], reminders: [ReminderItem], events: [CalendarEvent],
                 isTracking: Bool, targets: ProductivityTargets = .init(), now: Date, calendar: Calendar) {
+        self.init(range: range, interval: range.interval(now: now, calendar: calendar), records: records, reminders: reminders,
+                  events: events, isTracking: isTracking, targets: targets, now: now, calendar: calendar)
+    }
+
+    /// The same period immediately before, for "vs. previous 7 days". Nil if either period has no score.
+    public static func previous(range: InsightRange, records: [ActivityRecord], reminders: [ReminderItem], events: [CalendarEvent],
+                                isTracking: Bool, targets: ProductivityTargets = .init(), now: Date, calendar: Calendar) -> ProductivityReport {
+        let prev = range.previousInterval(now: now, calendar: calendar)
+        return ProductivityReport(range: range, interval: prev, records: records, reminders: reminders, events: events,
+                                  isTracking: isTracking, targets: targets, now: prev.end, calendar: calendar)
+    }
+
+    init(range: InsightRange, interval: DateInterval, records: [ActivityRecord], reminders: [ReminderItem], events: [CalendarEvent],
+         isTracking: Bool, targets: ProductivityTargets, now: Date, calendar: Calendar) {
         self.range = range
-        let interval = range.interval(now: now, calendar: calendar)
         let inRange = records.filter { $0.evidence != .scheduled && $0.start < interval.end && $0.end > interval.start }
         func minutes(_ k: ActivityKind) -> Double {
             inRange.filter { $0.kind == k }.reduce(0) { $0 + Self.overlap($1.start, $1.end, interval) / 60 }

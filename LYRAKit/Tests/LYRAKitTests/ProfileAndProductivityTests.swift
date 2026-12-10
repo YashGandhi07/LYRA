@@ -41,6 +41,15 @@ final class MemoryPreferences: PreferenceStore {
         #expect(Onboarding.needsOnboarding(store))
     }
 
+    @Test func stringFlagsAreHonoured() {
+        let store = MemoryPreferences()
+        store.values["voiceIdentifier"] = "x"           // would otherwise trigger recovery
+        store.values[PreferenceKey.onboardingComplete] = "NO"
+        #expect(Onboarding.needsOnboarding(store))
+        store.values[PreferenceKey.onboardingComplete] = "YES"
+        #expect(!Onboarding.needsOnboarding(store))
+    }
+
     @Test func namesAreCleaned() {
         #expect(UserName.normalized("  Ada   Lovelace \n") == "Ada Lovelace")
         #expect(UserName.normalized("Ya\u{202E}sh\u{0007}") == "Yash")
@@ -130,6 +139,18 @@ final class MemoryPreferences: PreferenceStore {
         #expect(report(.month).buckets.count == 30)
         #expect(report(.quarter).buckets.count == 13)        // 90 days in weeks
         #expect(report(.week).buckets.reduce(0) { $0 + $1.workMinutes } == 90)
+    }
+
+    @Test func previousPeriodIsComparedLikeForLike() {
+        // 60 min this week, 30 min the week before, 60-minute daily target.
+        let records = [session(.focus, day: -1, from: 9, minutes: 60), session(.focus, day: -9, from: 9, minutes: 30)]
+        let current = ProductivityReport(range: .week, records: records, reminders: [], events: [], isTracking: true,
+                                     targets: .init(dailyWorkMinutes: 60), now: now, calendar: cal)
+        let before = ProductivityReport.previous(range: .week, records: records, reminders: [], events: [], isTracking: true,
+                                                 targets: .init(dailyWorkMinutes: 60), now: now, calendar: cal)
+        #expect(current.focusMinutes == 60 && before.focusMinutes == 30)
+        #expect(before.buckets.count == 7)
+        #expect(current.focusAchievement == 60.0 / 420 && before.focusAchievement == 30.0 / 420)
     }
 
     @Test func archiveValidatesPrunesAndRoundTrips() throws {

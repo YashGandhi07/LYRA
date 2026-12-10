@@ -43,12 +43,10 @@ public enum DayPhase: String, Sendable, CaseIterable {
 }
 
 /// One of the routines on the Automations screen. Each is something LYRA can really do with Apple's public APIs:
-/// a repeating local notification, Sentinel's job alerts, or a timed focus session. None of them runs in the
+/// a repeating local notification, Sentinel's alerts, or a timed focus session. None of them runs in the
 /// background, listens, or uses the model on its own.
 public enum Automation: String, Sendable, CaseIterable, Identifiable {
-    case morningBriefing, jobAlerts, interviewPrep, studyRoutine, focusSession
-
-    public enum Group: String, Sendable, CaseIterable { case work = "Work", study = "Study", personal = "Personal" }
+    case morningBriefing, smartReminders, focusSession, jobAlerts, followUps, studyRoutine, planTomorrow
 
     /// How the automation works, so the screen offers the right control.
     public enum Mechanism: Sendable, Equatable {
@@ -62,36 +60,34 @@ public enum Automation: String, Sendable, CaseIterable, Identifiable {
     public var title: String {
         switch self {
         case .morningBriefing: "Morning Briefing"
-        case .jobAlerts: "Job Opportunity Alerts"
-        case .interviewPrep: "Interview Preparation"
+        case .smartReminders: "Smart Reminders"
+        case .focusSession: "Focus Mode"
+        case .jobAlerts: "Job Alerts"
+        case .followUps: "Follow-ups"
         case .studyRoutine: "Study Routine"
-        case .focusSession: "Focus Session"
+        case .planTomorrow: "Plan Tomorrow"
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .morningBriefing: "Schedule and top priorities"
-        case .jobAlerts: "Notify me about important career news"
-        case .interviewPrep: "Daily practice with LYRA"
-        case .studyRoutine: "A nudge to start studying"
-        case .focusSession: "Timed session, gentle notice at the end"
-        }
-    }
-
-    public var group: Group {
-        switch self {
-        case .jobAlerts, .interviewPrep: .work
-        case .studyRoutine, .focusSession: .study
-        case .morningBriefing: .personal
+        case .morningBriefing: "Daily summary, schedule and plan"
+        case .smartReminders: "A daily look at what's due"
+        case .focusSession: "A timed session, recorded in Insights"
+        case .jobAlerts: "Important career messages from Sentinel"
+        case .followUps: "Nudge on overdue tasks"
+        case .studyRoutine: "A daily nudge to start studying"
+        case .planTomorrow: "An evening prompt to plan the next day"
         }
     }
 
     public var mechanism: Mechanism {
         switch self {
         case .morningBriefing: .dailyReminder(defaultHour: 7, defaultMinute: 30)
-        case .interviewPrep: .dailyReminder(defaultHour: 18, defaultMinute: 0)
+        case .smartReminders: .dailyReminder(defaultHour: 9, defaultMinute: 0)
+        case .followUps: .dailyReminder(defaultHour: 16, defaultMinute: 0)
         case .studyRoutine: .dailyReminder(defaultHour: 19, defaultMinute: 30)
+        case .planTomorrow: .dailyReminder(defaultHour: 21, defaultMinute: 0)
         case .jobAlerts: .sentinelSetting
         case .focusSession: .timedSession(defaultMinutes: 25)
         }
@@ -103,12 +99,17 @@ public enum Automation: String, Sendable, CaseIterable, Identifiable {
     /// The pending-notification identifier; one per automation, so turning it on twice never duplicates it.
     public var notificationID: String { "automation.\(rawValue)" }
 
+    /// Identifiers of automations that no longer exist, so their pending notifications can be removed.
+    public static let retiredNotificationIDs = ["automation.interviewPrep"]
+
     /// Notification wording. Plain reminders: never phrased as a call, an alarm or an emergency.
     public var notificationTitle: String {
         switch self {
         case .morningBriefing: "Your LYRA briefing is ready"
-        case .interviewPrep: "Interview practice"
+        case .smartReminders: "Today's reminders"
+        case .followUps: "Anything to follow up on?"
         case .studyRoutine: "Time to study"
+        case .planTomorrow: "Plan tomorrow"
         case .focusSession: "Focus session finished"
         case .jobAlerts: "Career update"
         }
@@ -116,16 +117,14 @@ public enum Automation: String, Sendable, CaseIterable, Identifiable {
 
     public var notificationBody: String {
         switch self {
-        case .morningBriefing: "Open LYRA to hear today’s schedule and top priorities."
-        case .interviewPrep: "Open LYRA and practise one interview answer out loud."
-        case .studyRoutine: "Your study time is starting. Open LYRA if you’d like a focus session."
-        case .focusSession: "Nice work. Take a short break before the next one."
+        case .morningBriefing: "Open LYRA to hear today's schedule and top priorities."
+        case .smartReminders: "Open LYRA to see what's due today and what's overdue."
+        case .followUps: "Open LYRA to review overdue tasks and decide what to do next."
+        case .studyRoutine: "Your study time is starting. Open LYRA to start a study session."
+        case .planTomorrow: "Take two minutes to look at tomorrow's schedule in LYRA."
+        case .focusSession: "Nice work. Open LYRA to see it in Insights."
         case .jobAlerts: "Sentinel found something that may matter."
         }
-    }
-
-    public static func filtered(_ group: Group?) -> [Automation] {
-        allCases.filter { group == nil || $0.group == group }
     }
 
     /// Daily trigger components (hour and minute only, so it repeats every day). Out-of-range values are clamped.
@@ -135,4 +134,23 @@ public enum Automation: String, Sendable, CaseIterable, Identifiable {
 
     /// Focus sessions last 5 to 120 minutes.
     public static func focusMinutes(_ m: Int) -> Int { min(max(m, 5), 120) }
+}
+
+/// A daily reminder the user creates ("Water the plants", 08:00). Stored by the app; scheduled as a local notification.
+public struct CustomRoutine: Codable, Sendable, Equatable, Identifiable {
+    public static let maxCount = 10
+    public var id: UUID
+    public var title: String
+    public var hour: Int
+    public var minute: Int
+    public var isOn: Bool
+
+    public init(id: UUID = UUID(), title: String, hour: Int, minute: Int, isOn: Bool = true) {
+        self.id = id
+        self.title = String(UserName.normalized(title).prefix(60))
+        self.hour = min(max(hour, 0), 23); self.minute = min(max(minute, 0), 59); self.isOn = isOn
+    }
+
+    public var isValid: Bool { !title.isEmpty }
+    public var notificationID: String { "routine.custom.\(id.uuidString)" }
 }

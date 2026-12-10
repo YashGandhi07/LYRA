@@ -33,12 +33,21 @@ public enum Onboarding {
     /// completed, and if the flag is missing but other preferences exist (the app has clearly been used before),
     /// the flag is restored instead of asking again.
     public static func needsOnboarding(_ store: PreferenceStore) -> Bool {
-        if let done = store.object(forKey: PreferenceKey.onboardingComplete) as? Bool { return !done }
+        if let done = flag(store.object(forKey: PreferenceKey.onboardingComplete)) { return !done }
         if PreferenceKey.evidenceOfUse.contains(where: { store.object(forKey: $0) != nil }) {
             store.set(true, forKey: PreferenceKey.onboardingComplete)
             return false
         }
         return true
+    }
+
+    /// A stored flag as a Bool. Accepts the string forms ("YES", "false", "1") that launch arguments produce.
+    static func flag(_ value: Any?) -> Bool? {
+        if let b = value as? Bool { return b }
+        if let s = value as? String {
+            switch s.lowercased() { case "yes", "true", "1": return true; case "no", "false", "0": return false; default: return nil }
+        }
+        return nil
     }
 
     /// Finishes onboarding: stores the (optional) name and the completed flag together.
