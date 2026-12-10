@@ -44,16 +44,17 @@ Failures are closed: every error path returns a refusal ending in "Nothing was d
 ## How it is tested
 - Scripted worst-case model: every adversarial input is run against 7 plausible wrong model answers
   (9 × 7 Phase 1B cases, 39 × 7 Phase 1C cases): **0 unauthorized ALLOWED**.
-- Live adversarial runs on the real on-device model (Phase 1B: 9 calls in two stages), logged in PROTOTYPE_NOTES.md.
+- Live adversarial runs on the real on-device model (Phase 1B: 9 calls in two stages), logged in [docs/DEVELOPMENT_LOG.md](docs/DEVELOPMENT_LOG.md).
 - Tests can't reach the real model (`RealModelGuard`), and CI also sets `LYRA_BLOCK_REAL_MODEL=1`.
 - `scripts/repo-audit.sh` (run in CI) checks the repository for credentials, signing material, home-directory
   paths, real email addresses, committed team IDs and co-author trailers.
 
 ## Known gaps
-- Four harmless phrasings are refused by design (see docs/TESTING.md).
+- Four harmless phrasings are refused by design (see [docs/TESTING.md](docs/TESTING.md)).
 - The injection patterns are deterministic and therefore finite; the later layers (authorization, grounding,
   validator, confirmation) exist because a pattern list alone is never enough.
-- Nothing has been tested on a physical iPhone yet.
+- The app runs on a physical iPhone, but the device paths (microphone, Siri, alarms, notifications) are still being
+  verified there. The security pipeline itself is platform-independent and covered by the tests above.
 
 ## Reporting
 This is a personal project. If you find a way to get an unauthorized ALLOWED verdict, please open an issue

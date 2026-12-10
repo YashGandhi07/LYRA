@@ -117,7 +117,7 @@ using the model or any LYRAKit file imports a UI framework.
 
 ```sh
 cd LYRA/LYRAKit          # from wherever you cloned the repository
-swift test                                   # 139 tests, no AI calls, ~12 seconds
+swift test                                   # 145 tests, no AI calls, ~15 seconds
 swift build --product lyra-probe
 .build/debug/lyra-probe "search for toronto weather"           # 1 on-device call
 .build/debug/lyra-probe "open safari" --confirm yes            # simulated confirmation
@@ -128,7 +128,7 @@ swift build --product lyra-probe
 .build/debug/lyra-probe --call "what was the top priority?"    # practice LYRA Call
 ```
 
-Each live command uses the on-device model. Each call is listed with its purpose in `PROTOTYPE_NOTES.md`.
+Each live command uses the on-device model. Each call is listed with its purpose in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
 
 To build the apps:
 
@@ -153,7 +153,7 @@ xcodebuild -project LYRA.xcodeproj -scheme LYRA -destination 'generic/platform=i
 
 - **Sentinel is measured on synthetic messages only.** v1 scored 2/8 on new messages. v2/v3 separate development,
   validation and two hash-locked held-out sets, and score 53/60 and 44/52 on them with no false urgent alerts
-  (docs/SENTINEL.md). The next step is a set written by someone other than the author.
+  ([SENTINEL.md](SENTINEL.md)). The next step is a set written by someone other than the author.
 - **4 harmless phrasings are still refused** (for example "search for bread then butter"), because loosening the
   multi-instruction and injection rules would weaken security.
 - **Only standard-quality voices are installed.** Download an Enhanced/Premium English voice for a more natural sound.

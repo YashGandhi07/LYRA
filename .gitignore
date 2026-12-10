@@ -5,6 +5,7 @@ LYRAKit/.build/
 LYRAKit/.swiftpm/
 *.xcresult
 *.ipa
+*.xcarchive
 *.dSYM
 *.dSYM.zip
 
