@@ -12,7 +12,7 @@ job-search messages, and a few simple automations. The language model never acts
 request, and a deterministic security layer decides whether anything is allowed to happen. There are no servers,
 no external AI APIs and no third-party packages.
 
-> **Status:** working prototype. The logic is covered by 145 automated tests that run in CI. The app installs and
+> **Status:** working prototype. The logic is covered by 165 automated tests that run in CI. The app installs and
 > runs on an iPhone 18 Pro (iOS 27.2.1) with free Personal Team signing. Voice, Siri, alarms and notifications are
 > still being verified on that phone, and every action is simulated (see [Feature status](#feature-status)).
 
@@ -156,7 +156,7 @@ swift build --product lyra-probe
 
 ## Testing
 
-145 tests in 21 suites, written with Swift Testing. CI runs them in two processes (the Sentinel evaluation suites
+165 tests in 24 suites, written with Swift Testing. CI runs them in two processes (the Sentinel evaluation suites
 separately) on every push, together with a privacy audit and unsigned macOS and iOS builds.
 
 - **Security** is tested against a deliberately hostile fake model: every input combined with worst-case model

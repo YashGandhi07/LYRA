@@ -4,6 +4,23 @@ Versions follow semantic versioning. Until 1.0.0, minor versions can change beha
 There is no tagged release yet: the first release will be made after the app has been verified on a physical iPhone.
 
 ## [Unreleased]: 0.1.0 (prototype, Mac-verified)
+### Changed (v3 design and general-purpose assistant)
+- Graphite and midnight-navy design with lavender, teal and silver accents; dark by default, light available.
+- New identity: an iridescent glass orb is the app icon, launch colour, in-app mark and animated voice orb
+  (`scripts/make-artwork.swift` renders the icon, orb, planet and landscapes).
+- Five tabs: Home, Assistant, Automations, Insights, You. Career (Sentinel) is now one module, opened from Home.
+- Home: planet sky, greeting, Calendar, Reminders, Messages and Updates tiles, Career, Daily Briefing, Today's Plan.
+- Assistant: orb, smart suggestions, live schedule and task cards under replies, follow-up suggestions.
+- Daily Briefing: landscape header, schedule, priorities, reminders; weather and commute show "Not connected".
+- Automations: Smart Reminders, Follow-ups, Plan Tomorrow and custom routines; Travel Updates marked as planned.
+### Added
+- Insights with real tracking: focus and study sessions are saved as measured time, entries can be recorded by
+  hand, Reminders and Calendar are read with permission. Charts, comparisons, goal and empty states.
+  Formulas in [docs/PRODUCTIVITY.md](docs/PRODUCTIVITY.md).
+### Fixed
+- The name is asked once during onboarding and stored with the completed flag; a lost flag is recovered from other
+  preferences instead of showing the welcome screen again.
+
 ### Changed (v2 design)
 - New visual design: cream, pink, lavender and plum surfaces, a Home sky that follows the time of day (sunrise,
   daylight, sunset, night), frosted cards, the flowing LYRA wave mark and a plum voice orb. Light and dark modes.

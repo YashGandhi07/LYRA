@@ -27,7 +27,7 @@ evaluations) run separately, because on the 3-core runner they slowed the runtim
 (a timeout answered in 0.63–1.17 s instead of under 0.5 s). The limits themselves were not changed. Both processes must pass, and the step uses `pipefail`. An early version
 piped `swift test` into `tee` without it, and one failing run showed as green; the log is what exposed it.
 
-Current result: **145 tests in 21 suites, 0 failures, 0 skipped** (113 + 32 across the two processes), about 15 seconds on an M5 Mac. Most of that time is Sentinel
+Current result: **165 tests in 24 suites, 0 failures, 0 skipped** (133 + 32 across the two processes), about 15 seconds on an M5 Mac. Most of that time is Sentinel
 evaluation, which runs on its own background queue (see [SENTINEL.md](SENTINEL.md)).
 
 ## Suites
