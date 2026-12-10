@@ -1,7 +1,7 @@
 import LYRAKit
 import SwiftUI
 
-/// Career messages Sentinel has sorted this session, laid out as in the design. Real messages arrive only through
+/// Career (Sentinel), one module of LYRA, pushed from Home's Career card. Career messages Sentinel has sorted this session, laid out as in the design. Real messages arrive only through
 /// the user's own Shortcuts automation ("Check Message for Job News"); LYRA can't read Mail or Messages by itself.
 struct SentinelView: View {
     @Environment(SentinelFeed.self) private var feed
@@ -9,7 +9,6 @@ struct SentinelView: View {
 
     var body: some View {
         @Bindable var feed = feed
-        NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
                     VStack(spacing: 8) {
@@ -78,8 +77,8 @@ struct SentinelView: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            .navigationTitle("Career")
             .sheet(isPresented: $showHowTo) { SentinelSetupView() }
-        }
     }
 }
 

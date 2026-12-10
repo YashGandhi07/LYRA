@@ -46,7 +46,7 @@ struct OpenLYRAUpdatesIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         AppRouter.shared.voiceOpen = false
-        AppRouter.shared.tab = .insights
+        AppRouter.shared.showCareer()
         return .result()
     }
 }

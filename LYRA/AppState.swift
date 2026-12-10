@@ -8,10 +8,10 @@ import SwiftUI
 @MainActor @Observable
 final class AppRouter {
     static let shared = AppRouter()
-    /// The design's four tabs. Insights is Sentinel's career updates.
-    enum Destination: Hashable { case home, chat, automations, insights }
-    /// Pages pushed on Home: the briefing and settings.
-    enum HomeRoute: Hashable { case briefing, settings }
+    /// The five tabs: Home, Assistant, Automations, Insights and You (voice and settings).
+    enum Destination: Hashable { case home, chat, automations, insights, you }
+    /// Pages pushed on Home. Every Home card opens one of these.
+    enum HomeRoute: Hashable { case briefing, schedule, tasks, career }
     var tab: Destination = .home
     var homePath: [HomeRoute] = []
     /// True while the full-screen voice conversation is showing.
@@ -21,12 +21,15 @@ final class AppRouter {
 
     func openVoice(listen: Bool) { listenOnOpen = listen; voiceOpen = true }
 
-    /// Opens the briefing or settings from anywhere (Siri, other tabs).
+    /// Opens a Home page from anywhere (Siri, other tabs).
     func show(_ route: HomeRoute) {
         voiceOpen = false
         tab = .home
         homePath = [route]
     }
+
+    /// Career updates (Sentinel) are one module of LYRA, opened from Home's Career card.
+    func showCareer() { show(.career) }
 
     #if DEBUG
     /// Screenshots only: `-debugTab insights` or `-debugVoice YES` as launch arguments. Not in release builds.
@@ -35,9 +38,12 @@ final class AppRouter {
         switch d.string(forKey: "debugTab") {
         case "chat": tab = .chat
         case "automations": tab = .automations
-        case "insights", "sentinel": tab = .insights
+        case "insights": tab = .insights
+        case "settings", "you": tab = .you
+        case "sentinel", "career": homePath = [.career]
         case "briefing": homePath = [.briefing]
-        case "settings": homePath = [.settings]
+        case "schedule": homePath = [.schedule]
+        case "tasks": homePath = [.tasks]
         default: break
         }
         voiceOpen = d.bool(forKey: "debugVoice")
@@ -55,7 +61,8 @@ final class AppSettings {
     enum Appearance: String, CaseIterable, Identifiable { case system, dark, light; var id: String { rawValue } }
 
     var onboardingComplete: Bool { didSet { d.set(onboardingComplete, forKey: "onboardingComplete") } }
-    var preferredName: String { didSet { d.set(String(preferredName.prefix(40)), forKey: "preferredName") } }
+    /// Saved as typed (so editing in Settings feels normal) and read back normalised on the next launch.
+    var preferredName: String { didSet { d.set(String(preferredName.prefix(UserName.maxLength)), forKey: "preferredName") } }
     var voiceIdentifier: String? { didSet { d.set(voiceIdentifier, forKey: "voiceIdentifier") } }
     var speechRate: Double { didSet { d.set(speechRate, forKey: "speechRate") } }
     var appearance: Appearance { didSet { d.set(appearance.rawValue, forKey: "appearance") } }
@@ -69,11 +76,12 @@ final class AppSettings {
     var speakingStyle: SpeakingStyle { didSet { d.set(speakingStyle.rawValue, forKey: "speakingStyle") } }
 
     init() {
-        onboardingComplete = d.bool(forKey: "onboardingComplete")
-        preferredName = d.string(forKey: "preferredName") ?? ""
+        // Onboarding is shown only on a real first run; a lost flag is recovered from other preferences.
+        onboardingComplete = !Onboarding.needsOnboarding(d)
+        preferredName = Onboarding.storedName(d)
         voiceIdentifier = d.string(forKey: "voiceIdentifier")
         speechRate = d.object(forKey: "speechRate") as? Double ?? 1.0
-        appearance = Appearance(rawValue: d.string(forKey: "appearance") ?? "") ?? .system
+        appearance = Appearance(rawValue: d.string(forKey: "appearance") ?? "") ?? .dark
         handsFreeFollowUps = d.object(forKey: "handsFree") as? Bool ?? true
         showTranscript = d.object(forKey: "showTranscript") as? Bool ?? true
         quietStartHour = d.object(forKey: "quietStart") as? Int ?? 22
@@ -83,6 +91,16 @@ final class AppSettings {
         ringForUrgentCareerNews = d.bool(forKey: "ringUrgent")
         speakingStyle = SpeakingStyle(rawValue: d.string(forKey: "speakingStyle") ?? "") ?? .conversational
     }
+
+    /// Finishes the first-run welcome: the optional name and the completed flag are stored together.
+    func completeOnboarding(name: String) {
+        Onboarding.complete(name: name, in: d)
+        preferredName = Onboarding.storedName(d)
+        onboardingComplete = true
+    }
+
+    /// The name for greetings, cleaned up.
+    var displayName: String { UserName.normalized(preferredName) }
 
     /// A speaker with the chosen voice, speed and speaking style.
     func makeSpeaker() -> SystemSpeaker {
@@ -124,6 +142,9 @@ final class AppSettings {
         speakingStyle = .conversational
     }
 }
+
+/// The app's preferences store, as LYRAKit's onboarding rules see it.
+extension UserDefaults: @retroactive PreferenceStore {}
 
 /// The hour that picks Home's sky, the greeting and morning vs evening briefing.
 enum AppClock {

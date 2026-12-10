@@ -14,10 +14,12 @@ struct LYRAApp: App {
         WindowGroup {
             RootView(talk: talk, briefing: briefing, call: call)
                 .environment(settings)
+                .environment(briefing)
                 .environment(router)
                 .environment(feed)
                 .preferredColorScheme(settings.colorScheme)
                 .tint(Theme.accentSoft)
+                .environment(ActivityStore.shared)
         }
     }
 }
@@ -36,19 +38,21 @@ struct RootView: View {
         Group {
             if settings.onboardingComplete {
                 TabView(selection: $router.tab) {
-                    // The design's four tabs. Briefing and Settings are pages pushed from Home.
                     Tab(value: AppRouter.Destination.home) {
                         HomeView(talk: talk, briefing: briefing, call: call)
                     } label: { TabLabel(title: "Home", symbol: "house") }
                     Tab(value: AppRouter.Destination.chat) {
                         ChatView(model: talk)
-                    } label: { TabLabel(title: "Chat", symbol: "bubble.left") }
+                    } label: { TabLabel(title: "Assistant", symbol: "sparkles") }
                     Tab(value: AppRouter.Destination.automations) {
                         AutomationsView(call: call)
-                    } label: { TabLabel(title: "Automations", symbol: "square.3.layers.3d") }
+                    } label: { TabLabel(title: "Automations", symbol: "square.stack.3d.up") }
                     Tab(value: AppRouter.Destination.insights) {
-                        SentinelView()
+                        InsightsView()
                     } label: { TabLabel(title: "Insights", symbol: "chart.bar") }
+                    Tab(value: AppRouter.Destination.you) {
+                        NavigationStack { SettingsView(talk: talk, call: call) }
+                    } label: { TabLabel(title: "You", symbol: "person.crop.circle") }
                 }
             } else {
                 OnboardingView()

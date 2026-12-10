@@ -17,6 +17,7 @@ final class TalkModel {
         var text: String
         var kind: DialogueResponse.Kind?
         var updates: [SentinelFeed.Item] = []     // career-update cards attached to a local answer
+        var card: ResponseCard?                    // a live schedule or task card under the reply
         var time = Date()
     }
 
@@ -86,7 +87,8 @@ final class TalkModel {
         state = .thinking
         let r = await c.type(t)
         state = await c.state
-        if let r { append(.init(role: r.kind == .refusal ? .notice : .lyra, text: r.text, kind: r.kind)) }
+        if let r { append(.init(role: r.kind == .refusal ? .notice : .lyra, text: r.text, kind: r.kind,
+                                card: r.kind == .refusal ? nil : ResponseCard.for(t))) }
         else { append(.init(role: .notice, text: "I'm listening right now. Finish speaking, or tap the microphone to stop.")) }
     }
 
@@ -103,7 +105,8 @@ final class TalkModel {
             return false
         }
         append(.init(role: .user, text: heard))
-        if let r { append(.init(role: r.kind == .refusal ? .notice : .lyra, text: r.text, kind: r.kind)) }
+        if let r { append(.init(role: r.kind == .refusal ? .notice : .lyra, text: r.text, kind: r.kind,
+                                card: r.kind == .refusal ? nil : ResponseCard.for(heard))) }
         return true
     }
 
