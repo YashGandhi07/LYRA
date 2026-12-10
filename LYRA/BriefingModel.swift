@@ -1,7 +1,6 @@
 import Foundation
 import LYRAKit
 import Observation
-import UserNotifications
 
 /// Today's schedule, priorities, focus periods and briefings (Home and Briefing tabs). No view code.
 /// Uses sample data until the user allows both Calendar and Reminders in Settings; the UI says so.
@@ -19,9 +18,7 @@ final class BriefingModel {
     private(set) var loadedAt: Date?
     private(set) var isSpeaking = false
     private(set) var planMessages: [String] = []
-    private(set) var scheduleNote = ""
     private(set) var pendingConfirmation: PendingAction?
-    var morningTime = Calendar.current.date(bySettingHour: 7, minute: 30, second: 0, of: Date()) ?? Date()
 
     private var continuation: CheckedContinuation<ConfirmationDecision, Never>?
     private var speaker: SystemSpeaker?
@@ -54,7 +51,7 @@ final class BriefingModel {
     func speak(settings: AppSettings) async {
         if isSpeaking { await stopSpeaking(); return }
         if lines.isEmpty { await load() }
-        let s = SystemSpeaker(voiceIdentifier: settings.resolvedVoice().identifier, rateScale: settings.speechRate)
+        let s = settings.makeSpeaker()
         speaker = s; isSpeaking = true
         _ = await s.speak(lines.joined(separator: " "))
         if speaker === s { isSpeaking = false; speaker = nil }
@@ -71,25 +68,6 @@ final class BriefingModel {
         let confirmer = ClosureConfirmation { [weak self] a in await self?.ask(a) ?? .declined }
         let r = await PlanRunner.run(PlanTemplates.startMyDay(), pipeline: Pipeline.forApp(confirmer: confirmer), approver: confirmer)
         planMessages = r.messages
-    }
-
-    // MARK: Morning briefing notification
-
-    func scheduleMorningBriefing() async {
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: morningTime)
-        let schedule = BriefingSchedule(kind: .morning, hour: parts.hour ?? 7, minute: parts.minute ?? 30)
-        guard let fire = schedule.nextFire(after: Date(), calendar: .current) else { scheduleNote = "That time isn't valid."; return }
-        guard await SystemPermissions().state(of: .notifications) == .granted else {
-            scheduleNote = "Notifications are off for LYRA, so the briefing will wait for you here. You can allow them in Settings → Permissions."
-            return
-        }
-        do {
-            try await UserNotificationScheduler().schedule(id: "briefing.morning", title: schedule.notificationTitle,
-                                                           body: schedule.notificationBody, at: fire)
-            scheduleNote = "Briefing reminder set for \(fire.formatted(date: .abbreviated, time: .shortened))."
-        } catch {
-            scheduleNote = "I couldn't schedule the reminder. Nothing was changed."
-        }
     }
 
     func confirm() { resolve(.confirmed) }

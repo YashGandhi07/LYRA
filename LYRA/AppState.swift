@@ -8,8 +8,12 @@ import SwiftUI
 @MainActor @Observable
 final class AppRouter {
     static let shared = AppRouter()
-    enum Destination: Hashable { case home, chat, sentinel, briefing, settings }
+    /// The design's four tabs. Insights is Sentinel's career updates.
+    enum Destination: Hashable { case home, chat, automations, insights }
+    /// Pages pushed on Home: the briefing and settings.
+    enum HomeRoute: Hashable { case briefing, settings }
     var tab: Destination = .home
+    var homePath: [HomeRoute] = []
     /// True while the full-screen voice conversation is showing.
     var voiceOpen = false
     /// Set by "Hey Siri, connect me to LYRA": start listening as soon as the voice screen can.
@@ -17,15 +21,23 @@ final class AppRouter {
 
     func openVoice(listen: Bool) { listenOnOpen = listen; voiceOpen = true }
 
+    /// Opens the briefing or settings from anywhere (Siri, other tabs).
+    func show(_ route: HomeRoute) {
+        voiceOpen = false
+        tab = .home
+        homePath = [route]
+    }
+
     #if DEBUG
-    /// Simulator screenshots only: `-debugTab sentinel` or `-debugVoice YES` as launch arguments. Not in release builds.
+    /// Screenshots only: `-debugTab insights` or `-debugVoice YES` as launch arguments. Not in release builds.
     init() {
         let d = UserDefaults.standard
         switch d.string(forKey: "debugTab") {
         case "chat": tab = .chat
-        case "sentinel": tab = .sentinel
-        case "briefing": tab = .briefing
-        case "settings": tab = .settings
+        case "automations": tab = .automations
+        case "insights", "sentinel": tab = .insights
+        case "briefing": homePath = [.briefing]
+        case "settings": homePath = [.settings]
         default: break
         }
         voiceOpen = d.bool(forKey: "debugVoice")
@@ -54,6 +66,7 @@ final class AppSettings {
     var maxAlertsPerHour: Int { didSet { d.set(maxAlertsPerHour, forKey: "maxAlerts") } }
     var showSenderInAlerts: Bool { didSet { d.set(showSenderInAlerts, forKey: "showSender") } }
     var ringForUrgentCareerNews: Bool { didSet { d.set(ringForUrgentCareerNews, forKey: "ringUrgent") } }
+    var speakingStyle: SpeakingStyle { didSet { d.set(speakingStyle.rawValue, forKey: "speakingStyle") } }
 
     init() {
         onboardingComplete = d.bool(forKey: "onboardingComplete")
@@ -68,6 +81,13 @@ final class AppSettings {
         maxAlertsPerHour = d.object(forKey: "maxAlerts") as? Int ?? 3
         showSenderInAlerts = d.bool(forKey: "showSender")
         ringForUrgentCareerNews = d.bool(forKey: "ringUrgent")
+        speakingStyle = SpeakingStyle(rawValue: d.string(forKey: "speakingStyle") ?? "") ?? .conversational
+    }
+
+    /// A speaker with the chosen voice, speed and speaking style.
+    func makeSpeaker() -> SystemSpeaker {
+        SystemSpeaker(voiceIdentifier: resolvedVoice().identifier, rateScale: speechRate * speakingStyle.rateScale,
+                      sentencePause: speakingStyle.sentencePause)
     }
 
     var colorScheme: ColorScheme? {
@@ -95,11 +115,12 @@ final class AppSettings {
     /// Clears every stored preference (Settings → Privacy → Reset LYRA).
     func resetAll() {
         for key in ["onboardingComplete", "preferredName", "voiceIdentifier", "speechRate", "appearance", "handsFree",
-                    "showTranscript", "quietStart", "quietEnd", "maxAlerts", "showSender", "ringUrgent"] { d.removeObject(forKey: key) }
+                    "showTranscript", "quietStart", "quietEnd", "maxAlerts", "showSender", "ringUrgent", "speakingStyle"] { d.removeObject(forKey: key) }
         let fresh = AppSettings()
         onboardingComplete = fresh.onboardingComplete; preferredName = fresh.preferredName; voiceIdentifier = nil
         speechRate = fresh.speechRate; appearance = fresh.appearance; handsFreeFollowUps = fresh.handsFreeFollowUps
         showTranscript = fresh.showTranscript; quietStartHour = fresh.quietStartHour; quietEndHour = fresh.quietEndHour
         maxAlertsPerHour = fresh.maxAlertsPerHour; showSenderInAlerts = false; ringForUrgentCareerNews = false
+        speakingStyle = .conversational
     }
 }

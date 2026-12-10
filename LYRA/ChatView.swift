@@ -104,7 +104,7 @@ struct MessageBubble: View {
                 if !message.updates.isEmpty {
                     VStack(spacing: 0) {
                         ForEach(Array(message.updates.enumerated()), id: \.element.id) { i, item in
-                            Button { feed.markSeen(item); feed.filter = .all; router.tab = .sentinel } label: {
+                            Button { feed.markSeen(item); feed.filter = .all; router.tab = .insights } label: {
                                 UpdateRow(item: item, isNew: false)
                             }
                             .buttonStyle(.plain)

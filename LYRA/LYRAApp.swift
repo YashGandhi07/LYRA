@@ -36,21 +36,19 @@ struct RootView: View {
         Group {
             if settings.onboardingComplete {
                 TabView(selection: $router.tab) {
-                    Tab("Home", systemImage: "house", value: AppRouter.Destination.home) {
-                        HomeView(talk: talk, briefing: briefing)
-                    }
-                    Tab("Chat", systemImage: "bubble.left", value: AppRouter.Destination.chat) {
+                    // The design's four tabs. Briefing and Settings are pages pushed from Home.
+                    Tab(value: AppRouter.Destination.home) {
+                        HomeView(talk: talk, briefing: briefing, call: call)
+                    } label: { TabLabel(title: "Home", symbol: "house") }
+                    Tab(value: AppRouter.Destination.chat) {
                         ChatView(model: talk)
-                    }
-                    Tab("Sentinel", systemImage: "checkmark.shield", value: AppRouter.Destination.sentinel) {
+                    } label: { TabLabel(title: "Chat", symbol: "bubble.left") }
+                    Tab(value: AppRouter.Destination.automations) {
+                        AutomationsView(call: call)
+                    } label: { TabLabel(title: "Automations", symbol: "square.3.layers.3d") }
+                    Tab(value: AppRouter.Destination.insights) {
                         SentinelView()
-                    }
-                    Tab("Briefing", systemImage: "list.clipboard", value: AppRouter.Destination.briefing) {
-                        BriefingView(model: briefing, call: call)
-                    }
-                    Tab("Settings", systemImage: "gearshape", value: AppRouter.Destination.settings) {
-                        SettingsView(talk: talk, call: call)
-                    }
+                    } label: { TabLabel(title: "Insights", symbol: "chart.bar") }
                 }
             } else {
                 OnboardingView()
@@ -72,6 +70,7 @@ struct RootView: View {
             let d = UserDefaults.standard
             if d.bool(forKey: "debugSamples") { await SentinelFeed.shared.loadSamples() }
             if d.bool(forKey: "debugChat") { await talk.send("Do I have any new job updates today?") }
+            if d.bool(forKey: "debugCall") { await call.answer(.jobAlert) }   // practice call screen; no model call
         }
         #endif
         .onChange(of: phase) { _, p in
@@ -117,5 +116,14 @@ struct TalkButton: View {
             }
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// A tab label with an outline symbol, as in the design (the tab bar would otherwise fill it).
+private struct TabLabel: View {
+    var title: String
+    var symbol: String
+    var body: some View {
+        Label { Text(title) } icon: { Image(systemName: symbol).environment(\.symbolVariants, .none) }
     }
 }

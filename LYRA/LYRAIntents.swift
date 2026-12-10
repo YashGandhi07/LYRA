@@ -83,7 +83,7 @@ struct ClassifyJobMessageIntent: AppIntent {
         let r = await sentinel.process(message)
         guard let c = r.classification else { return .result(value: "duplicate", dialog: "Already seen.") }
         await MainActor.run { SentinelFeed.shared.add(message, r, isSample: false) }
-        if case .notifyNow(let n) = r.decision, await SystemPermissions().state(of: .notifications) == .granted {
+        if case .notifyNow(let n) = r.decision, AutomationsModel.jobAlertsOn, await SystemPermissions().state(of: .notifications) == .granted {
             try? await UserNotificationScheduler().schedule(id: "sentinel.\(UUID().uuidString)", title: n.title, body: n.body,
                                                             at: Date().addingTimeInterval(1))
         }

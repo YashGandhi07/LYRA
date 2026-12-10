@@ -4,21 +4,15 @@ import SwiftUI
 struct HomeView: View {
     @Bindable var talk: TalkModel
     @Bindable var briefing: BriefingModel
+    @Bindable var call: CallModel
     @Environment(AppSettings.self) private var settings
     @Environment(AppRouter.self) private var router
     @Environment(SentinelFeed.self) private var feed
-
-    private var greeting: String {
-        let h = Calendar.current.component(.hour, from: Date())
-        let part = h < 12 ? "Good Morning" : h < 17 ? "Good Afternoon" : "Good Evening"
-        return settings.preferredName.isEmpty ? part : "\(part), \(settings.preferredName)"
-    }
+    @Environment(\.colorScheme) private var scheme
+    @State private var ask = ""
+    @State private var phase = DayPhase.current()
 
     private var careerItems: [SentinelFeed.Item] { feed.items.filter { $0.category != .notJobRelated && feed.isNew($0) } }
-
-    private var dueToday: Int {
-        briefing.ranked.filter { t in t.item.due.map { Calendar.current.isDateInToday($0) || $0 < Date() } ?? false }.count
-    }
 
     /// "Interview invitation, recruiter message, and 2 more" — each kind once.
     static func summary(_ items: [SentinelFeed.Item]) -> String {
@@ -30,128 +24,189 @@ struct HomeView: View {
         return shown.joined(separator: ", ") + (rest > 0 ? ", and \(rest) more" : "")
     }
 
+    private var lightText: Bool { phase == .dusk || phase == .night || scheme == .dark }
+
     var body: some View {
-        NavigationStack {
+        @Bindable var router = router
+        NavigationStack(path: $router.homePath) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.spacing) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("\(greeting) 👋").font(.title.weight(.semibold))
-                        Text("Here’s your day at a glance.").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 6)
-
-                    if let why = talk.availabilityMessage {
-                        Card(title: "Apple Intelligence", symbol: "exclamationmark.triangle") {
-                            Text(why).font(.callout).foregroundStyle(.secondary)
-                        }
-                    }
-
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: Theme.spacing), GridItem(.flexible(), spacing: Theme.spacing)],
-                              spacing: Theme.spacing) {
-                        Tile(symbol: "calendar", title: "Today’s Schedule",
-                             value: "\(briefing.upcoming.count) \(briefing.upcoming.count == 1 ? "event" : "events")",
-                             detail: briefing.upcoming.first.map { "Next: \($0.title) at \($0.start.formatted(date: .omitted, time: .shortened))" } ?? "Nothing else today",
-                             sample: briefing.isSimulated) { router.tab = .briefing }
-                        Tile(symbol: "checkmark", filled: true, title: "Tasks",
-                             value: "\(briefing.ranked.count) \(briefing.ranked.count == 1 ? "item" : "items")",
-                             detail: "\(dueToday) due today", sample: briefing.isSimulated) { router.tab = .briefing }
-                        Tile(symbol: "briefcase", title: "Job Updates",
-                             value: "\(careerItems.count) new",
-                             detail: Self.summary(careerItems),
-                             sample: !careerItems.isEmpty && careerItems.allSatisfy(\.isSample)) {
-                            feed.filter = .all; router.tab = .sentinel
-                        }
-                        Tile(symbol: "bell", title: "Alerts",
-                             value: "\(feed.newImportant.count) new",
-                             detail: feed.newImportant.first?.title ?? "No urgent alerts",
-                             sample: !feed.newImportant.isEmpty && feed.newImportant.allSatisfy(\.isSample)) {
-                            feed.filter = .important; router.tab = .sentinel
-                        }
-                    }
-
-                    Button { router.tab = .briefing } label: {
-                        HStack(spacing: 14) {
-                            IconWell(symbol: "doc.text", size: 48)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(briefing.kind == .evening ? "Evening Review" : "Daily Briefing").font(.headline)
-                                Text("Your top priorities, events, and opportunities").font(.subheadline).foregroundStyle(.secondary)
+                VStack(spacing: 0) {
+                    hero
+                    VStack(spacing: Theme.spacing) {
+                        if let why = talk.availabilityMessage {
+                            Card(title: "Apple Intelligence", symbol: "exclamationmark.triangle") {
+                                Text(why).font(.callout).foregroundStyle(.secondary)
                             }
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
                         }
-                        .padding(16)
-                        .surface(raised: true)
+                        briefingCard
+                        askField
+                        if briefing.isSimulated {
+                            Label("Events and tasks are sample data until you allow Calendar and Reminders in Settings → Permissions.",
+                                  systemImage: "info.circle")
+                                .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal)
-                .padding(.bottom)
-            }
-            .screenBackground()
-            .lyraHeader()
-            .toolbar {
-                ToolbarItem(placement: .navigation) { QuickMenu(talk: talk) }
-                ToolbarItem(placement: .primaryAction) {
-                    Button { router.openVoice(listen: false) } label: { Image(systemName: "waveform") }
-                        .accessibilityLabel("Talk to LYRA")
+                    .padding(.horizontal)
+                    .padding(.bottom, 24)
                 }
             }
-            .refreshable { await briefing.load() }
-            .task { if briefing.loadedAt == nil { await briefing.load() } }
+            .scrollIndicators(.hidden)
+            .background(CreamBackground().ignoresSafeArea())
+            .ignoresSafeArea(edges: .top)
+            #if os(iOS)
+            .toolbar(.hidden, for: .navigationBar)
+            #endif
+            .refreshable { phase = DayPhase.current(); await briefing.load() }
+            .task { phase = DayPhase.current(); if briefing.loadedAt == nil { await briefing.load() } }
+            .navigationDestination(for: AppRouter.HomeRoute.self) { route in
+                switch route {
+                case .briefing: BriefingView(model: briefing)
+                case .settings: SettingsView(talk: talk, call: call)
+                }
+            }
         }
+    }
+
+    // MARK: Sections
+
+    private var hero: some View {
+        ZStack(alignment: .top) {
+            SkyView(phase: phase).frame(height: 470)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    GlassCircleButton(symbol: "slider.horizontal.3", label: "Settings") { router.homePath = [.settings] }
+                    Spacer()
+                    GlassCircleButton(symbol: "bell", label: feed.newImportant.isEmpty ? "Alerts" : "\(feed.newImportant.count) new alerts",
+                                      dot: !feed.newImportant.isEmpty) {
+                        feed.filter = .important; router.tab = .insights
+                    }
+                }
+                VStack(spacing: 6) {
+                    LYRAWave(width: 120)
+                    Text("LYRA").font(.system(size: 40, weight: .light)).tracking(4)
+                    Text("Your Personal AI Companion").font(.subheadline)
+                }
+                .foregroundStyle(lightText ? Color.white : Theme.ink)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 2)
+                .accessibilityElement(children: .combine)
+
+                Spacer(minLength: 0)
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(DayPhase.greeting(hour: Calendar.current.component(.hour, from: Date()), name: settings.preferredName))
+                        .font(.system(.largeTitle, design: .serif).weight(.medium))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                    Image(systemName: Self.sky(phase)).symbolRenderingMode(.multicolor).font(.title)
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(.white)
+                Text(phase.subtitle).font(.callout).foregroundStyle(.white.opacity(0.9)).padding(.top, 4)
+                stats.padding(.top, 18)
+            }
+            .shadow(color: .black.opacity(0.18), radius: 6, y: 1)
+            .padding(.horizontal)
+            .padding(.top, 58)
+            .padding(.bottom, 14)
+            .frame(height: 470 + 70, alignment: .top)
+        }
+    }
+
+    private var stats: some View {
+        HStack(spacing: 12) {
+            StatTile(symbol: "calendar", value: briefing.upcoming.count, label: briefing.upcoming.count == 1 ? "Event" : "Events") {
+                router.homePath = [.briefing]
+            }
+            StatTile(symbol: "checkmark.circle", value: briefing.ranked.count, label: briefing.ranked.count == 1 ? "Task" : "Tasks") {
+                router.homePath = [.briefing]
+            }
+            StatTile(symbol: "envelope", value: careerItems.count, label: careerItems.count == 1 ? "Update" : "Updates") {
+                feed.filter = .all; router.tab = .insights
+            }
+        }
+        .shadow(color: .clear, radius: 0)
+    }
+
+    private var briefingCard: some View {
+        HStack(spacing: 14) {
+            Button { router.homePath = [.briefing] } label: {
+                HStack(spacing: 14) {
+                    IconWell(symbol: "waveform", size: 48)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(briefing.kind == .evening ? "Evening Review" : "Daily Briefing").font(.headline).foregroundStyle(Theme.ink)
+                        Text(briefing.isSpeaking ? "Playing…" : briefing.kind == .evening ? "Your evening summary is ready" : "Your morning summary is ready")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button { Task { await briefing.speak(settings: settings) } } label: {
+                Image(systemName: briefing.isSpeaking ? "stop.fill" : "play.fill").font(.callout)
+                    .foregroundStyle(Theme.accentDeep)
+                    .frame(width: 44, height: 44)
+                    .background(Theme.lavender, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(briefing.isSpeaking ? "Stop briefing" : "Play briefing")
+            .sensoryFeedback(.impact(flexibility: .soft), trigger: briefing.isSpeaking)
+        }
+        .padding(14)
+        .surface(raised: true)
+    }
+
+    private var askField: some View {
+        HStack(spacing: 10) {
+            TextField("How can I help you today?", text: $ask)
+                .submitLabel(.send)
+                .onSubmit(sendAsk)
+                .foregroundStyle(Theme.ink)
+            Button { router.openVoice(listen: true) } label: {
+                Image(systemName: "mic.fill").font(.title3).foregroundStyle(.white)
+                    .frame(width: 52, height: 52)
+                    .background(Theme.buttonGradient, in: Circle())
+                    .shadow(color: Theme.accent.opacity(0.4), radius: 10, y: 4)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Talk to LYRA")
+        }
+        .padding(.leading, 20).padding(.trailing, 8).padding(.vertical, 8)
+        .surface(corner: 34)
+    }
+
+    private func sendAsk() {
+        let t = ask.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        ask = ""
+        router.tab = .chat
+        Task { await talk.send(t) }
+    }
+
+    static func sky(_ p: DayPhase) -> String {
+        switch p { case .dawn: "sun.max.fill"; case .day: "sun.max.fill"; case .dusk: "sunset.fill"; case .night: "moon.stars.fill" }
     }
 }
 
-/// One of Home's four tiles.
-struct Tile: View {
+/// One of Home's three glass counters.
+struct StatTile: View {
     var symbol: String
-    var filled = false
-    var title: String
-    var value: String
-    var detail: String
-    var sample = false
+    var value: Int
+    var label: String
     var action: () -> Void
-
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    if filled { IconWell(symbol: symbol, size: 32, filled: true) }
-                    else { Image(systemName: symbol).font(.system(size: 24, weight: .light)).foregroundStyle(Theme.accentSoft).frame(height: 32) }
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.subheadline).foregroundStyle(.secondary)
-                }
-                .padding(.bottom, 8)
-                Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
-                Text(value).font(.subheadline)
-                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
-                if sample { Text("Sample data").font(.caption2).foregroundStyle(.tertiary) }
+            VStack(spacing: 6) {
+                Image(systemName: symbol).font(.title3).foregroundStyle(Theme.accentDeep)
+                Text("\(value)").font(.title2.weight(.semibold)).foregroundStyle(Theme.ink).contentTransition(.numericText())
+                Text(label).font(.subheadline).foregroundStyle(Theme.ink.opacity(0.8))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .surface(raised: true)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .surface(raised: true, corner: 20)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// The design's ☰ button: quick ways to start or end things.
-struct QuickMenu: View {
-    @Bindable var talk: TalkModel
-    @Environment(AppRouter.self) private var router
-    var body: some View {
-        Menu {
-            Button("Talk to LYRA", systemImage: "waveform") { router.openVoice(listen: false) }
-            Button("New chat", systemImage: "square.and.pencil") { Task { await talk.end() }; router.tab = .chat }
-            Button("Daily briefing", systemImage: "doc.text") { router.tab = .briefing }
-            Button("Career updates", systemImage: "checkmark.shield") { router.tab = .sentinel }
-            Divider()
-            Button("End conversation and forget it", systemImage: "xmark.circle", role: .destructive) { Task { await talk.end() } }
-        } label: {
-            Image(systemName: "line.3.horizontal")
-        }
-        .accessibilityLabel("Menu")
+        .accessibilityLabel("\(value) \(label)")
     }
 }
 

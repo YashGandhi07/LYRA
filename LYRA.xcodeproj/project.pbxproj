@@ -276,28 +276,28 @@
 		A1000000000000000000000E /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
-				ENABLE_OUTGOING_NETWORK_CONNECTIONS = NO;
 				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = NO;
 				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = LYRA;
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "LYRA listens only while you hold Talk, to hear your request. Audio stays on this device and is never saved.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "LYRA turns your voice into text on this device. Nothing is sent to a server or saved.";
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
 				ENABLE_RESOURCE_ACCESS_CALENDARS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = LYRA/Info.plist;
-				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "LYRA reads today's events for your schedule and briefings. Nothing leaves this device or is changed.";
-				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "LYRA reads your reminders to prioritise tasks in briefings. Nothing leaves this device or is changed.";
+				INFOPLIST_KEY_CFBundleDisplayName = LYRA;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "LYRA reads today's events for your schedule and briefings. Nothing leaves this device or is changed.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "LYRA listens only while you hold Talk, to hear your request. Audio stays on this device and is never saved.";
+				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "LYRA reads your reminders to prioritise tasks in briefings. Nothing leaves this device or is changed.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "LYRA turns your voice into text on this device. Nothing is sent to a server or saved.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
@@ -317,28 +317,28 @@
 		A1000000000000000000000F /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
-				ENABLE_OUTGOING_NETWORK_CONNECTIONS = NO;
 				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = NO;
 				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = LYRA;
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "LYRA listens only while you hold Talk, to hear your request. Audio stays on this device and is never saved.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "LYRA turns your voice into text on this device. Nothing is sent to a server or saved.";
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
 				ENABLE_RESOURCE_ACCESS_CALENDARS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = LYRA/Info.plist;
-				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "LYRA reads today's events for your schedule and briefings. Nothing leaves this device or is changed.";
-				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "LYRA reads your reminders to prioritise tasks in briefings. Nothing leaves this device or is changed.";
+				INFOPLIST_KEY_CFBundleDisplayName = LYRA;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "LYRA reads today's events for your schedule and briefings. Nothing leaves this device or is changed.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "LYRA listens only while you hold Talk, to hear your request. Audio stays on this device and is never saved.";
+				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "LYRA reads your reminders to prioritise tasks in briefings. Nothing leaves this device or is changed.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "LYRA turns your voice into text on this device. Nothing is sent to a server or saved.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
@@ -358,19 +358,25 @@
 		A1000000000000000000003D /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
-				ENABLE_OUTGOING_NETWORK_CONNECTIONS = NO;
 				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = LYRAControls/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "LYRA Controls";
-				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @executable_path/../../Frameworks";
-				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks @executable_path/../../../../Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = app.lyra.prototype.k7q2.controls;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -388,19 +394,25 @@
 		A1000000000000000000003E /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
-				ENABLE_OUTGOING_NETWORK_CONNECTIONS = NO;
 				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = LYRAControls/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "LYRA Controls";
-				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @executable_path/../../Frameworks";
-				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks @executable_path/../../../../Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = app.lyra.prototype.k7q2.controls;
 				PRODUCT_NAME = "$(TARGET_NAME)";

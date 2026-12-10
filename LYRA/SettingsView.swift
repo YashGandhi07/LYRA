@@ -4,41 +4,41 @@ import LYRAKit
 import SwiftUI
 import UserNotifications
 
-/// The design's Settings: a centred gear and title over one grouped list; each row opens its own page.
+/// Settings, opened from Home's top-left button: one grouped glass list; each row opens its own page.
 struct SettingsView: View {
     @Bindable var talk: TalkModel
     @Bindable var call: CallModel
     @Environment(AppSettings.self) private var settings
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    VStack(spacing: 8) {
-                        Image(systemName: "gearshape").font(.system(size: 34, weight: .light))
-                        Text("Settings").font(.title2.weight(.semibold))
-                    }
-                    .padding(.top, 4)
-                    VStack(spacing: 0) {
-                        row("waveform", "Voice", value: SettingsView.voiceLabel(settings.resolvedVoice().identifier)) { VoiceSettingsView(talk: talk) }
-                        row("checkmark.shield", "Permissions") { PermissionsView(talk: talk, call: call) }
-                        row("person", "Personalization") { PersonalizationView() }
-                        row("lock", "Privacy & Data") { PrivacyView(talk: talk) }
-                        row("bolt", "Battery & Performance") { BatteryView(talk: talk) }
-                        row("bell", "Notifications & Alerts") { AlertsSettingsView() }
-                        row("square.stack.3d.up", "Shortcuts & Integrations") { IntegrationsView() }
-                        row("info.circle", "About LYRA", last: true) { AboutView(talk: talk) }
-                    }
-                    .surface()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Settings").font(.largeTitle.weight(.bold)).foregroundStyle(Theme.ink)
+                    Text("Privacy, voice and how LYRA works for you.").font(.subheadline).foregroundStyle(.secondary)
                 }
-                .padding(.horizontal)
-                .padding(.bottom)
+                VStack(spacing: 0) {
+                    row("waveform", "LYRA Voice", value: SettingsView.voiceName(settings.resolvedVoice().identifier)) { VoiceSettingsView(talk: talk) }
+                    row("person", "Personalization") { PersonalizationView() }
+                    row("mic.badge.plus", "Siri & Shortcuts") { IntegrationsView() }
+                    row("bell", "Notifications & Alerts", last: true) { AlertsSettingsView() }
+                }
+                .surface()
+                VStack(spacing: 0) {
+                    row("checkmark.shield", "Permissions") { PermissionsView(talk: talk, call: call) }
+                    row("lock", "Privacy & Data") { PrivacyView(talk: talk) }
+                    row("bolt", "Battery & Performance") { BatteryView(talk: talk) }
+                    row("info.circle", "About LYRA", last: true) { AboutView(talk: talk) }
+                }
+                .surface()
             }
-            .screenBackground()
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
+            .padding(.horizontal)
+            .padding(.bottom)
         }
+        .screenBackground()
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
     }
 
     private func row<D: View>(_ symbol: String, _ title: String, value: String? = nil, last: Bool = false, @ViewBuilder destination: @escaping () -> D) -> some View {
@@ -47,7 +47,7 @@ struct SettingsView: View {
                 SettingsRowLabel(symbol: symbol, title: title, value: value, chevron: true)
             }
             .buttonStyle(.plain)
-            if !last { Divider().padding(.leading, 52) }
+            if !last { Divider().padding(.leading, 56) }
         }
     }
 
@@ -75,8 +75,8 @@ struct SettingsRowLabel: View {
     var tint: Color = .primary
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: symbol).font(.body).frame(width: 24).foregroundStyle(tint == .primary ? Color.primary.opacity(0.85) : tint)
-            Text(title).foregroundStyle(tint)
+            Image(systemName: symbol).font(.body).frame(width: 26).foregroundStyle(tint == .primary ? Theme.accentSoft : tint)
+            Text(title).foregroundStyle(tint == .primary ? Theme.ink : tint)
             Spacer()
             if let value { Text(value).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
             if chevron { Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.secondary) }
@@ -88,30 +88,153 @@ struct SettingsRowLabel: View {
 
 // MARK: - Pages
 
+/// The design's "LYRA Voice" page: installed female voices with previews, speaking style, speed, and which engine
+/// is speaking. Voice descriptions are facts (quality and accent), never invented personality traits.
 struct VoiceSettingsView: View {
     @Bindable var talk: TalkModel
     @Environment(AppSettings.self) private var settings
+    @State private var previewer = VoicePreviewer()
+    @State private var showAll = false
+
+    private var voices: [VoiceDescriptor] {
+        SystemVoiceCatalog.installed()
+            .filter { $0.language.hasPrefix("en") && !$0.isNovelty && !$0.isPersonalVoice && (showAll || $0.isFemale) }
+            .sorted { (-$0.quality.rawValue, $0.isFemale ? 0 : 1, $0.name) < (-$1.quality.rawValue, $1.isFemale ? 0 : 1, $1.name) }
+    }
+
+    private var active: VoiceDescriptor? {
+        let id = settings.resolvedVoice().identifier
+        return SystemVoiceCatalog.installed().first { $0.identifier == id }
+    }
+
     var body: some View {
         @Bindable var settings = settings
-        Form {
-            Section {
-                NavigationLink { VoicePickerView() } label: {
-                    LabeledContent("Voice", value: SettingsView.voiceName(settings.resolvedVoice().identifier))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 14) {
+                    Image(systemName: "waveform").font(.system(size: 30, weight: .medium))
+                        .foregroundStyle(LinearGradient(colors: [Theme.urgent, Theme.pink, Theme.accentSoft], startPoint: .leading, endPoint: .trailing))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("LYRA Voice").font(.title2.weight(.bold)).foregroundStyle(Theme.ink)
+                        Text("Choose how LYRA sounds and speaks.").font(.subheadline).foregroundStyle(.secondary)
+                    }
                 }
-                VStack(alignment: .leading) {
-                    LabeledContent("Speaking speed", value: String(format: "%.2f×", settings.speechRate))
-                    Slider(value: $settings.speechRate, in: 0.8...1.2, step: 0.05)
+
+                VStack(spacing: 0) {
+                    if voices.isEmpty {
+                        Text("No English voices are installed.").font(.callout).foregroundStyle(.secondary).padding(16)
+                    }
+                    ForEach(Array(voices.enumerated()), id: \.element.identifier) { i, v in
+                        VoiceRow(voice: v, selected: active?.identifier == v.identifier, playing: previewer.playing == v.identifier,
+                                 select: { settings.voiceIdentifier = v.identifier },
+                                 preview: { Task { await previewer.preview(v.identifier, settings: settings) } })
+                        if i < voices.count - 1 { Divider().padding(.leading, 58) }
+                    }
                 }
-            } footer: { Text("LYRA picks the best installed English female voice unless you choose one.") }
-            Section {
-                Toggle("Hands-free follow-ups", isOn: $settings.handsFreeFollowUps)
-                Toggle("Show transcript on the voice screen", isOn: $settings.showTranscript)
-            } footer: { Text("With hands-free follow-ups, LYRA listens again after each reply until you stop talking, close the screen or end the conversation (at most 12 turns).") }
+                .padding(6)
+                .surface()
+                Toggle("Include male and other voices", isOn: $showAll).font(.subheadline).tint(Theme.accent).padding(.horizontal, 4)
+
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("Speaking Style").font(.headline).foregroundStyle(Theme.ink)
+                        Spacer()
+                        Picker("Speaking Style", selection: $settings.speakingStyle) {
+                            ForEach(SpeakingStyle.allCases) { Text($0.label).tag($0) }
+                        }
+                        .labelsHidden()
+                        .tint(Theme.accent)
+                    }
+                    .padding(16)
+                    Divider().padding(.leading, 16)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(settings.speakingStyle.detail).font(.caption).foregroundStyle(.secondary)
+                        LabeledContent("Speed", value: String(format: "%.2f×", settings.speechRate)).font(.subheadline)
+                        Slider(value: $settings.speechRate, in: 0.8...1.2, step: 0.05).tint(Theme.accent)
+                    }
+                    .padding(16)
+                }
+                .surface()
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Voice engine", systemImage: "cpu").font(.headline).foregroundStyle(Theme.ink)
+                    Text("Apple Speech Synthesis, on this device" + (active.map { " · \($0.name), \(VoiceRow.quality($0.quality))" } ?? ""))
+                        .font(.callout)
+                    if (active?.quality ?? .standard) == .standard {
+                        Text("Standard voices sound robotic. For a far more natural voice, download a Premium or Enhanced voice: Settings → Accessibility → Spoken Content → Voices → English. It's free and comes from Apple. LYRA picks it up automatically.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .surface()
+
+                VStack(spacing: 0) {
+                    Toggle("Hands-free follow-ups", isOn: $settings.handsFreeFollowUps).padding(16)
+                    Divider().padding(.leading, 16)
+                    Toggle("Show transcript on the voice screen", isOn: $settings.showTranscript).padding(16)
+                }
+                .tint(Theme.accent)
+                .surface()
+                Text("With hands-free follow-ups, LYRA listens again after each reply until you stop talking, close the screen or end the conversation (at most 12 turns). She never listens while she is speaking.")
+                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
+            }
+            .padding()
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
         .onChange(of: settings.speechRate) { _, _ in Task { await talk.settingsChanged() } }
         .onChange(of: settings.voiceIdentifier) { _, _ in Task { await talk.settingsChanged() } }
+        .onChange(of: settings.speakingStyle) { _, _ in Task { await talk.settingsChanged() } }
+        .onDisappear { Task { await previewer.stop() } }
+    }
+}
+
+/// One voice: name, quality and accent, a check when chosen, and a preview button.
+private struct VoiceRow: View {
+    var voice: VoiceDescriptor
+    var selected: Bool
+    var playing: Bool
+    var select: () -> Void
+    var preview: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: select) {
+                HStack(spacing: 12) {
+                    Image(systemName: "waveform").font(.title3)
+                        .foregroundStyle(LinearGradient(colors: [Theme.urgent.opacity(0.8), Theme.accentSoft], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: 34)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(voice.name).font(.headline).foregroundStyle(Theme.ink)
+                        Text("\(Self.quality(voice.quality)) · \(Self.accent(voice.language))").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if selected { Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(Theme.accent) }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button(action: preview) {
+                Image(systemName: playing ? "stop.fill" : "play.fill").font(.footnote)
+                    .foregroundStyle(selected ? .white : Theme.accentDeep)
+                    .frame(width: 34, height: 34)
+                    .background(selected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.lavender), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(playing ? "Stop preview" : "Preview \(voice.name)")
+        }
+        .padding(.horizontal, 12).padding(.vertical, 12)
+        .background(selected ? AnyShapeStyle(Theme.lavender.opacity(0.75)) : AnyShapeStyle(Color.clear),
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .sensoryFeedback(.selection, trigger: selected)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    static func quality(_ q: VoiceDescriptor.Quality) -> String {
+        switch q { case .premium: "Premium"; case .enhanced: "Enhanced"; default: "Standard" }
+    }
+
+    static func accent(_ language: String) -> String {
+        Locale.current.localizedString(forIdentifier: language) ?? language
     }
 }
 
@@ -335,69 +458,20 @@ struct PermissionRow: View {
     }
 }
 
-/// Lists installed English voices, female first and best quality first, with a preview button.
-struct VoicePickerView: View {
-    @Environment(AppSettings.self) private var settings
-    @State private var previewer = VoicePreviewer()
-
-    private var voices: [VoiceDescriptor] {
-        SystemVoiceCatalog.installed()
-            .filter { $0.language.hasPrefix("en") && !$0.isNovelty && !$0.isPersonalVoice }
-            .sorted { ($0.isFemale ? 0 : 1, -$0.quality.rawValue, $0.name) < ($1.isFemale ? 0 : 1, -$1.quality.rawValue, $1.name) }
-    }
-
-    var body: some View {
-        List {
-            Section {
-                ForEach(voices, id: \.identifier) { v in
-                    HStack {
-                        Button {
-                            settings.voiceIdentifier = v.identifier
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(v.name)
-                                    Text("\(v.language) · \(Self.quality(v.quality))\(v.isFemale ? " · female" : "")")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if settings.resolvedVoice().identifier == v.identifier { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        Button { Task { await previewer.preview(v.identifier, rate: settings.speechRate) } } label: {
-                            Image(systemName: previewer.playing == v.identifier ? "stop.circle" : "play.circle").font(.title3)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Preview \(v.name)")
-                    }
-                }
-            } footer: {
-                Text("For the most natural sound, download an Enhanced or Premium voice: on iPhone, Settings → Accessibility → Spoken Content → Voices → English; on Mac, System Settings → Accessibility → Spoken Content → System Voice → Manage Voices. Downloads come from Apple and are free.")
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .navigationTitle("Voice")
-        .onDisappear { Task { await previewer.stop() } }
-    }
-
-    static func quality(_ q: VoiceDescriptor.Quality) -> String {
-        switch q { case .premium: "Premium"; case .enhanced: "Enhanced"; default: "Standard" }
-    }
-}
-
 @MainActor @Observable
 final class VoicePreviewer {
     private(set) var playing: String?
     private var speaker: SystemSpeaker?
 
-    func preview(_ id: String, rate: Double) async {
+    func preview(_ id: String, settings: AppSettings) async {
         let wasPlaying = playing
         await stop()
         guard wasPlaying != id else { return }
-        let s = SystemSpeaker(voiceIdentifier: id, rateScale: rate)
+        let s = SystemSpeaker(voiceIdentifier: id, rateScale: settings.speechRate * settings.speakingStyle.rateScale,
+                              sentencePause: settings.speakingStyle.sentencePause)
         speaker = s; playing = id
-        _ = await s.speak("Hi, I'm LYRA. Your next meeting starts at ten, and you have one important career update.")
+        let name = settings.preferredName.trimmingCharacters(in: .whitespaces)
+        _ = await s.speak("Hi\(name.isEmpty ? "" : " \(name)"), I'm LYRA. Your next meeting starts at ten. You also have one important career update.")
         if speaker === s { speaker = nil; playing = nil }
     }
 
