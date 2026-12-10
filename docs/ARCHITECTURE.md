@@ -67,7 +67,7 @@ flowchart TD
     C -->|no| X
     C -->|yes| D{Gate free?}
     D -->|busy| X
-    D -->|yes| E[Model fills typed struct]
+    D -->|yes| E[Model call]
     E --> F{Grounded?}
     F -->|no| X
     F -->|yes| G{Valid plan?}
