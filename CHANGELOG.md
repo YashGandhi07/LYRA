@@ -4,6 +4,21 @@ Versions follow semantic versioning. Until 1.0.0, minor versions can change beha
 There is no tagged release yet: the first release will be made after the app has been verified on a physical iPhone.
 
 ## [Unreleased]: 0.1.0 (prototype, Mac-verified)
+### Changed (v2 design)
+- New visual design: cream, pink, lavender and plum surfaces, a Home sky that follows the time of day (sunrise,
+  daylight, sunset, night), frosted cards, the flowing LYRA wave mark and a plum voice orb. Light and dark modes.
+- Four tabs as in the design: Home, Chat, Automations, Insights (Sentinel). Briefing and Settings open from Home;
+  Siri's briefing intent routes there.
+- New app icon (the wave on plum), drawn by `scripts/make-app-icon.swift`; launch and accent colours updated.
+- The answered-alarm screen uses the night style. It keeps "LYRA alarm" wording rather than the design's "Incoming
+  LYRA Call", because `CallPresentation` forbids phone-call language.
+### Added (v2 design)
+- Automations tab: morning briefing, job alerts, interview practice, study and focus reminders, and the wake-up alarm.
+  Reminders are local notifications; job alerts respect their toggle (`Routines`, tested).
+- Speaking style setting (conversational, relaxed, clear): replies are spoken sentence by sentence with short pauses.
+### Docs
+- README rewritten; architecture, testing strategy and an iPhone install guide in `docs/`; real Simulator screenshots.
+  `ARCHITECTURE.md`, `TEACHING.md` and `PROTOTYPE_NOTES.md` (now `DEVELOPMENT_LOG.md`) moved into `docs/`.
 ### Fixed (found on a physical iPhone and in CI)
 - The app crashed when iOS answered the speech-permission prompt: the callback arrives on a background queue but
   inherited the main actor. It now runs in a nonisolated helper.
