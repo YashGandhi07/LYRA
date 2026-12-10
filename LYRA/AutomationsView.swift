@@ -108,7 +108,8 @@ private struct AutomationRow: View {
                             Text(a.title).font(.headline).foregroundStyle(Theme.ink)
                             detail
                         }
-                        Spacer(minLength: 4)
+                        // Full width instead of a Spacer: a Spacer would take half the spare room and wrap the text early.
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                     }
                     .contentShape(Rectangle())
@@ -117,6 +118,7 @@ private struct AutomationRow: View {
                 Toggle(a.title, isOn: Binding(get: { model.isOn(a) }, set: { v in Task { await model.set(a, on: v) } }))
                     .labelsHidden()
                     .tint(Theme.accent)
+                    .fixedSize()
             }
             if let note = model.notes[a] { Text(note).font(.caption).foregroundStyle(Theme.urgent).padding(.leading, 58) }
         }
