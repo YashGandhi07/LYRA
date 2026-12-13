@@ -312,6 +312,15 @@ struct SilenceEndpointerTests {
         #expect(d.contains(.noSpeech) && !e.heardSpeech)
     }
 
+    /// Found in a call test: a caller already talking in the first frame was taken as background noise, so the
+    /// turn never ended until the time limit.
+    @Test func speechFromTheFirstFrameStillEnds() {
+        var e = SilenceEndpointer(trailingSilence: 1.0, noSpeechTimeout: 7)
+        let d = Self.run(&e, Array(repeating: 0.08, count: 15) + Array(repeating: 0.002, count: 12))
+        #expect(e.heardSpeech)
+        #expect(d.firstIndex(of: .endOfSpeech) == 24)                       // 10 quiet buffers after the speech
+    }
+
     @Test func invalidInputIsIgnored() {
         var e = SilenceEndpointer()
         #expect(e.feed(rms: .nan, seconds: 0.1) == .keepListening)
