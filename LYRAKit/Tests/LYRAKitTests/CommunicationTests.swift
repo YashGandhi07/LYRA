@@ -42,6 +42,12 @@ struct CallLifecycleTests {
         #expect(run([.incomingRing, .authenticated]) == .ringing)                      // can't skip answering
     }
 
+    @Test func liveStatesShowTheCallScreen() {
+        let live: [CallState] = [.dialing, .ringing, .authenticating, .active]
+        let notLive: [CallState] = [.idle, .ended(.remoteHangUp)]
+        #expect(live.filter { $0.isLive }.count == 4 && notLive.filter { $0.isLive }.isEmpty)
+    }
+
     @Test func microphoneOnlyWhileActive() {
         let all: [CallState] = [.idle, .dialing, .ringing, .authenticating, .active, .ended(.localHangUp)]
         #expect(all.filter(CallMachine.microphoneAllowed) == [.active])

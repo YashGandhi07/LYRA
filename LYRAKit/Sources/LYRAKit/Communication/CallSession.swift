@@ -20,6 +20,9 @@ public enum CallState: Sendable, Equatable {
     case authenticating           // both sides prove they hold the pairing key
     case active                   // two-way audio
     case ended(CallEndReason)
+
+    /// Whether a call screen should be showing.
+    public var isLive: Bool { self == .dialing || self == .ringing || self == .authenticating || self == .active }
 }
 
 public enum CallEvent: Sendable, Equatable {

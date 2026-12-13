@@ -83,6 +83,14 @@ struct ChatView: View {
                         .disabled(model.messages.isEmpty)
                         .accessibilityLabel("New chat (forgets this one)")
                 }
+                #if os(iOS)
+                if LYRACallClient.shared.isPaired {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { LYRACallClient.shared.call() } label: { Image(systemName: "phone") }
+                            .accessibilityLabel("Call LYRA on your Mac")
+                    }
+                }
+                #endif
             }
         }
     }

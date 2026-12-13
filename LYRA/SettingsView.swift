@@ -120,6 +120,7 @@ struct SettingsView: View {
                 row("person", "Personalisation", value: settings.displayName.isEmpty ? nil : settings.displayName) { PersonalizationView() }
                 row("cloud.sun", "Weather", value: weather.isEnabled ? "On" : "Off") { WeatherSettingsView() }
                 row("bell", "Notifications & Alerts") { AlertsSettingsView() }
+                row("phone", "Calls") { CallsSettingsView() }
                 row("mic.badge.plus", "Siri & Shortcuts") { IntegrationsView() }
                 row("checkmark.shield", "Privacy & Permissions") { PermissionsView(talk: talk, call: call) }
                 row("lock", "Your Data") { PrivacyView(talk: talk) }

@@ -139,6 +139,9 @@ public struct JitterBuffer: Sendable {
     private var nextSequence: UInt32?
     public init() {}
 
+    /// Frames waiting to be played.
+    public var count: Int { frames.count }
+
     public mutating func insert(sequence: UInt32, pcm: Data) {
         if let n = nextSequence, sequence < n { return }               // too late
         frames[sequence] = pcm

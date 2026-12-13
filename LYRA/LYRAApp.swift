@@ -60,6 +60,13 @@ struct RootView: View {
             }
         }
         .voiceCover(isPresented: $router.voiceOpen) { VoiceView(model: talk) }
+        #if os(iOS)
+        .fullScreenCover(isPresented: Binding(get: { LYRACallClient.shared.state.isLive }, set: { if !$0 { LYRACallClient.shared.hangUp() } })) {
+            LiveCallView()
+        }
+        // Phone → Recents → LYRA: calling back starts a new LYRA call.
+        .onContinueUserActivity("INStartCallIntent") { _ in LYRACallClient.shared.call() }
+        #endif
         .sheet(isPresented: Binding(get: { call.inCall }, set: { if !$0 { Task { await call.hangUp() } } })) {
             CallView(model: call)
         }
