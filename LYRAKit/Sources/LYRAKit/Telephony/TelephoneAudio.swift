@@ -103,24 +103,27 @@ public struct RTPPacket: Sendable, Equatable {
     }
 }
 
-/// SDP offer and answer (RFC 4566, RFC 3264), audio only, μ-law plus DTMF events.
+/// SDP offer and answer (RFC 4566, RFC 3264), audio only, μ-law plus DTMF events. `secure` means RTP/SAVP: SRTP
+/// with the keys in `crypto` (SDES). Only the first audio stream is read.
 public struct SDPSession: Sendable, Equatable {
     public var address: String
     public var port: Int
     public var payloadTypes: [Int]
-    public var secure: Bool                       // RTP/SAVP with SDES keys: required before real calls
+    public var secure: Bool
+    public var crypto: [SDESCrypto]               // only lines LYRA supports; others are ignored
 
-    public init(address: String, port: Int, payloadTypes: [Int] = [0, 101], secure: Bool = false) {
-        self.address = address; self.port = port; self.payloadTypes = payloadTypes; self.secure = secure
+    public init(address: String, port: Int, payloadTypes: [Int] = [0, 101], secure: Bool = false, crypto: [SDESCrypto] = []) {
+        self.address = address; self.port = port; self.payloadTypes = payloadTypes; self.secure = secure; self.crypto = crypto
     }
 
     public func encoded(sessionID: UInt64) -> Data {
         let profile = secure ? "RTP/SAVP" : "RTP/AVP"
-        let lines = [
+        var lines = [
             "v=0", "o=lyra \(sessionID) \(sessionID) IN IP4 \(address)", "s=LYRA", "c=IN IP4 \(address)", "t=0 0",
             "m=audio \(port) \(profile) \(payloadTypes.map(String.init).joined(separator: " "))",
             "a=rtpmap:0 PCMU/8000", "a=rtpmap:101 telephone-event/8000", "a=fmtp:101 0-15", "a=ptime:20", "a=sendrecv",
         ]
+        if secure { lines += crypto.map { "a=crypto:\($0.attribute)" } }
         return Data((lines.joined(separator: "\r\n") + "\r\n").utf8)
     }
 
@@ -128,6 +131,7 @@ public struct SDPSession: Sendable, Equatable {
     public static func parse(_ data: Data) -> SDPSession? {
         guard data.count <= 4_096, let text = String(data: data, encoding: .utf8) else { return nil }
         var sessionAddress: String?, mediaAddress: String?, port: Int?, types: [Int] = [], secure = false, inAudio = false
+        var crypto: [SDESCrypto] = []
         for raw in text.split(whereSeparator: \.isNewline) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("m=") {
@@ -140,12 +144,18 @@ public struct SDPSession: Sendable, Equatable {
             } else if line.hasPrefix("c=IN IP4 ") {
                 let a = String(line.dropFirst(9)).split(separator: "/").first.map(String.init)
                 if inAudio { mediaAddress = a } else { sessionAddress = a }
+            } else if inAudio, port != nil, line.hasPrefix("a=crypto:"), crypto.count < 8,
+                      let c = SDESCrypto.parse(String(line.dropFirst("a=crypto:".count))) {
+                crypto.append(c)
             }
         }
         guard let port, let address = mediaAddress ?? sessionAddress, !types.isEmpty else { return nil }
-        return SDPSession(address: address, port: port, payloadTypes: types, secure: secure)
+        return SDPSession(address: address, port: port, payloadTypes: types, secure: secure, crypto: secure ? crypto : [])
     }
 
     /// LYRA speaks only μ-law. Port 0 means the stream was refused.
     public var acceptsPCMU: Bool { port > 0 && payloadTypes.contains(0) }
+
+    /// Usable SRTP: RTP/SAVP with a key LYRA supports.
+    public var usableCrypto: SDESCrypto? { secure ? crypto.first : nil }
 }

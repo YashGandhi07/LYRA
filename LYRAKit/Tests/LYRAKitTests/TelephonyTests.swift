@@ -11,6 +11,8 @@ private let config = TelephonyConfiguration(registrar: "sip.example-carrier.test
                                             lyraNumber: lyra, approvedNumber: owner, ownerName: "Sam")
 private let local = SIPLocalEndpoint(host: "192.168.1.20", port: 50_601, mediaHost: "192.168.1.20", mediaPort: 40_000)
 private let password = "correct horse battery staple"
+private let carrierKey = SRTPMasterKey(key: Array(repeating: 0x11, count: 16), salt: Array(repeating: 0x22, count: 14))!
+private let carrierMedia = SDPSession(address: "203.0.113.9", port: 30_000, secure: true, crypto: [SDESCrypto(tag: 1, key: carrierKey)])
 
 private func counter() -> SIPRandom {
     final class Box: @unchecked Sendable { var n: UInt64 = 1_000 }
@@ -47,7 +49,7 @@ struct SimulatedCarrier {
             .response(to: c, method: method, uri: uri, cnonce: cnonce, nonceCount: nc)
         return p["response"] == expected && p["username"] == config.username
     }
-    func invite(from caller: String, sdp: SDPSession = SDPSession(address: "203.0.113.9", port: 30_000)) -> SIPMessage {
+    func invite(from caller: String, sdp: SDPSession = carrierMedia) -> SIPMessage {
         var m = SIPMessage(.request(method: "INVITE", uri: "sip:100001_lyra@192.168.1.20:50601;transport=tls"), headers: [
             .init("Via", "SIP/2.0/TLS 203.0.113.5:5061;branch=z9hG4bKcarrier1"), .init("Max-Forwards", "69"),
             .init("From", "<sip:\(caller)@sip.example-carrier.test>;tag=pstn1"),
@@ -166,7 +168,7 @@ struct TelephoneAudioTests {
 
     @Test func sdpOfferAnswer() throws {
         let s = try #require(SDPSession.parse(SDPSession(address: "198.51.100.7", port: 31_000).encoded(sessionID: 9)))
-        #expect(s.address == "198.51.100.7" && s.port == 31_000 && s.acceptsPCMU && !s.secure)
+        #expect(s.address == "198.51.100.7" && s.port == 31_000 && s.acceptsPCMU && !s.secure && s.usableCrypto == nil)
         let g729 = "v=0\r\nc=IN IP4 1.2.3.4\r\nm=audio 4000 RTP/AVP 18\r\n"
         #expect(SDPSession.parse(Data(g729.utf8))?.acceptsPCMU == false)
         #expect(SDPSession.parse(Data("v=0\r\n".utf8)) == nil)
@@ -263,7 +265,10 @@ struct SimulatedCarrierTests {
         guard case .send(let ok) = events.first, case .mediaReady(let media) = events.last else { Issue.record("no answer"); return }
         let wired = try wire(ok)
         #expect(wired.statusCode == 200 && SIPMessage.tag(in: wired.header("To")!) != nil)
-        #expect(SDPSession.parse(wired.body)?.port == local.mediaPort && media.port == 30_000)
+        let answer = try #require(SDPSession.parse(wired.body))
+        #expect(answer.port == local.mediaPort && answer.secure && answer.usableCrypto?.tag == 1)
+        #expect(media.remote.port == 30_000 && media.receiveKey == carrierKey && media.sendKey == answer.usableCrypto?.key)
+        #expect(media.sendKey != carrierKey)
         #expect(call.state == .active && !call.trust.allowsPersonalData)
 
         let verifier = try #require(PassphraseVerifier.make(phrase: "purple elephant seven rivers", salt: Data(repeating: 1, count: 16)))
@@ -298,8 +303,11 @@ struct SimulatedCarrierTests {
         let spoofFree = SIPCall.incoming(carrier.invite(from: "anonymous"), config: config, local: local, busy: false)
         #expect(spoofFree.replies.map(\.statusCode) == [603])
         #expect(SIPCall.incoming(carrier.invite(from: "14165550142"), config: config, local: local, busy: true).replies.map(\.statusCode) == [486])
-        let srtpOnly = carrier.invite(from: "14165550142", sdp: SDPSession(address: "203.0.113.9", port: 30_000, secure: true))
-        #expect(SIPCall.incoming(srtpOnly, config: config, local: local, busy: false).replies.map(\.statusCode) == [488])
+        // Unencrypted audio, or SRTP without a key LYRA supports, is refused: no silent downgrade.
+        let plain = carrier.invite(from: "14165550142", sdp: SDPSession(address: "203.0.113.9", port: 30_000))
+        #expect(SIPCall.incoming(plain, config: config, local: local, busy: false).replies.map(\.statusCode) == [488])
+        let keyless = carrier.invite(from: "14165550142", sdp: SDPSession(address: "203.0.113.9", port: 30_000, secure: true))
+        #expect(SIPCall.incoming(keyless, config: config, local: local, busy: false).replies.map(\.statusCode) == [488])
         var garbage = carrier.invite(from: "14165550142"); garbage.headers.removeAll { $0.name == "Call-ID" }
         #expect(SIPCall.incoming(garbage, config: config, local: local, busy: false).replies.isEmpty)
     }
@@ -317,7 +325,8 @@ struct SimulatedCarrierTests {
         let result = SIPCall.outgoing(to: "+1 416 555 0142", config: config, credentials: creds, local: local, random: counter())
         guard case .success(var (call, invite)) = result else { Issue.record("refused"); return }
         let first = try wire(invite)
-        #expect(first.method == "INVITE" && first.header("From")!.contains("LYRA") && SDPSession.parse(first.body)?.acceptsPCMU == true)
+        let offer = try #require(SDPSession.parse(first.body))
+        #expect(first.method == "INVITE" && first.header("From")!.contains("LYRA") && offer.acceptsPCMU && offer.usableCrypto?.tag == 1)
         if case .request(_, let uri) = first.start { #expect(uri.hasPrefix("sip:14165550142@")) }
 
         let challenged = call.handle(try wire(carrier.challenge(first, code: 407)))
@@ -330,10 +339,11 @@ struct SimulatedCarrierTests {
         #expect(call.state == .ringing)
         var ok = SIPHeaders.response(to: retry, code: 200, reason: "OK", toTag: "owner")
         ok.set("Contact", "<sip:14165550142@203.0.113.5:5061;transport=tls>")
-        ok.body = SDPSession(address: "203.0.113.9", port: 31_234).encoded(sessionID: 5)
+        ok.body = SDPSession(address: "203.0.113.9", port: 31_234, secure: true, crypto: [SDESCrypto(tag: 1, key: carrierKey)]).encoded(sessionID: 5)
         let answered = call.handle(try wire(ok))
         guard case .send(let ack2) = answered.first, case .mediaReady(let media) = answered.last else { Issue.record("not answered"); return }
-        #expect(ack2.method == "ACK" && ack2.cseq?.method == "ACK" && media.port == 31_234 && call.state == .active)
+        #expect(ack2.method == "ACK" && ack2.cseq?.method == "ACK" && media.remote.port == 31_234 && call.state == .active)
+        #expect(media.receiveKey == carrierKey && media.sendKey == offer.usableCrypto?.key)
         #expect(call.trust == .claimedOwner)                    // answering the phone doesn't prove who answered
 
         let ended = call.hangUp()
@@ -381,5 +391,368 @@ struct SimulatedCarrierTests {
         let decoded = received.flatMap { MuLaw.decode($0.payload) }
         let maxError = zip(decoded, narrow).map { abs(Int($0) - Int($1)) }.max() ?? 0
         #expect(maxError < 400)                               // μ-law step size at this level
+    }
+}
+
+@Suite("SRTP and SDES")
+struct SRTPTests {
+    static let rfcMaster = SRTPMasterKey(key: hex("E1F97A0D3E018BE0D64FA32C06DE4139"), salt: hex("0EC675AD498AFEEBB6960B3AABE6"))!
+
+    static func hex(_ s: String) -> [UInt8] {
+        var out: [UInt8] = [], i = s.startIndex
+        while i < s.endIndex { let j = s.index(i, offsetBy: 2); out.append(UInt8(s[i..<j], radix: 16)!); i = j }
+        return out
+    }
+
+    @Test func aesCounterModeMatchesRFC3711AppendixB2() {
+        let ks = AESCounterMode.keystream(key: Self.hex("2B7E151628AED2A6ABF7158809CF4F3C"),
+                                          iv: Self.hex("F0F1F2F3F4F5F6F7F8F9FAFBFCFD0000"), length: 48)
+        #expect(ks == Self.hex("E03EAD0935C95E80E166B16DD92B4EB4D23513162B02D0F72A43A2FE4A5F97AB41E95B3BB0A2E8DD477901E4FCA894C0"))
+    }
+
+    @Test func keyDerivationMatchesRFC3711AppendixB3() {
+        let k = SRTPSessionKeys(Self.rfcMaster)
+        #expect(k.cipher == Self.hex("C61E7A93744F39EE10734AFE3FF7A087"))
+        #expect(k.salt == Self.hex("30CBBC08863D8C85D49DB34A9AE1"))
+        #expect(k.auth == Self.hex("CEBE321F6FF7716B6FD4AB49AF256A156D38BAA4"))
+    }
+
+    /// Expected packets computed independently with OpenSSL (AES) and Python's hmac module from the same keys.
+    @Test func protectedPacketsMatchAnIndependentImplementation() throws {
+        var tx = SRTPContext(Self.rfcMaster)
+        let p1 = RTPPacket(sequence: 0x1234, timestamp: 0xDECA_FBAD, ssrc: 0xCAFE_BABE, payload: Data(0..<40))
+        #expect(tx.protect(p1) == Data(Self.hex("80001234decafbadcafebabee5ff75e44837d5742f0673b5333b81a68f0181f1a158b29c49be2d2fb372932154c24544a8470ccc9a5420df81ad39d0185e")))
+
+        var wrap = SRTPContext(Self.rfcMaster)                // sequence wraps: the rollover counter becomes 1
+        _ = wrap.protect(RTPPacket(sequence: 0xFFFF, timestamp: 0, ssrc: 0xCAFE_BABE, payload: Data([1])))
+        let p2 = RTPPacket(sequence: 1, timestamp: 0xDECA_FBAD, ssrc: 0xCAFE_BABE, payload: Data(repeating: 0xFF, count: 20))
+        #expect(wrap.protect(p2) == Data(Self.hex("80000001decafbadcafebabee2a5a4f00cf66cf8697b01f83132e6082db822ce39fdec6cd94d7ae6331c")))
+
+        var rx = SRTPContext(Self.rfcMaster), tx2 = SRTPContext(Self.rfcMaster)
+        #expect(try rx.unprotect(tx2.protect(p1)) == p1)
+    }
+
+    @Test func tamperingAndWrongKeysAreRejected() throws {
+        var tx = SRTPContext(Self.rfcMaster)
+        let wire = [UInt8](tx.protect(RTPPacket(sequence: 7, timestamp: 1, ssrc: 9, payload: Data(repeating: 0xAA, count: 160))))
+        for i in [1, 3, 12, 100, wire.count - 1] {
+            var bad = wire; bad[i] ^= 0x01
+            var rx = SRTPContext(Self.rfcMaster)
+            #expect(throws: SRTPContext.Failure.authentication) { try rx.unprotect(Data(bad)) }
+        }
+        var other = SRTPContext(SRTPMasterKey(key: Array(repeating: 1, count: 16), salt: Array(repeating: 2, count: 14))!)
+        #expect(throws: SRTPContext.Failure.authentication) { try other.unprotect(Data(wire)) }
+        var rx = SRTPContext(Self.rfcMaster)
+        #expect(throws: SRTPContext.Failure.tooShort) { try rx.unprotect(Data(wire.prefix(15))) }
+        #expect(try rx.unprotect(Data(wire)).payload == Data(repeating: 0xAA, count: 160))   // failures changed nothing
+    }
+
+    @Test func replaysAndOldPacketsAreRejectedButReorderingIsFine() throws {
+        var tx = SRTPContext(Self.rfcMaster), rx = SRTPContext(Self.rfcMaster)
+        let packets = (0..<200).map { tx.protect(RTPPacket(sequence: UInt16($0), timestamp: UInt32($0) * 160, ssrc: 5, payload: Data([UInt8($0 & 0xFF)]))) }
+        _ = try rx.unprotect(packets[10])
+        _ = try rx.unprotect(packets[12])
+        #expect(try rx.unprotect(packets[11]).sequence == 11)                 // late but inside the window
+        #expect(throws: SRTPContext.Failure.replay) { try rx.unprotect(packets[11]) }
+        #expect(throws: SRTPContext.Failure.replay) { try rx.unprotect(packets[12]) }
+        _ = try rx.unprotect(packets[150])
+        #expect(throws: SRTPContext.Failure.replay) { try rx.unprotect(packets[20]) }  // older than 64 packets
+        #expect(try rx.unprotect(packets[100]).sequence == 100)               // inside the window
+    }
+
+    @Test func receiverFollowsSequenceWrap() throws {
+        // Protected in sending order, delivered slightly out of order across the wrap.
+        var tx = SRTPContext(Self.rfcMaster), rx = SRTPContext(Self.rfcMaster)
+        var sent: [UInt16: Data] = [:]
+        for seq in Array(UInt16(65_530)...65_535) + Array(UInt16(0)...9) {
+            sent[seq] = tx.protect(RTPPacket(sequence: seq, timestamp: 0, ssrc: 1, payload: Data([UInt8(seq & 0xFF)])))
+        }
+        for seq in [UInt16(65_530), 65_535, 0, 3, 65_534, 9, 1] {
+            #expect(try rx.unprotect(sent[seq]!).sequence == seq, "\(seq)")
+        }
+    }
+
+    @Test func newStreamsAreCapped() throws {
+        var rx = SRTPContext(Self.rfcMaster)
+        for ssrc in UInt32(1)...4 {
+            var tx = SRTPContext(Self.rfcMaster)
+            _ = try rx.unprotect(tx.protect(RTPPacket(sequence: 1, timestamp: 0, ssrc: ssrc, payload: Data([1]))))
+        }
+        var tx = SRTPContext(Self.rfcMaster)
+        #expect(throws: SRTPContext.Failure.tooManyStreams) { try rx.unprotect(tx.protect(RTPPacket(sequence: 1, timestamp: 0, ssrc: 99, payload: Data([1])))) }
+    }
+
+    @Test func sdesLinesAreStrict() throws {
+        let key = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVoxMjM0"
+        #expect(SDESCrypto.parse("1 AES_CM_128_HMAC_SHA1_80 inline:\(key)")?.tag == 1)
+        #expect(SDESCrypto.parse("2 AES_CM_128_HMAC_SHA1_80 inline:\(key)|2^31")?.tag == 2)
+        for bad in ["1 AES_CM_128_HMAC_SHA1_32 inline:\(key)", "1 AES_CM_128_HMAC_SHA1_80 inline:\(key)|2^20|1:4",
+                    "1 AES_CM_128_HMAC_SHA1_80 inline:\(key) UNENCRYPTED_SRTP", "1 AES_CM_128_HMAC_SHA1_80 inline:QUJD",
+                    "1 AES_CM_128_HMAC_SHA1_80 \(key)", "x AES_CM_128_HMAC_SHA1_80 inline:\(key)", "1 F8_128_HMAC_SHA1_80 inline:\(key)"] {
+            #expect(SDESCrypto.parse(bad) == nil, "\(bad)")
+        }
+        let k = try #require(SRTPMasterKey(inline: key))
+        #expect(k.inline == key && !"\(k)".contains(key) && !"\(SDESCrypto(tag: 1, key: k))".contains(key))
+        let sdp = SDPSession(address: "1.2.3.4", port: 4_000, secure: true, crypto: [SDESCrypto(tag: 3, key: k)])
+        #expect(SDPSession.parse(sdp.encoded(sessionID: 1)) == sdp)
+    }
+
+    @Test func repeatedInviteGetsTheSameAnswerAndReInvitesAreRefused() throws {
+        let carrier = SimulatedCarrier()
+        let invite = carrier.invite(from: "14165550142")
+        var call = try #require(SIPCall.incoming(invite, config: config, local: local, busy: false).call)
+        #expect(call.handle(invite).first.flatMap { if case .send(let m) = $0 { m.statusCode } else { nil } } == 180)
+        guard case .send(let ok) = call.answer().first else { Issue.record("no answer"); return }
+        #expect(call.handle(invite) == [.send(ok)])
+        var reinvite = invite; reinvite.set("CSeq", "2 INVITE")
+        #expect(call.handle(reinvite).first.flatMap { if case .send(let m) = $0 { m.statusCode } else { nil } } == 488)
+        #expect(call.state == .active)
+    }
+
+    @Test func outboundCallRefusesAnUnencryptedAnswer() throws {
+        let creds = DigestCredentials(username: config.username, password: password)
+        guard case .success(var (call, invite)) = SIPCall.outgoing(to: "4165550142", config: config, credentials: creds, local: local) else { return }
+        var ok = SIPHeaders.response(to: invite, code: 200, reason: "OK", toTag: "o")
+        ok.body = SDPSession(address: "203.0.113.9", port: 31_234).encoded(sessionID: 5)
+        let events = call.handle(ok)
+        #expect(events.last == .ended(.connectionLost) && call.media == nil)
+        #expect(events.contains { if case .send(let m) = $0 { m.method == "BYE" } else { false } })
+    }
+
+    @Test func mediaRoundTripsBetweenLYRAAndTheCarrier() throws {
+        let carrier = SimulatedCarrier()
+        var call = try #require(SIPCall.incoming(carrier.invite(from: "14165550142"), config: config, local: local, busy: false).call)
+        guard case .mediaReady(let plan) = call.answer().last else { Issue.record("no media"); return }
+        // LYRA → carrier: protected with LYRA's key, which the carrier learned from the 200 OK.
+        var lyraTx = SRTPContext(plan.sendKey), carrierRx = SRTPContext(plan.sendKey)
+        var carrierTx = SRTPContext(carrierKey), lyraRx = SRTPContext(plan.receiveKey)
+        let voice = MuLaw.encode(TelephoneResampler.downsample((0..<320).map { Int16(5_000 * sin(Double($0) * 0.2)) }))
+        let out = RTPPacket(sequence: 1, timestamp: 160, ssrc: 77, payload: voice)
+        let wire = lyraTx.protect(out)
+        #expect(wire.range(of: voice) == nil)                                  // the audio isn't visible on the wire
+        #expect(try carrierRx.unprotect(wire) == out)
+        let back = RTPPacket(sequence: 9, timestamp: 0, ssrc: 88, payload: voice)
+        #expect(try lyraRx.unprotect(carrierTx.protect(back)) == back)
+    }
+}
+
+@Suite("Telephone line")
+struct TelephoneLineTests {
+    static let verifier = PassphraseVerifier.make(phrase: "purple elephant seven rivers", salt: Data(repeating: 3, count: 16), iterations: 10_000)!
+    let carrier = SimulatedCarrier()
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func line(verifier: PassphraseVerifier? = TelephoneLineTests.verifier, guardState: VerificationGuard = .init()) throws -> TelephoneLine {
+        var l = TelephoneLine(config: config, credentials: DigestCredentials(username: config.username, password: password),
+                              local: local, verifier: verifier, verification: guardState, random: counter())
+        guard case .send(let reg) = l.start().first else { throw CancellationError() }
+        guard case .send(let auth) = l.receive(carrier.challenge(try wire(reg)), now: t0).first else { throw CancellationError() }
+        #expect(carrier.accepts(try wire(auth)))
+        var ok = SIPHeaders.response(to: auth, code: 200, reason: "OK", toTag: "c"); ok.set("Expires", "600")
+        #expect(l.receive(ok, now: t0) == [.registered(refreshAfterSeconds: 480)] && l.registered)
+        return l
+    }
+
+    func says(_ e: [TelephoneLineEvent]) -> [String] { e.compactMap { if case .say(let s) = $0 { s } else { nil } } }
+    func sent(_ e: [TelephoneLineEvent]) -> [SIPMessage] { e.compactMap { if case .send(let m) = $0 { m } else { nil } } }
+
+    @Test func pbkdf2MatchesReferenceVectors() {
+        #expect(PassphraseVerifier.hash("password", salt: Data("salt".utf8), iterations: 1) ==
+                Data(SRTPTests.hex("120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b")))
+        #expect(PassphraseVerifier.hash("password", salt: Data("salt".utf8), iterations: 4_096) ==
+                Data(SRTPTests.hex("c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a")))
+        let real = PassphraseVerifier.make(phrase: "three good words", salt: Data(repeating: 9, count: 16))!
+        #expect(real.iterations == 600_000 && real.matches("Three good words."))
+        #expect(PassphraseVerifier.make(phrase: "three good words", salt: Data(repeating: 9, count: 16), iterations: 1_000) == nil)
+    }
+
+    @Test func ownerCallsVerifiesAndTalks() throws {
+        var l = try line()
+        let e = l.receive(carrier.invite(from: "14165550142"), now: t0)
+        #expect(sent(e).map(\.statusCode) == [100, 180, 200])
+        #expect(e.contains { if case .startMedia = $0 { true } else { false } } && l.stage == .verifying)
+        #expect(says(e) == [TelephoneScript.ownerCallGreeting])
+        #expect(l.heard("what's on my schedule", now: t0) == [.say(TelephoneScript.tryAgain)])     // not passed to the model
+        let v = l.heard("Purple elephant, seven rivers.", now: t0)
+        #expect(v.last == .verified(purpose: nil) && l.personalDataAllowed)
+        #expect(l.heard("What's on my schedule?", now: t0) == [.converse("What's on my schedule?", personalDataAllowed: true)])
+    }
+
+    @Test func skippingGivesAConversationWithoutPersonalData() throws {
+        var l = try line()
+        _ = l.receive(carrier.invite(from: "14165550142"), now: t0)
+        #expect(says(l.heard("Skip.", now: t0)) == [TelephoneScript.skipped])
+        #expect(l.heard("Tell me a fun fact", now: t0) == [.converse("Tell me a fun fact", personalDataAllowed: false)])
+    }
+
+    @Test func withoutAPassphraseNothingPersonalIsEverAllowed() throws {
+        var l = try line(verifier: nil)
+        let e = l.receive(carrier.invite(from: "14165550142"), now: t0)
+        #expect(says(e) == [TelephoneScript.noPassphraseGreeting] && l.stage == .conversation)
+        #expect(l.heard("purple elephant seven rivers", now: t0) == [.converse("purple elephant seven rivers", personalDataAllowed: false)])
+    }
+
+    @Test func repeatedFailuresAcrossCallsPauseVerification() throws {
+        var l = try line()
+        var now = t0
+        for call in 0..<2 {
+            _ = l.receive(carrier.invite(from: "14165550142").withCallID("c\(call)"), now: now)
+            for _ in 0..<3 { _ = l.heard("wrong words here", now: now) }
+            _ = l.hangUp(now: now)
+            now += 60
+        }
+        #expect(l.verification.isPaused(now: now))                     // 6 failures in two calls
+        let e = l.receive(carrier.invite(from: "14165550142").withCallID("c9"), now: now)
+        #expect(says(e) == [TelephoneScript.verificationPausedGreeting])
+        #expect(l.heard("purple elephant seven rivers", now: now) == [.converse("purple elephant seven rivers", personalDataAllowed: false)])
+        #expect(!l.verification.isPaused(now: now + 3_601))
+    }
+
+    @Test func thirdWrongPassphraseEndsTheCallAfterSpeaking() throws {
+        var l = try line()
+        _ = l.receive(carrier.invite(from: "14165550142"), now: t0)
+        _ = l.heard("a b c", now: t0); _ = l.heard("d e f", now: t0)
+        #expect(l.heard("g h i", now: t0) == [.say(TelephoneScript.lockedOut), .endAfterSpeaking])
+        let end = l.hangUp(now: t0)
+        #expect(sent(end).first?.method == "BYE" && end.contains(.stopMedia) && end.last == .callEnded(.localHangUp, purpose: nil))
+        #expect(!l.inCall)
+    }
+
+    @Test func aSecondCallerGetsBusyAndStrangersAreDeclined() throws {
+        var l = try line()
+        _ = l.receive(carrier.invite(from: "14165550142"), now: t0)
+        #expect(sent(l.receive(carrier.invite(from: "14165550142").withCallID("other"), now: t0)).map(\.statusCode) == [486])
+        #expect(sent(l.receive(carrier.invite(from: "19055550100").withCallID("x"), now: t0)).map(\.statusCode) == [603])
+        #expect(l.stage == .verifying)                                  // the first call is untouched
+    }
+
+    @Test func lyraCallsAndExplainsOnlyAfterVerification() throws {
+        var l = try line()
+        let reason = CallReason(kind: .jobNews, urgency: .high, key: "msg-1")
+        guard case .success(let placed) = l.place(reason), let invite = sent(placed).first else { Issue.record("not placed"); return }
+        #expect(invite.method == "INVITE" && invite.start == .request(method: "INVITE", uri: "sip:14165550142@sip.example-carrier.test"))
+        var ok = SIPHeaders.response(to: invite, code: 200, reason: "OK", toTag: "o")
+        ok.body = carrierMedia.encoded(sessionID: 1)
+        let answered = l.receive(try wire(ok), now: t0)
+        #expect(sent(answered).first?.method == "ACK")
+        #expect(says(answered) == [TelephoneScript.outboundOpening(name: "Sam", reason: .jobNews)] && l.stage == .verifying)
+        let v = l.heard("purple elephant seven rivers", now: t0)
+        #expect(v.last == .verified(purpose: reason))
+        #expect(says(v).first?.contains("news about a job application") == true)
+    }
+
+    @Test func voicemailGetsNoMessageAndTheMissedCallCanBeReturned() throws {
+        var l = try line()
+        let reason = CallReason(kind: .deadline, urgency: .high, key: "d1")
+        guard case .success(let placed) = l.place(reason), let invite = sent(placed).first else { return }
+        var ok = SIPHeaders.response(to: invite, code: 200, reason: "OK", toTag: "o"); ok.body = carrierMedia.encoded(sessionID: 1)
+        _ = l.receive(ok, now: t0)
+        let vm = l.noResponse(now: t0)
+        #expect(sent(vm).first?.method == "BYE" && vm.last == .callEnded(.unanswered, purpose: reason))
+        #expect(l.callback?.reason == reason)
+
+        // The user calls back an hour later: LYRA says why it called only after the passphrase.
+        let back = l.receive(carrier.invite(from: "14165550142").withCallID("cb"), now: t0 + 3_600)
+        #expect(says(back) == [TelephoneScript.ownerCallGreeting])
+        let v = l.heard("purple elephant seven rivers", now: t0 + 3_600)
+        #expect(v.last == .verified(purpose: reason) && l.callback == nil)
+    }
+
+    @Test func callbackContextExpires() throws {
+        var l = try line()
+        let reason = CallReason(kind: .deadline, urgency: .high, key: "d2")
+        guard case .success(let placed) = l.place(reason), let invite = sent(placed).first else { return }
+        #expect(l.receive(SIPHeaders.response(to: invite, code: 480, reason: "Temporarily Unavailable", toTag: "o"), now: t0).last
+                == .callEnded(.unanswered, purpose: reason))
+        _ = l.receive(carrier.invite(from: "14165550142").withCallID("late"), now: t0 + 3 * 3_600)
+        #expect(l.heard("purple elephant seven rivers", now: t0 + 3 * 3_600).last == .verified(purpose: nil))
+    }
+
+    @Test func optOutWorksMidCallAndBeforeVerification() throws {
+        var l = try line()
+        _ = l.receive(carrier.invite(from: "14165550142"), now: t0)
+        #expect(l.heard("Please stop calling me", now: t0) == [.optedOut, .say(TelephoneScript.optedOut)])
+        for t in ["don't call me again", "No more calls.", "turn off the calls", "Stop LYRA's calls"] { #expect(TelephoneScript.isOptOut(t), "\(t)") }
+        for t in ["call me later", "stop the timer", "I don't call my mum enough"] { #expect(!TelephoneScript.isOptOut(t), "\(t)") }
+    }
+
+    @Test func placingNeedsRegistrationAndOneCallAtATime() throws {
+        var fresh = TelephoneLine(config: config, credentials: DigestCredentials(username: "u", password: "p"), local: local, verifier: nil)
+        #expect(fresh.place(CallReason(kind: .wakeUp, urgency: .high, key: "w")) == .failure(.notRegistered))
+        var l = try line()
+        _ = l.place(CallReason(kind: .wakeUp, urgency: .high, key: "w"))
+        #expect(l.place(CallReason(kind: .deadline, urgency: .high, key: "d")) == .failure(.busy))
+    }
+
+    @Test func strayRequestsAreAnsweredSafely() throws {
+        var l = try line()
+        var options = carrier.invite(from: "x").withCallID("ka"); options.start = .request(method: "OPTIONS", uri: "sip:x"); options.set("CSeq", "1 OPTIONS")
+        #expect(sent(l.receive(options, now: t0)).map(\.statusCode) == [200])
+        var bye = options; bye.start = .request(method: "BYE", uri: "sip:x"); bye.set("CSeq", "2 BYE")
+        #expect(sent(l.receive(bye, now: t0)).map(\.statusCode) == [481])
+    }
+
+    @Test func audioCrossesTheLineEncrypted() throws {
+        let key = SRTPMasterKey(key: Array(repeating: 5, count: 16), salt: Array(repeating: 6, count: 14))!
+        var sender = TelephoneMediaSender(key: key, random: counter())
+        var receiver = TelephoneMediaReceiver(key: key)
+        let voice: [Int16] = (0..<1_000).map { Int16(6_000 * sin(Double($0) * 0.15)) }
+        let packets = sender.packets(for: voice)
+        #expect(packets.count == 3)                                     // 960 samples sent, 40 wait for more
+        #expect(sender.packets(for: Array(repeating: 0, count: 280)).count == 1)
+        let heard = packets.flatMap { receiver.audio(from: $0) }
+        #expect(heard.count == 960 && receiver.accepted == 3)
+        #expect(receiver.audio(from: packets[0]).isEmpty && receiver.rejected == 1)   // a replay is dropped
+        var forged = [UInt8](packets[1]); forged[20] ^= 0xFF
+        #expect(receiver.audio(from: Data(forged)).isEmpty && receiver.rejected == 2)
+    }
+}
+
+private extension SIPMessage {
+    func withCallID(_ id: String) -> SIPMessage { var m = self; m.set("Call-ID", id); return m }
+}
+
+@Suite("Phone call actions")
+struct PhoneCallExecutorTests {
+    final class Flag: @unchecked Sendable { var on = false }
+
+    func session(_ flag: Flag, _ g: Scripted) -> DialogueSession {
+        DialogueSession(responder: DialogueTests.FakeResponder(["unused"]), pipeline: pipeline(g),
+                        executor: PhoneCallExecutor(inner: LiveExecutor { SampleData(day: Date(), calendar: .current) },
+                                                    personalAllowed: { flag.on }),
+                        gate: RequestGate())
+    }
+
+    @Test func scheduleOnlyAfterThePassphrase() async {
+        let flag = Flag()
+        let s = session(flag, .returns(.init(intent: .checkSchedule)))
+        #expect(await s.handle("What's on my schedule today?").text == PhoneCallExecutor.scheduleLocked)
+        flag.on = true
+        let r = await s.handle("What's on my schedule today?")
+        #expect(r.text != PhoneCallExecutor.scheduleLocked && r.text.lowercased().contains("sample"))
+    }
+
+    @Test func searchesAreExplainedNotPrepared() async {
+        let flag = Flag(); flag.on = true
+        let r = await session(flag, .returns(.init(intent: .searchWeb, searchTerm: "pasta"))).handle("Search for pasta recipes")
+        #expect(r.text == PhoneCallExecutor.noLinks && r.link == nil)
+    }
+}
+
+@Suite("Telephone storage")
+struct TelephoneStorageTests {
+    @Test func verifierRoundTripsAndDamagedEntriesAreRefused() throws {
+        let v = try #require(PassphraseVerifier.make(phrase: "purple elephant seven rivers", salt: Data(repeating: 4, count: 16), iterations: 10_000))
+        let back = try JSONDecoder().decode(PassphraseVerifier.self, from: JSONEncoder().encode(v))
+        #expect(back.matches("purple elephant seven rivers") && !back.matches("purple elephant"))
+        let weak = PassphraseVerifier(salt: Data(repeating: 4, count: 16), digest: v.digest, iterations: 1)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(PassphraseVerifier.self, from: JSONEncoder().encode(weak)) }
+        let short = PassphraseVerifier(salt: Data(count: 4), digest: v.digest, iterations: 10_000)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(PassphraseVerifier.self, from: JSONEncoder().encode(short)) }
+    }
+
+    @Test func configurationRoundTrips() throws {
+        let back = try JSONDecoder().decode(TelephonyConfiguration.self, from: JSONEncoder().encode(config))
+        #expect(back == config && back.transport == .tls)
     }
 }

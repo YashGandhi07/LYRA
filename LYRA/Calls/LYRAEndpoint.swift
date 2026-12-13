@@ -110,7 +110,7 @@ private final class HeardText: @unchecked Sendable {
 
 /// Speech synthesis streamed to the caller in real time, 20 ms per frame, with captions. `stop()` cuts it at once.
 final class NetworkSpeechOutput: SpeechOutput, @unchecked Sendable {
-    private let link: CallLink
+    private let send: @Sendable (CallFrame) -> Void       // the call link, or the telephone line's audio
     private let voiceIdentifier: String?
     private let rateScale: Double
     private let lock = NSLock()
@@ -118,8 +118,8 @@ final class NetworkSpeechOutput: SpeechOutput, @unchecked Sendable {
     private var sequence: UInt32 = 0
     weak var input: NetworkSpeechInput?
 
-    init(link: CallLink, voiceIdentifier: String?, rateScale: Double) {
-        self.link = link; self.voiceIdentifier = voiceIdentifier; self.rateScale = rateScale
+    init(send: @escaping @Sendable (CallFrame) -> Void, voiceIdentifier: String?, rateScale: Double) {
+        self.send = send; self.voiceIdentifier = voiceIdentifier; self.rateScale = rateScale
     }
 
     func stop() async { lock.withLock { stopped = true } }
@@ -132,16 +132,16 @@ final class NetworkSpeechOutput: SpeechOutput, @unchecked Sendable {
         let renderTime = ContinuousClock.now - renderStart
         CallLog.log.info("endpoint rendered \(pcm.count / 32, privacy: .public) ms of speech in \(renderTime.components.attoseconds / 1_000_000_000_000_000 + renderTime.components.seconds * 1000, privacy: .public) ms")
         input?.lyraSpeaking = true
-        defer { input?.lyraSpeaking = false; link.send(.control(.speakingEnded)) }
-        link.send(.control(.speakingStarted))
-        link.send(.caption(text))
+        defer { input?.lyraSpeaking = false; send(.control(.speakingEnded)) }
+        send(.control(.speakingStarted))
+        send(.caption(text))
         let clock = ContinuousClock(), start = clock.now
         var offset = 0, n = 0
         while offset < pcm.count {
             if Task.isCancelled || lock.withLock({ stopped }) { return .interrupted }
             let end = min(offset + CallAudioFormat.bytesPerFrame, pcm.count)
             let seq = lock.withLock { sequence &+= 1; return sequence }
-            link.send(.audio(sequence: seq, pcm: pcm.subdata(in: offset..<end)))
+            send(.audio(sequence: seq, pcm: pcm.subdata(in: offset..<end)))
             offset = end; n += 1
             if offset >= pcm.count { CallLog.log.info("endpoint sent \(n, privacy: .public) audio frames") }
             // Real-time pacing against the clock (no drift); stays one frame ahead to cover network jitter.
@@ -272,7 +272,7 @@ final class LYRAEndpoint {
         link.send(.hello(version: CallFrame.protocolVersion, role: .toLYRA, name: Host.current().localizedName ?? "Mac"))
         let input = NetworkSpeechInput()
         let settings = AppSettings.shared
-        let output = NetworkSpeechOutput(link: link, voiceIdentifier: settings.resolvedVoice().identifier, rateScale: settings.speechRate)
+        let output = NetworkSpeechOutput(send: { link.send($0) }, voiceIdentifier: settings.resolvedVoice().identifier, rateScale: settings.speechRate)
         output.input = input
         let session = DialogueSession(responder: OnDeviceConversation(), pipeline: Pipeline.forApp(confirmer: NoConfirmation()),
                                       executor: AppExecution.executor())

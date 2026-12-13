@@ -106,9 +106,16 @@ public struct SIPRegistration: Sendable {
     }
 }
 
+/// Where to send audio and the keys for each direction. Only ever built from an encrypted (SRTP) negotiation.
+public struct MediaPlan: Sendable, Equatable {
+    public var remote: SDPSession
+    public var sendKey: SRTPMasterKey             // LYRA's key: protects what LYRA sends
+    public var receiveKey: SRTPMasterKey          // the carrier's key: checks what LYRA receives
+}
+
 public enum SIPCallEvent: Sendable, Equatable {
     case send(SIPMessage)
-    case mediaReady(SDPSession)       // start RTP to this address
+    case mediaReady(MediaPlan)        // start SRTP with this plan
     case ended(CallEndReason)
 }
 
@@ -126,6 +133,7 @@ public struct SIPCall: Sendable {
     private let h: SIPHeaders
     private let credentials: DigestCredentials?
     private let callID: String
+    public var id: String { callID }
     private let localTag: String
     private var remoteTag: String?
     private var remoteTarget: String          // where in-dialog requests go
@@ -133,7 +141,13 @@ public struct SIPCall: Sendable {
     private var localCSeq: Int
     private var answeredNonces: Set<String> = []
     private let sessionID: UInt64
-
+    private let localKey: SRTPMasterKey
+    private var remoteCrypto: SDESCrypto?
+    private var lastAnswer: SIPMessage?       // our 200 OK, resent if the carrier repeats its INVITE
+    public var media: MediaPlan? {
+        guard let remoteMedia, let remoteCrypto else { return nil }
+        return MediaPlan(remote: remoteMedia, sendKey: localKey, receiveKey: remoteCrypto.key)
+    }
 
     // MARK: Inbound
 
@@ -152,8 +166,8 @@ public struct SIPCall: Sendable {
         let trust = TelephoneTrust.initial(callerID: claimed, approved: config.approvedNumber)
         guard trust != .stranger else { return (nil, [reply(603, "Decline")]) }
         guard !busy else { return (nil, [reply(486, "Busy Here")]) }
-        // Encrypted media (SRTP) isn't implemented yet, so an offer that requires it is refused, not faked.
-        guard let offer = SDPSession.parse(invite.body), offer.acceptsPCMU, !offer.secure else {
+        // Audio must be SRTP with a supported key. Plain RTP is refused, so the audio can't be silently downgraded.
+        guard let offer = SDPSession.parse(invite.body), offer.acceptsPCMU, let crypto = offer.usableCrypto else {
             return (nil, [reply(488, "Not Acceptable Here")])
         }
         let target = invite.header("Contact").flatMap { c -> String? in
@@ -163,19 +177,21 @@ public struct SIPCall: Sendable {
         let call = SIPCall(direction: .inbound, state: .ringing, trust: trust, remoteMedia: offer,
                            h: SIPHeaders(config: config, local: local, random: random), credentials: nil, callID: callID,
                            localTag: tag, remoteTag: SIPMessage.tag(in: from), remoteTarget: target, invite: invite,
-                           localCSeq: 0, sessionID: random.next() & 0xFFFF_FFFF)
+                           localCSeq: 0, sessionID: random.next() & 0xFFFF_FFFF, localKey: .make(random), remoteCrypto: crypto)
         return (call, [SIPHeaders.response(to: invite, code: 100, reason: "Trying", toTag: nil), reply(180, "Ringing")])
     }
 
     /// Picks up an inbound call.
     public mutating func answer() -> [SIPCallEvent] {
-        guard direction == .inbound, state == .ringing, let remoteMedia else { return [] }
+        guard direction == .inbound, state == .ringing, let remoteCrypto, let media else { return [] }
         var ok = SIPHeaders.response(to: invite, code: 200, reason: "OK", toTag: localTag)
         ok.set("Contact", h.contact)
         ok.set("Content-Type", "application/sdp")
-        ok.body = SDPSession(address: h.local.mediaHost, port: h.local.mediaPort, payloadTypes: [0, 101]).encoded(sessionID: sessionID)
+        ok.body = SDPSession(address: h.local.mediaHost, port: h.local.mediaPort, payloadTypes: [0, 101], secure: true,
+                             crypto: [SDESCrypto(tag: remoteCrypto.tag, key: localKey)]).encoded(sessionID: sessionID)
         state = .active
-        return [.send(ok), .mediaReady(remoteMedia)]
+        lastAnswer = ok
+        return [.send(ok), .mediaReady(media)]
     }
 
     // MARK: Outbound
@@ -191,7 +207,7 @@ public struct SIPCall: Sendable {
             var call = SIPCall(direction: .outbound, state: .dialing, trust: .claimedOwner, remoteMedia: nil, h: h,
                                credentials: credentials, callID: callID, localTag: tag, remoteTag: nil,
                                remoteTarget: h.uri(for: number), invite: SIPMessage(.request(method: "INVITE", uri: "")),
-                               localCSeq: 1, sessionID: random.next() & 0xFFFF_FFFF)
+                               localCSeq: 1, sessionID: random.next() & 0xFFFF_FFFF, localKey: .make(random), remoteCrypto: nil)
             call.invite = call.makeInvite(authorization: nil, header: "")
             return .success((call, call.invite))
         }
@@ -204,7 +220,8 @@ public struct SIPCall: Sendable {
         m.set("Allow", "INVITE, ACK, BYE, CANCEL, OPTIONS")
         m.set("Content-Type", "application/sdp")
         if let authorization { m.set(header, authorization) }
-        m.body = SDPSession(address: h.local.mediaHost, port: h.local.mediaPort).encoded(sessionID: sessionID)
+        m.body = SDPSession(address: h.local.mediaHost, port: h.local.mediaPort, secure: true,
+                            crypto: [SDESCrypto(tag: 1, key: localKey)]).encoded(sessionID: sessionID)
         return m
     }
 
@@ -220,8 +237,9 @@ public struct SIPCall: Sendable {
         case 100: return []
         case 180, 183: if state == .dialing { state = .ringing }; return []
         case 200..<300:
-            guard state == .dialing || state == .ringing, let answer = SDPSession.parse(m.body), answer.acceptsPCMU else {
-                // An answer LYRA can't use: acknowledge, then hang up cleanly.
+            guard state == .dialing || state == .ringing, let answer = SDPSession.parse(m.body), answer.acceptsPCMU,
+                  let crypto = answer.usableCrypto, crypto.tag == 1 else {
+                // An answer LYRA can't use (including unencrypted audio): acknowledge, then hang up cleanly.
                 let ack = ackFor2xx(m)
                 state = .ended(.connectionLost)
                 return [.send(ack), .send(bye()), .ended(.connectionLost)]
@@ -231,8 +249,9 @@ public struct SIPCall: Sendable {
                 remoteTarget = String(c[c.index(after: l)..<r])
             }
             remoteMedia = answer
+            remoteCrypto = crypto
             state = .active
-            return [.send(ackFor2xx(m)), .mediaReady(answer)]
+            return [.send(ackFor2xx(m)), .mediaReady(media!)]
         case 401, 407:
             let ack = ackForFailure(m)
             let header = code == 401 ? "WWW-Authenticate" : "Proxy-Authenticate"
@@ -260,6 +279,14 @@ public struct SIPCall: Sendable {
 
     private mutating func handleRequest(_ m: SIPMessage, _ method: String) -> [SIPCallEvent] {
         switch method {
+        case "INVITE" where direction == .inbound && m.cseq?.number == invite.cseq?.number:
+            // The carrier repeated its INVITE (our reply was lost): answer again, change nothing.
+            if state == .ringing { return [.send(SIPHeaders.response(to: invite, code: 180, reason: "Ringing", toTag: localTag))] }
+            if state == .active, let lastAnswer { return [.send(lastAnswer)] }
+            return []
+        case "INVITE":
+            // A re-INVITE could change where audio goes or its keys. Not supported: refuse, keep the call as it is.
+            return [.send(SIPHeaders.response(to: m, code: 488, reason: "Not Acceptable Here", toTag: nil))]
         case "ACK":
             return []                                                     // the caller confirmed our 200 OK
         case "BYE":

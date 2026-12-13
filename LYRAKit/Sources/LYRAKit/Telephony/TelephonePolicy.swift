@@ -1,3 +1,4 @@
+import CommonCrypto
 import CryptoKit
 import Foundation
 
@@ -62,18 +63,36 @@ public enum TelephoneTrust: Sendable, Equatable {
 
 /// The spoken passphrase, stored only as a salted hash (in the Keychain on the Mac). Checked in constant time,
 /// three tries per call.
-public struct PassphraseVerifier: Sendable {
+public struct PassphraseVerifier: Sendable, Codable {
     public static let maxAttemptsPerCall = 3
+    /// PBKDF2-SHA256 work factor (OWASP's 2023 recommendation): a stolen hash is slow to guess offline.
+    public static let defaultIterations: UInt32 = 600_000
     public let salt: Data
     public let digest: Data
+    public let iterations: UInt32
 
-    public init(salt: Data, digest: Data) { self.salt = salt; self.digest = digest }
+    public init(salt: Data, digest: Data, iterations: UInt32 = PassphraseVerifier.defaultIterations) {
+        self.salt = salt; self.digest = digest; self.iterations = iterations
+    }
+
+    enum CodingKeys: String, CodingKey { case salt, digest, iterations }
+
+    /// Stored verifiers are checked when read back, so a damaged or tampered entry can't weaken verification.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        salt = try c.decode(Data.self, forKey: .salt)
+        digest = try c.decode(Data.self, forKey: .digest)
+        iterations = try c.decode(UInt32.self, forKey: .iterations)
+        guard salt.count >= 16, digest.count == 32, iterations >= 10_000 else {
+            throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Unusable passphrase verifier"))
+        }
+    }
 
     /// Creates a verifier from the phrase the user chose. Needs at least three words so it can be spoken and heard.
-    public static func make(phrase: String, salt: Data) -> PassphraseVerifier? {
+    public static func make(phrase: String, salt: Data, iterations: UInt32 = defaultIterations) -> PassphraseVerifier? {
         let n = normalize(phrase)
-        guard n.split(separator: " ").count >= 3, salt.count >= 16 else { return nil }
-        return PassphraseVerifier(salt: salt, digest: hash(n, salt: salt))
+        guard n.split(separator: " ").count >= 3, salt.count >= 16, iterations >= 10_000 else { return nil }
+        return PassphraseVerifier(salt: salt, digest: hash(n, salt: salt, iterations: iterations), iterations: iterations)
     }
 
     /// Speech recognition varies in case and punctuation, so only letters, digits and single spaces count.
@@ -81,14 +100,22 @@ public struct PassphraseVerifier: Sendable {
         String(s.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " }).split(separator: " ").joined(separator: " ")
     }
 
-    static func hash(_ normalized: String, salt: Data) -> Data {
-        let key = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: Data(normalized.utf8)), salt: salt,
-                                         info: Data("LYRA telephone passphrase v1".utf8), outputByteCount: 32)
-        return key.withUnsafeBytes { Data($0) }
+    static func hash(_ normalized: String, salt: Data, iterations: UInt32) -> Data {
+        let password = Array(normalized.utf8)
+        var out = [UInt8](repeating: 0, count: 32)
+        let status = salt.withUnsafeBytes { s in
+            password.withUnsafeBufferPointer { p in
+                CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), p.baseAddress.map { UnsafeRawPointer($0).assumingMemoryBound(to: CChar.self) },
+                                     p.count, s.bindMemory(to: UInt8.self).baseAddress, s.count,
+                                     CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), iterations, &out, out.count)
+            }
+        }
+        precondition(status == CCCryptorStatus(kCCSuccess), "PBKDF2 failed with valid inputs")
+        return Data(out)
     }
 
     public func matches(_ spoken: String) -> Bool {
-        let candidate = Self.hash(Self.normalize(spoken), salt: salt)
+        let candidate = Self.hash(Self.normalize(spoken), salt: salt, iterations: iterations)
         guard candidate.count == digest.count else { return false }
         return zip(candidate, digest).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
     }
@@ -99,7 +126,27 @@ public enum TelephoneScript {
     public static let strangerReply = "This is LYRA, an AI assistant. I can't help with calls from this number. Goodbye."
 
     /// The user called LYRA's number from their approved phone.
-    public static let ownerCallGreeting = "Hi, it's LYRA, your AI assistant. Please say your passphrase."
+    public static let ownerCallGreeting = "Hi, it's LYRA, your AI assistant. Please say your passphrase, or say skip to talk without your personal information."
+    public static let noPassphraseGreeting = "Hi, it's LYRA, your AI assistant. No phone passphrase is set up, so I won't use your personal information on this call, but I'm happy to talk."
+    public static let verificationPausedGreeting = "Hi, it's LYRA, your AI assistant. Passphrase checks are paused after several failed tries, so I won't use your personal information on this call, but I'm happy to talk."
+    public static let skipped = "Okay. I won't use your personal information on this call. What would you like to talk about?"
+    public static let optedOut = "Okay, I've turned off calls from LYRA. You can turn them back on in LYRA's settings."
+
+    /// LYRA called, but can't verify anyone (no passphrase, or checks paused): only the kind of reason, then a nudge.
+    public static func outboundOpeningUnverified(name: String, reason: CallReason.Kind) -> String {
+        let n = UserName.normalized(name)
+        return "Hi\(n.isEmpty ? "" : " \(n)"), it's LYRA, your AI assistant. I'm calling because \(reason.spokenOpening). For the details, please open LYRA."
+    }
+
+    static let optOutPattern = #"\b(?:stop|quit)\s+(?:calling|ringing)\s+me\b|\b(?:don't|do\s+not|never)\s+call\s+me\b|\bno\s+more\s+calls\b|\b(?:stop|turn\s+off|disable)\s+(?:the\s+|your\s+|these\s+|lyra's\s+)?calls\b"#
+    static let skipPattern = #"^(?:skip|skip it|skip that|no passphrase|continue without(?: it)?|without (?:it|the passphrase))[.!]?$"#
+
+    public static func isOptOut(_ text: String) -> Bool {
+        text.lowercased().replacingOccurrences(of: "’", with: "'").range(of: optOutPattern, options: .regularExpression) != nil
+    }
+    static func isSkip(_ text: String) -> Bool {
+        text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines).range(of: skipPattern, options: .regularExpression) != nil
+    }
 
     /// LYRA called the approved number. The reason is the kind only, never the details.
     public static func outboundOpening(name: String, reason: CallReason.Kind) -> String {
