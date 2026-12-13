@@ -1,5 +1,8 @@
 # Architecture
 
+The colour-coded diagrams for every part of the system are in [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md). This page
+explains the modules and pipelines in prose.
+
 LYRA is one SwiftUI app target (iOS 26 and macOS 26) on top of a local Swift package, **LYRAKit**, which holds all
 of the logic. The app shows state and passes on the user's taps. It has no rules of its own, so the UI can change
 (as it did in the v2 redesign) without touching LYRAKit or its tests.
@@ -41,12 +44,14 @@ fails if a lower layer reaches up (for example Core using the model, or any LYRA
 | `Core` | Builds and validates a plan. Knows nothing about the model. | `PlanBuilder`, `PlanValidator` (port of the original Shortcuts validator) |
 | `Security` | Deterministic checks before and after the model ("Guardian") | `RequestScreen`, `LanguageGate`, `IntentSafety`, `AdversarialSuite` |
 | `Intelligence` | The request pipeline, the on-device generator and conversations | `Pipeline`, `OnDeviceGenerator`, `DialogueSession`, `ReplyGuard` |
-| `Execution` | The only path to an action | `ApprovedAction`, `ActionExecutor`, `SimulatedExecutor` |
+| `Execution` | The only path to an action | `ApprovedAction`, `ActionExecutor`, `LiveExecutor`, `SimulatedExecutor` (tests) |
 | `Runtime` | Limits, energy and privacy rules shared by everything | `PipelineLimits`, energy policy, `RequestGate`, `CallBudget`, `EphemeralStore`, `RealModelGuard` |
 | `Voice` | Speech in and out, and turn-taking | `SystemSpeaker`, `OnDeviceListener`, `SilenceEndpointer`, `VoiceConversation`, `SpeakingStyle` |
 | `Personal` | Briefings, priorities, plans and the routines behind Automations | `BriefingBuilder`, `BriefingNarrator`, `Planner`, `PlanRunner`, `Automation`, `DayPhase` |
 | `Sentinel` | Sorting job-search messages and deciding whether to alert | `JobRules`, `JobWordModel`, `SemanticJobIndex`, `SentinelClassifier`, `NotificationPolicy` |
 | `Alerts` | LYRA Call: an alarm that opens a spoken briefing | `LYRACall`, `CallPresentation`, `AlarmScheduling` |
+| `Productivity` | Activity history and every Insights calculation | `ActivityArchive`, `ActivityValidator`, `ProductivityReport` |
+| `Weather` | Open-Meteo request, checked decoding and refresh rules (no networking here) | `OpenMeteo`, `WeatherPolicy`, `WeatherCondition` |
 | `Ecosystem` | Typed entry points for Siri and Shortcuts, permission states | `TypedRequest`, `LocalQueries`, `PermissionState` |
 
 The app target adds only what needs Apple's UI or system frameworks: the screens, `Design/Theme.swift` (every
@@ -77,7 +82,7 @@ flowchart TD
     I -->|no / timeout| X
     I -->|yes| J[ApprovedAction]
     H -->|no| J
-    J --> K[Simulated executor]
+    J --> K[LiveExecutor]
 ```
 
 The numbered steps below are the same checks in more detail.
@@ -94,7 +99,7 @@ The numbered steps below are the same checks in more detail.
 8. **Confirmation / clarification**: state-changing actions always need a yes. A missing answer, a timeout or a
    cancellation counts as no.
 9. **Execution**: only an `ApprovedAction` reaches an executor. It has no public initializer and is re-validated at
-   the last moment. All executors are simulated in this version.
+   the last moment. `LiveExecutor` reads the schedule or prepares a Safari link that opens only on a tap.
 
 Conversation turns that aren't actions skip steps 6–9. They produce a plain-text reply that `ReplyGuard` cleans
 (no markdown or links, and no claims that LYRA "opened" or "sent" anything). A reply is only shown or spoken.
@@ -143,9 +148,11 @@ stateDiagram-v2
 - Raw model output is never executed or forwarded as a plan.
 - Text from messages, calendars, conversations or briefings is data. It can be shown or spoken, but never turned into
   an action, unless the user says it as a new request (which goes through the full path above).
-- Nothing personal is stored permanently. Conversations, briefing context and message content live in memory only.
-  `AppSettings` keeps preferences (voice, speed, appearance, quiet hours) in `UserDefaults`.
-- The app has no network entitlement. Tests can't reach the real model.
+- Conversations, briefing context and message content live in memory only. `AppSettings` keeps preferences (name,
+  voice, speed, appearance, quiet hours) in `UserDefaults`; the activity history is one protected JSON file
+  (`ActivityStore`). Nothing is synced or uploaded.
+- LYRAKit has no networking (a source-scan test enforces it). The app's only request is the opt-in weather forecast.
+  Tests can't reach the real model.
 
 ## Where untrusted text comes from, and what it can do
 

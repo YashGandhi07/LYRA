@@ -27,9 +27,20 @@ threat model, the defences, and how they are tested.
 8. Confirmation for state-changing actions; clarification for unclear read-only ones. A missing confirmer,
    timeout or cancellation counts as "no".
 9. `ApprovedAction`: the only executable value; created only from an ALLOWED outcome and re-validated.
-10. `SimulatedExecutor`: no real execution in this version.
+10. `LiveExecutor`: reads the schedule (EventKit), or prepares a Safari link from the already-checked search term.
+    It never opens the link itself: the app shows an *Open in Safari* button, and Siri hands the link to the system
+    only after its confirmation prompt. It sends nothing and changes no data.
 
 Failures are closed: every error path returns a refusal ending in "Nothing was done."
+
+## Changes to the user's data
+- **Reminders** are added or marked done only from a tap in LYRA's own interface (the *New Reminder* sheet, or the
+  circle next to a reminder). Model output, messages and calendar text can't reach this code. Drafts are cleaned
+  and bounded by `ReminderDraft.validated` before EventKit sees them, and completion can be undone.
+- **Weather** is the only network request. It is off by default and turned on by the user in Settings → Weather.
+  It sends an approximate position (rounded to 0.1°, about 11 km) to `api.open-meteo.com` over HTTPS, in an
+  ephemeral session with no cookies. The reply is size-limited, decoded into fixed types and refused if any value is
+  physically implausible (`OpenMeteo.decode`). Turning weather off deletes the cached forecast.
 
 ## Rules for other inputs
 - **Siri/Shortcuts parameters** run through every check above (without the model).
