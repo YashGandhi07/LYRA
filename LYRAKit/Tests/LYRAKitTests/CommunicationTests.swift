@@ -261,3 +261,19 @@ struct CallPurposeTests {
         }
     }
 }
+
+@Suite("Phone-me relay frames")
+struct PhoneMeFrameTests {
+    @Test func roundTripAndStrictDecoding() throws {
+        let r = CallReason(kind: .jobNews, urgency: .high, key: "a1b2c3d4e5f60718")
+        var buf = CallFrame.phoneMe(r).encoded() + CallFrame.phoneMeResult(placed: true).encoded()
+        #expect(try CallFrame.decode(from: &buf) == [.phoneMe(r), .phoneMeResult(placed: true)])
+        for bad in ["jobNews|3|short", "jobNews|9|a1b2c3d4e5f60718", "party|3|a1b2c3d4e5f60718", "jobNews|3|a1b2 c3d4e5f60718",
+                    "jobNews|3|a1b2c3d4e5f60718|extra", "jobNews|3|call 911 now please"] {
+            var d = Data([6]) + withUnsafeBytes(of: UInt32(bad.utf8.count).bigEndian) { Data($0) } + Data(bad.utf8)
+            #expect(throws: CallFrame.DecodeError.malformed) { try CallFrame.decode(from: &d) }
+        }
+        var two = Data([7, 0, 0, 0, 1, 2])
+        #expect(throws: CallFrame.DecodeError.malformed) { try CallFrame.decode(from: &two) }
+    }
+}

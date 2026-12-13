@@ -52,6 +52,7 @@ final class LYRACallClient: NSObject {
     }
 
     var isPaired: Bool { pairing != nil }
+    var pairingCode: PairingCode? { pairing }
 
     func pair(_ typed: String) -> Bool {
         guard let code = PairingCode(typed: typed) else { return false }

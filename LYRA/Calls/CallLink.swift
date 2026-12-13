@@ -202,3 +202,10 @@ final class CallResampler: @unchecked Sendable {
         return error == nil && out.frameLength > 0 ? out : nil
     }
 }
+
+/// Resumes a continuation once, whatever calls it first.
+final class OnceFlag: @unchecked Sendable {
+    private let lock = NSLock(); private var done = false
+    func set() -> Bool { lock.withLock { if done { return false }; done = true; return true } }
+    var isSet: Bool { lock.withLock { done } }
+}

@@ -73,9 +73,17 @@ final class ProactiveCaller: NSObject {
                                                   now: now, calendar: .current)
         switch decision {
         case .call:
-            lastDecision = "Asked you to call about \(reason.kind.rawValue)."
             ledger.record(.init(date: now, reason: reason, outcome: nil), now: now)
             saveLedger()
+            #if os(iOS)
+            // First choice: the Mac rings this phone through LYRA's telephone line (a real call). The notification
+            // below is the fallback when the Mac is away, its line is off, or its policy says no.
+            if let code = LYRACallClient.shared.pairingCode, await MacPhoneRelay.ask(reason, code: code) {
+                lastDecision = "LYRA is calling your phone about \(reason.kind.rawValue)."
+                return true
+            }
+            #endif
+            lastDecision = "Asked you to call about \(reason.kind.rawValue)."
             let content = UNMutableNotificationContent()
             content.title = reason.requestTitle
             content.body = reason.requestBody
@@ -135,3 +143,56 @@ extension ProactiveCaller: UNUserNotificationCenterDelegate {
         [.banner, .list, .sound]
     }
 }
+
+#if os(iOS)
+import Network
+
+/// Asks the paired Mac to place a telephone call to this phone. Same TLS pre-shared-key link as LYRA calls, so only
+/// the paired Mac can receive it. Sends the kind, urgency and an opaque item key only. Gives up after 4 seconds.
+@MainActor
+final class MacPhoneRelay {
+    private var link: CallLink?
+    private var browser: NWBrowser?
+    private var continuation: CheckedContinuation<Bool, Never>?
+
+    static func ask(_ reason: CallReason, code: PairingCode) async -> Bool {
+        await MacPhoneRelay().run(reason, code: code)
+    }
+
+    private func run(_ reason: CallReason, code: PairingCode) async -> Bool {
+        await withCheckedContinuation { c in
+            continuation = c
+            let b = NWBrowser(for: .bonjour(type: CallService.bonjourType, domain: nil), using: CallTLS.parameters(code))
+            browser = b
+            b.browseResultsChangedHandler = { results, _ in
+                guard let endpoint = results.first?.endpoint else { return }
+                Task { @MainActor in self.open(endpoint, reason, code) }
+            }
+            b.start(queue: .main)
+            Task { @MainActor in try? await Task.sleep(for: .seconds(4)); self.finish(false) }
+        }
+    }
+
+    private func open(_ endpoint: NWEndpoint, _ reason: CallReason, _ code: PairingCode) {
+        guard link == nil, continuation != nil else { return }
+        browser?.cancel()
+        let l = CallLink(NWConnection(to: endpoint, using: CallTLS.parameters(code)))
+        link = l
+        l.start { status in
+            Task { @MainActor in if status == .ready { l.send(.phoneMe(reason)) } else { self.finish(false) } }
+        }
+        Task { @MainActor in
+            for await frame in l.frames { if case .phoneMeResult(let placed) = frame { self.finish(placed); return } }
+            self.finish(false)
+        }
+    }
+
+    private func finish(_ placed: Bool) {
+        guard let c = continuation else { return }
+        continuation = nil
+        browser?.cancel(); browser = nil
+        link?.send(.control(.hangUp)); link?.close(); link = nil
+        c.resume(returning: placed)
+    }
+}
+#endif

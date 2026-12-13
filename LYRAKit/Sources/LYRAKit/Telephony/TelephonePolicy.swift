@@ -170,10 +170,29 @@ public struct TelephonyConfiguration: Codable, Sendable, Equatable, CustomString
     public var lyraNumber: PhoneNumber      // LYRA's own number
     public var approvedNumber: PhoneNumber  // the only number LYRA may call, and the only one it talks to
     public var ownerName: String
+    /// Refuse carriers whose TLS has no forward secrecy. On by default: SRTP keys travel inside this connection, so
+    /// without forward secrecy a later leak of the carrier's server key could expose recorded calls.
+    public var requireForwardSecrecy: Bool
 
-    public init(registrar: String, port: Int = 5061, username: String, lyraNumber: PhoneNumber, approvedNumber: PhoneNumber, ownerName: String) {
+    public init(registrar: String, port: Int = 5061, username: String, lyraNumber: PhoneNumber, approvedNumber: PhoneNumber,
+                ownerName: String, requireForwardSecrecy: Bool = true) {
         self.registrar = registrar; self.port = port; self.transport = .tls
         self.username = username; self.lyraNumber = lyraNumber; self.approvedNumber = approvedNumber; self.ownerName = ownerName
+        self.requireForwardSecrecy = requireForwardSecrecy
+    }
+
+    enum CodingKeys: String, CodingKey { case registrar, port, transport, username, lyraNumber, approvedNumber, ownerName, requireForwardSecrecy }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        registrar = try c.decode(String.self, forKey: .registrar)
+        port = try c.decode(Int.self, forKey: .port)
+        transport = try c.decode(Transport.self, forKey: .transport)
+        username = try c.decode(String.self, forKey: .username)
+        lyraNumber = try c.decode(PhoneNumber.self, forKey: .lyraNumber)
+        approvedNumber = try c.decode(PhoneNumber.self, forKey: .approvedNumber)
+        ownerName = try c.decode(String.self, forKey: .ownerName)
+        requireForwardSecrecy = try c.decodeIfPresent(Bool.self, forKey: .requireForwardSecrecy) ?? true
     }
 
     public enum Problem: Error, Equatable, Sendable { case badRegistrar, badPort, sameNumbers }
@@ -190,5 +209,31 @@ public struct TelephonyConfiguration: Codable, Sendable, Equatable, CustomString
     /// Safe to log: no username, numbers masked.
     public var description: String {
         "TelephonyConfiguration(registrar: \(registrar), transport: \(transport.rawValue), lyra: \(lyraNumber.masked), approved: \(approvedNumber.masked))"
+    }
+}
+
+/// What the TLS cipher suite a carrier negotiated means for the call. Only the suite number is inspected.
+public enum TLSSuiteAssessment {
+    /// TLS 1.3 suites and TLS 1.2 suites with an ephemeral (EC)DHE key exchange and an AEAD cipher.
+    static let forwardSecret: Set<UInt16> = [
+        0x1301, 0x1302, 0x1303,                                   // TLS 1.3
+        0xC02B, 0xC02C, 0xC02F, 0xC030, 0xCCA8, 0xCCA9,           // ECDHE-ECDSA/RSA with AES-GCM or ChaCha20-Poly1305
+        0x009E, 0x009F, 0xCCAA,                                   // DHE-RSA with AES-GCM or ChaCha20-Poly1305
+    ]
+
+    public static func hasForwardSecrecy(_ suite: UInt16) -> Bool { forwardSecret.contains(suite) }
+
+    public static func name(_ suite: UInt16) -> String {
+        switch suite {
+        case 0x1301: "TLS 1.3 AES-128-GCM"
+        case 0x1302: "TLS 1.3 AES-256-GCM"
+        case 0x1303: "TLS 1.3 ChaCha20-Poly1305"
+        case 0xC02F, 0xC02B: "ECDHE AES-128-GCM"
+        case 0xC030, 0xC02C: "ECDHE AES-256-GCM"
+        case 0xCCA8, 0xCCA9: "ECDHE ChaCha20-Poly1305"
+        case 0x009C: "RSA key exchange AES-128-GCM (no forward secrecy)"
+        case 0x009D: "RSA key exchange AES-256-GCM (no forward secrecy)"
+        default: "suite 0x" + String(suite, radix: 16)
+        }
     }
 }

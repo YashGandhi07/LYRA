@@ -7,6 +7,7 @@ struct CallsSettingsView: View {
         Form {
             #if os(macOS)
             MacEndpointSection()
+            TelephoneLineSection()
             #else
             PhoneCallSection()
             #endif
@@ -97,6 +98,136 @@ private struct MacEndpointSection: View {
             }
         } header: { Text("Pairing") } footer: {
             Text("Type this code once in LYRA on your iPhone (You → Calls). It's stored in the Keychain on both devices and encrypts every call.")
+        }
+    }
+}
+/// Settings → Calls → Telephone line (Mac). Every status shown here comes from the running service.
+private struct TelephoneLineSection: View {
+    @State private var service = TelephoneService.shared
+    @State private var registrar = ""
+    @State private var port = "5061"
+    @State private var username = ""
+    @State private var password = ""
+    @State private var lyraNumber = ""
+    @State private var approvedNumber = ""
+    @State private var ownerName = ""
+    @State private var requireForwardSecrecy = true
+    @State private var passphrase = ""
+    @State private var passphraseAgain = ""
+    @State private var message: String?
+    @State private var settings = PhoneCallStore.settings
+    @State private var triggers = PhoneCallStore.triggers
+
+    var body: some View {
+        Section {
+            Toggle("Telephone line", isOn: Binding(get: { service.wanted },
+                                                   set: { $0 ? service.start() : service.stop() }))
+                .disabled(!service.isConfigured)
+            statusRow
+            if service.status == .registered {
+                Button("Call my phone now") { message = service.testCall() ? "Calling your phone…" : (service.lastDecision ?? "LYRA couldn't call.") }
+            }
+            if case .inCall = service.status { Button("Hang up", role: .destructive) { service.hangUp() } }
+            if let message { Text(message).font(.callout).foregroundStyle(.secondary) }
+        } header: { Text("Telephone line") } footer: {
+            Text("Gives LYRA a real phone number through a SIP carrier. The Mac connects out over TLS, so no ports are opened, and call audio between the Mac and the carrier is encrypted with SRTP. Beyond the carrier, phone calls use the ordinary telephone network, which isn't encrypted. Only your approved number is answered or called.")
+        }
+        Section {
+            TextField("Carrier server (for example toronto1.voip.ms)", text: $registrar)
+            TextField("TLS port", text: $port)
+            TextField("SIP username (sub-account)", text: $username)
+            SecureField(TelephoneKeychain.password() == nil ? "SIP password" : "SIP password (saved; type to replace)", text: $password)
+            TextField("LYRA's number", text: $lyraNumber)
+            TextField("Your phone number (the only one LYRA calls or answers)", text: $approvedNumber)
+            TextField("Your name, for greetings", text: $ownerName)
+            Toggle("Require forward secrecy", isOn: $requireForwardSecrecy)
+            Button("Save carrier settings") { saveCarrier() }
+                .disabled(registrar.isEmpty || username.isEmpty || lyraNumber.isEmpty || approvedNumber.isEmpty)
+        } header: { Text("Carrier account") } footer: {
+            Text("Stored in this Mac's Keychain only. The password is never shown again or written anywhere else. Forward secrecy means a later leak of the carrier's server key can't expose recorded calls; some carriers (voip.ms, as measured in December 2026) don't offer it.")
+        }
+        Section {
+            Label(service.hasPassphrase ? "Passphrase set" : "No passphrase: LYRA won't use personal information on calls",
+                  systemImage: service.hasPassphrase ? "checkmark.shield" : "shield.slash")
+            SecureField("New passphrase (at least three words)", text: $passphrase)
+            SecureField("Repeat it", text: $passphraseAgain)
+            Button("Save passphrase") {
+                guard passphrase == passphraseAgain else { message = "The two passphrases don't match."; return }
+                message = service.setPassphrase(passphrase) ? "Passphrase saved." : "Use at least three words."
+                passphrase = ""; passphraseAgain = ""
+            }.disabled(passphrase.isEmpty)
+        } header: { Text("Caller verification") } footer: {
+            Text("Caller ID can be faked, so LYRA asks for this spoken passphrase before sharing anything personal. Only a salted PBKDF2 hash is kept, in the Keychain. Three wrong tries end the call; five in an hour pause checks for an hour.")
+        }
+        Section {
+            Toggle("Let LYRA call my phone", isOn: $settings.enabled)
+            Picker("Call for", selection: $settings.minimumUrgency) {
+                Text("Urgent only").tag(Urgency.high); Text("Important and urgent").tag(Urgency.normal)
+            }
+            Stepper("Quiet hours from \(settings.quietStartHour):00", value: $settings.quietStartHour, in: 0...23)
+            Stepper("Quiet hours until \(settings.quietEndHour):00", value: $settings.quietEndHour, in: 0...23)
+            Stepper("At most \(settings.maxCallsPerDay) calls a day", value: $settings.maxCallsPerDay, in: 1...6)
+            Toggle("Before appointments (\(triggers.appointmentLeadMinutes) min)", isOn: $triggers.appointments)
+            Toggle("Urgent reminders due within \(triggers.reminderLeadMinutes) min", isOn: $triggers.urgentReminders)
+            Toggle("Daily call at \(String(format: "%02d:%02d", triggers.scheduledHour, triggers.scheduledMinute))", isOn: $triggers.scheduledCall)
+            if triggers.scheduledCall {
+                Stepper("Hour \(triggers.scheduledHour)", value: $triggers.scheduledHour, in: 0...23)
+            }
+            if let d = service.lastDecision { Text("Last decision: \(d)").font(.callout).foregroundStyle(.secondary) }
+        } header: { Text("Calls from LYRA") } footer: {
+            Text("Off until you turn it on. Quiet hours, the daily limit and no-repeat rules always apply; a missed or declined call isn't retried that day, and voicemail never gets a message. Say “stop calling me” on any call to turn this off. Important career news from your iPhone can ask this Mac to call too.")
+        }
+        .onChange(of: settings) { _, v in PhoneCallStore.settings = v }
+        .onChange(of: triggers) { _, v in PhoneCallStore.triggers = v }
+        Section {
+            if service.recentCalls.isEmpty { Text("No calls from LYRA yet.").foregroundStyle(.secondary) }
+            ForEach(Array(service.recentCalls.enumerated()), id: \.offset) { _, e in
+                LabeledContent(e.reason.kind.rawValue) {
+                    Text("\(e.date.formatted(date: .abbreviated, time: .shortened)) · \(e.outcome.map(CallText.ended) ?? "ringing")")
+                }
+            }
+            ForEach(Array(service.diagnostics.reversed().enumerated()), id: \.offset) { _, line in
+                Text(line).font(.caption.monospaced()).foregroundStyle(.secondary)
+            }
+            Button("Forget telephone settings", role: .destructive) { service.forgetEverything(); message = "Telephone settings removed from this Mac." }
+        } header: { Text("History and diagnostics") } footer: {
+            Text("Kept on this Mac: when, why (the kind only) and the outcome. No numbers, words or audio.")
+        }
+        .onAppear(perform: load)
+    }
+
+    @ViewBuilder private var statusRow: some View {
+        switch service.status {
+        case .off: Text(service.isConfigured ? "Off." : "Add a carrier account below first.").foregroundStyle(.secondary)
+        case .notConfigured: Text("Add a carrier account below first.").foregroundStyle(.secondary)
+        case .connecting: Label("Connecting to the carrier…", systemImage: "arrow.triangle.2.circlepath")
+        case .registered: Label("Registered\(service.registeredAt.map { " at \($0.formatted(date: .omitted, time: .shortened))" } ?? ""). LYRA's number is live while this Mac is awake and LYRA is open.", systemImage: "phone.connection").foregroundStyle(Theme.teal)
+        case .inCall(let who): Label("In a call: \(who)", systemImage: "phone.fill").foregroundStyle(Theme.teal)
+        case .failed(let why): Label(why, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.amber)
+        }
+    }
+
+    private func load() {
+        guard let c = TelephoneKeychain.configuration() else { return }
+        registrar = c.registrar; port = String(c.port); username = c.username
+        lyraNumber = c.lyraNumber.e164; approvedNumber = c.approvedNumber.e164; ownerName = c.ownerName
+        requireForwardSecrecy = c.requireForwardSecrecy
+    }
+
+    private func saveCarrier() {
+        guard let lyra = PhoneNumber(lyraNumber), let mine = PhoneNumber(approvedNumber) else {
+            message = "Enter both numbers as Canadian or US numbers, for example 416 555 0142."; return
+        }
+        do {
+            try service.save(configuration: TelephonyConfiguration(registrar: registrar.trimmingCharacters(in: .whitespaces),
+                                                                    port: Int(port) ?? 5061, username: username,
+                                                                    lyraNumber: lyra, approvedNumber: mine, ownerName: ownerName,
+                                                                    requireForwardSecrecy: requireForwardSecrecy),
+                             password: password)
+            password = ""
+            message = TelephoneKeychain.password() == nil ? "Saved. Add the SIP password too." : "Carrier settings saved."
+        } catch {
+            message = "Check the server name (a host name, not an address), the port, and that the two numbers differ."
         }
     }
 }

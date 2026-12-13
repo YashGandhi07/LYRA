@@ -64,6 +64,11 @@ public enum CallFrame: Sendable, Equatable {
     case control(Control)
     /// Sent by the iPhone first when the user calls because LYRA asked them to; only the kind, never details.
     case purpose(CallReason.Kind)
+    /// iPhone → Mac: "ring my phone about this". Only the kind, urgency and an opaque item key (a hash), never details.
+    /// The Mac runs its own calling policy before anything rings.
+    case phoneMe(CallReason)
+    /// Mac → iPhone: whether a phone call was placed (if not, the iPhone falls back to its notification).
+    case phoneMeResult(placed: Bool)
 
     public static let protocolVersion: UInt8 = 2
     public static let maxPayload = 16_384
@@ -92,6 +97,12 @@ public enum CallFrame: Sendable, Equatable {
         case .purpose(let k):
             type = 5
             payload.append(Data(k.rawValue.utf8))
+        case .phoneMe(let r):
+            type = 6
+            payload.append(Data("\(r.kind.rawValue)|\(r.urgency.rawValue)|\(r.key)".utf8))
+        case .phoneMeResult(let placed):
+            type = 7
+            payload.append(placed ? 1 : 0)
         }
         var out = Data([type])
         withUnsafeBytes(of: UInt32(payload.count).bigEndian) { out.append(contentsOf: $0) }
@@ -133,6 +144,16 @@ public enum CallFrame: Sendable, Equatable {
         case 5:
             guard let raw = String(data: p, encoding: .utf8), let k = CallReason.Kind(rawValue: raw) else { throw .malformed }
             return .purpose(k)
+        case 6:
+            guard p.count <= 128, let raw = String(data: p, encoding: .utf8) else { throw .malformed }
+            let f = raw.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            guard f.count == 3, let k = CallReason.Kind(rawValue: f[0]), let u = Int(f[1]).flatMap(Urgency.init(rawValue:)),
+                  (8...64).contains(f[2].count), f[2].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") })
+            else { throw .malformed }
+            return .phoneMe(CallReason(kind: k, urgency: u, key: f[2]))
+        case 7:
+            guard p.count == 1, p[p.startIndex] <= 1 else { throw .malformed }
+            return .phoneMeResult(placed: p[p.startIndex] == 1)
         default:
             throw .unknownType(type)
         }

@@ -281,6 +281,7 @@ final class LYRAEndpoint {
 
         var callerName = "iPhone", hungUp = false
         var purpose: CallReason.Kind?
+        var relayed = false
         // The greeting waits for the caller's hello (at most a second), so it can say why LYRA asked them to call.
         let helloArrived = OnceFlag()
         var helloWaiter: CheckedContinuation<Void, Never>?
@@ -288,6 +289,12 @@ final class LYRAEndpoint {
             for await frame in link.frames {
                 switch frame {
                 case .purpose(let k): purpose = k
+                case .phoneMe(let r):
+                    // A paired iPhone asks the Mac to ring the user's phone. The Mac's own policy decides.
+                    relayed = true
+                    let placed = await TelephoneService.shared.consider(r)
+                    link.send(.phoneMeResult(placed: placed))
+                    if helloArrived.set() { helloWaiter?.resume(); helloWaiter = nil }
                 case .hello(let v, _, let name):
                     if helloArrived.set() { helloWaiter?.resume(); helloWaiter = nil }
                     if v != CallFrame.protocolVersion { link.close() }
@@ -314,6 +321,10 @@ final class LYRAEndpoint {
             helloWaiter = c
             Task { try? await Task.sleep(for: .seconds(1)); if helloArrived.set() { helloWaiter?.resume(); helloWaiter = nil } }
         }
+        if relayed {                                  // not a conversation: the reply is sent, the iPhone hangs up
+            try? await Task.sleep(for: .seconds(2))
+            return
+        }
         let greeting = purpose.map(CallReason.requestedCallGreeting) ?? "Hi, it's LYRA, your AI assistant. What can I do for you?"
         captions.append("LYRA: " + greeting)
         _ = await output.speak(greeting)
@@ -336,10 +347,4 @@ final class LYRAEndpoint {
     }
 }
 
-/// Resumes a continuation once, whatever calls it first.
-final class OnceFlag: @unchecked Sendable {
-    private let lock = NSLock(); private var done = false
-    func set() -> Bool { lock.withLock { if done { return false }; done = true; return true } }
-    var isSet: Bool { lock.withLock { done } }
-}
 #endif

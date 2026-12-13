@@ -54,7 +54,7 @@ enum TelephoneKeychain {
 /// SIP over TLS to the carrier, framed with LYRAKit's strict parser. The carrier's certificate is checked against
 /// the system's trusted roots for the registrar's name; there is no override. TLS 1.2 is the minimum.
 final class SIPTLSConnection: @unchecked Sendable {
-    enum Event: Sendable { case ready(host: String, port: Int), message(SIPMessage), closed(String) }
+    enum Event: Sendable { case ready(host: String, port: Int, suite: UInt16), message(SIPMessage), closed(String) }
 
     private let connection: NWConnection
     private let queue = DispatchQueue(label: "app.lyra.sip")
@@ -85,7 +85,11 @@ final class SIPTLSConnection: @unchecked Sendable {
                     case .name(let n, _): n
                     @unknown default: "invalid"
                     }
-                    self.onEvent(.ready(host: host, port: Int(p.rawValue)))
+                    var suite: UInt16 = 0
+                    if let m = self.connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata {
+                        suite = sec_protocol_metadata_get_negotiated_tls_ciphersuite(m.securityProtocolMetadata).rawValue
+                    }
+                    self.onEvent(.ready(host: host, port: Int(p.rawValue), suite: suite))
                 }
                 self.receive()
             case .failed(let e): self.finish("connection failed: \(e.debugDescription)")
@@ -188,6 +192,9 @@ final class TelephoneService {
     enum Status: Equatable { case off, notConfigured, connecting, registered, inCall(String), failed(String) }
     private(set) var status: Status = .off
     private(set) var lastDecision: String?
+    /// Plain-language connection history for Settings: states and times only, no numbers or credentials.
+    private(set) var diagnostics: [String] = []
+    private(set) var registeredAt: Date?
 
     @ObservationIgnored private var line: TelephoneLine?
     @ObservationIgnored private var sip: SIPTLSConnection?
@@ -199,10 +206,17 @@ final class TelephoneService {
     @ObservationIgnored private var callLoop: Task<Void, Never>?
     @ObservationIgnored private var queue: [Step] = []
     @ObservationIgnored private var failures = 0
-    @ObservationIgnored private var wanted = false
+    /// True while the user has the line turned on (connecting, registered, or waiting to retry).
+    private(set) var wanted = false
     @ObservationIgnored private let personal = PersonalFlag()
     @ObservationIgnored private var input: NetworkSpeechInput?
     @ObservationIgnored private var output: NetworkSpeechOutput?
+    @ObservationIgnored private var triggers: Task<Void, Never>?
+
+    private func note(_ s: String) {
+        diagnostics.append("\(Date().formatted(date: .omitted, time: .shortened))  \(s)")
+        if diagnostics.count > 20 { diagnostics.removeFirst(diagnostics.count - 20) }
+    }
 
     private enum Step { case say(String), converse(String), endAfterSpeaking }
 
@@ -218,6 +232,7 @@ final class TelephoneService {
         }
         guard sip == nil else { return }
         status = .connecting
+        note("Connecting to \(config.registrar) over TLS")
         let conn = SIPTLSConnection(host: config.registrar, port: config.port) { [weak self] e in
             Task { @MainActor in self?.connectionEvent(e, config: config, password: password) }
         }
@@ -229,14 +244,24 @@ final class TelephoneService {
         wanted = false
         if var l = line { let ev = l.stop(now: Date()); line = l; handle(ev) }
         tearDownCall()
-        refresh?.cancel(); keepAlive?.cancel(); reconnect?.cancel()
+        refresh?.cancel(); keepAlive?.cancel(); reconnect?.cancel(); triggers?.cancel()
         sip?.close(); sip = nil; line = nil
+        registeredAt = nil
         status = .off
+        note("Line turned off")
     }
 
     private func connectionEvent(_ e: SIPTLSConnection.Event, config: TelephonyConfiguration, password: String) {
         switch e {
-        case .ready(let host, let port):
+        case .ready(let host, let port, let suite):
+            note("TLS connected (\(TLSSuiteAssessment.name(suite))); certificate trusted for the carrier's name")
+            if config.requireForwardSecrecy, !TLSSuiteAssessment.hasForwardSecrecy(suite) {
+                note("Refused: the carrier's TLS has no forward secrecy")
+                wanted = false
+                status = .failed("The carrier's TLS has no forward secrecy, so LYRA didn't connect. You can allow it under Carrier account.")
+                sip?.close()
+                return
+            }
             let local = SIPLocalEndpoint(host: host, port: port, mediaHost: host, mediaPort: mediaPort)
             var l = TelephoneLine(config: config, credentials: DigestCredentials(username: config.username, password: password),
                                   local: local, verifier: TelephoneKeychain.verifier(), verification: PhoneCallStore.verification)
@@ -257,6 +282,8 @@ final class TelephoneService {
             handle(events)
         case .closed(let why):
             CallLog.log.info("telephone connection ended: \(why, privacy: .public)")
+            note("Disconnected: \(why)")
+            registeredAt = nil
             tearDownCall()
             refresh?.cancel(); keepAlive?.cancel()
             sip = nil; line = nil
@@ -283,6 +310,9 @@ final class TelephoneService {
                 sip?.send(m)
             case .registered(let seconds):
                 failures = 0
+                if registeredAt == nil { note("Registered; LYRA's number is live") }
+                registeredAt = Date()
+                startTriggers()
                 if case .inCall = status {} else { status = .registered }
                 refresh?.cancel()
                 refresh = Task { [weak self] in
@@ -292,6 +322,7 @@ final class TelephoneService {
                 }
             case .registrationFailed(let why):
                 status = .failed(why)
+                note("Registration failed: \(why)")
                 CallLog.log.error("telephone registration failed")
                 sip?.close()                                         // a wrong password must not retry quickly
                 wanted = false
@@ -308,6 +339,7 @@ final class TelephoneService {
                 PhoneCallStore.settings.enabled = false
                 lastDecision = "You asked LYRA to stop calling. Calls from LYRA are off."
             case .callEnded(let reason, let purpose):
+                note("Call ended: \(CallText.ended(reason))")
                 CallLog.log.info("telephone call ended: \(String(describing: reason), privacy: .public)")
                 if let purpose {
                     var ledger = PhoneCallStore.ledger
@@ -399,13 +431,55 @@ final class TelephoneService {
 
     // MARK: Proactive calls
 
+    /// Checks the user's chosen trigger sources every five minutes while the line is registered and calls from LYRA
+    /// are on. Reads calendar and reminders only with permission; sample data never rings.
+    private func startTriggers() {
+        guard triggers == nil else { return }
+        triggers = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.checkTriggers()
+                try? await Task.sleep(for: .seconds(ProactiveTriggerPlanner.checkInterval))
+            }
+        }
+    }
+
+    private func checkTriggers() async {
+        let options = PhoneCallStore.triggers
+        guard PhoneCallStore.settings.enabled, line?.registered == true, line?.inCall == false,
+              options.appointments || options.urgentReminders || options.scheduledCall else { return }
+        let now = Date()
+        let source = await PersonalSources.choose(using: SystemPermissions(), now: now)
+        let day = DateInterval(start: now, duration: 86_400)
+        let events = (try? await source.events(in: day)) ?? []
+        let reminders = (try? await source.reminders()) ?? []
+        for r in ProactiveTriggerPlanner.reasons(events: events, reminders: reminders, dataIsSample: source.isSimulated,
+                                                 options: options, now: now, calendar: .current) {
+            if consider(r) { break }                                   // one call at a time
+        }
+    }
+
+    /// Settings → "Call my phone now": a real call to the approved number, through the same policy checks except
+    /// urgency and quiet hours (the user asked for it). Counts toward the daily limit.
+    func testCall() -> Bool {
+        var s = PhoneCallStore.settings
+        let was = s
+        s.enabled = true
+        PhoneCallStore.settings = s
+        defer { PhoneCallStore.settings = was }
+        return consider(CallReason(kind: .scheduledConversation, urgency: .high,
+                                   key: ProactiveTriggerPlanner.key("test", "\(Date().timeIntervalSince1970)")))
+    }
+
+    var recentCalls: [CallLedger.Entry] { Array(PhoneCallStore.ledger.entries.suffix(10).reversed()) }
+
     /// LYRA wants to ring the user's phone. The policy decides; if there's no call, a quiet notification may follow.
-    func consider(_ reason: CallReason) {
+    @discardableResult
+    func consider(_ reason: CallReason) -> Bool {
         let decision = ProactiveCallPolicy.decide(reason, settings: PhoneCallStore.settings, ledger: PhoneCallStore.ledger,
                                                   endpointPaired: line?.registered == true, now: Date(), calendar: .current)
         switch decision {
         case .call:
-            guard var l = line else { return }
+            guard var l = line else { return false }
             switch l.place(reason) {
             case .success(let ev):
                 line = l
@@ -415,6 +489,7 @@ final class TelephoneService {
                 lastDecision = "Calling your phone."
                 handle(ev)
                 ringTimeout(for: reason)
+                return true
             case .failure:
                 lastDecision = "LYRA couldn't place the call."
                 notifyMissed(reason)
@@ -425,6 +500,7 @@ final class TelephoneService {
         case .suppress(let why):
             lastDecision = why
         }
+        return false
     }
 
     /// An unanswered outbound call is cancelled after 30 seconds, before most voicemail picks up.
@@ -486,10 +562,14 @@ enum PhoneCallStore {
         get { defaults.data(forKey: "telephone.ledger").flatMap { try? JSONDecoder().decode(CallLedger.self, from: $0) } ?? .init() }
         set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "telephone.ledger") }
     }
+    static var triggers: ProactiveTriggerOptions {
+        get { defaults.data(forKey: "telephone.triggers").flatMap { try? JSONDecoder().decode(ProactiveTriggerOptions.self, from: $0) } ?? .init() }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "telephone.triggers") }
+    }
     static var verification: VerificationGuard {
         get { defaults.data(forKey: "telephone.verification").flatMap { try? JSONDecoder().decode(VerificationGuard.self, from: $0) } ?? .init() }
         set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "telephone.verification") }
     }
-    static func reset() { ["telephone.proactive", "telephone.ledger", "telephone.verification"].forEach(defaults.removeObject) }
+    static func reset() { ["telephone.proactive", "telephone.ledger", "telephone.verification", "telephone.triggers"].forEach(defaults.removeObject) }
 }
 #endif
