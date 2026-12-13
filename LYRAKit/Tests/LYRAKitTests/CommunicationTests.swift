@@ -196,3 +196,35 @@ struct CallWireTests {
         #expect(n <= JitterBuffer.maxFrames)
     }
 }
+
+
+@Suite("Call endpoint throttle")
+struct HandshakeThrottleTests {
+    @Test func blocksAfterRepeatedFailuresThenRecovers() {
+        var t = HandshakeThrottle()
+        let start = ContinuousClock.now
+        for i in 0..<(HandshakeThrottle.maxFailures - 1) { t.recordFailure(at: start + .seconds(i)) }
+        #expect(t.allows(at: start + .seconds(5)))
+        t.recordFailure(at: start + .seconds(5))
+        #expect(!t.allows(at: start + .seconds(6)))
+        #expect(!t.allows(at: start + .seconds(124)))
+        #expect(t.allows(at: start + .seconds(126)))
+    }
+
+    @Test func oldFailuresExpire() {
+        var t = HandshakeThrottle()
+        let start = ContinuousClock.now
+        for i in 0..<(HandshakeThrottle.maxFailures - 1) { t.recordFailure(at: start + .seconds(i)) }
+        t.recordFailure(at: start + .seconds(90))          // the first four are outside the window
+        #expect(t.allows(at: start + .seconds(91)))
+    }
+
+    @Test func successResets() {
+        var t = HandshakeThrottle()
+        let start = ContinuousClock.now
+        for i in 0..<(HandshakeThrottle.maxFailures - 1) { t.recordFailure(at: start + .seconds(i)) }
+        t.recordSuccess()
+        t.recordFailure(at: start + .seconds(5))
+        #expect(t.allows(at: start + .seconds(6)))
+    }
+}

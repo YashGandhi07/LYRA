@@ -17,7 +17,13 @@ final class LYRACallClient: NSObject {
     static let shared = LYRACallClient()
     static let handle = "LYRA"
 
-    private(set) var state: CallState = .idle
+    private(set) var state: CallState = .idle {
+        didSet { if state != oldValue { CallLog.log.info("client state \(String(describing: self.state), privacy: .public)") } }
+    }
+    /// False only for the Simulator transport test, where CallKit isn't available.
+    @ObservationIgnored private var usesCallKit = true
+    @ObservationIgnored private var framesIn = 0
+    @ObservationIgnored private var captionsIn = 0
     private(set) var caption = ""
     private(set) var lyraSpeaking = false
     private(set) var pairing: PairingCode? = CallKeychain.load()
@@ -64,11 +70,55 @@ final class LYRACallClient: NSObject {
         let action = CXStartCallAction(call: id, handle: CXHandle(type: .generic, value: Self.handle))
         action.isVideo = false
         controller.request(CXTransaction(action: action)) { [weak self] error in
-            if error != nil { Task { @MainActor in self?.finish(.endpointUnreachable) } }
+            if let error {
+                CallLog.log.error("CallKit refused the call: \(String(describing: error), privacy: .public)")
+                Task { @MainActor in self?.finish(.endpointUnreachable) }
+            }
         }
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    /// Simulator only: CallKit is unavailable there, so this tests discovery, TLS, framing and LYRA's audio
+    /// without CallKit and without a microphone. It is a transport test, not a phone-call test.
+    func debugTransportCall() {
+        guard isPaired, callID == nil else { return }
+        callID = UUID()
+        usesCallKit = false
+        state = CallMachine.next(.idle, .dial)
+        connect()
+    }
+
+    /// Simulator only: recorded questions (16 kHz mono Int16 files in Documents) played into the call one per
+    /// turn, each after LYRA finishes speaking, to test recognition, the dialogue and reply latency without a mic.
+    @ObservationIgnored private var debugUtterances: [Data] = []
+    @ObservationIgnored private var debugUtteranceEnded: ContinuousClock.Instant?
+    @ObservationIgnored private var debugSeq: UInt32 = 0
+
+    func debugQueue(_ files: [URL]) { debugUtterances = files.compactMap { try? Data(contentsOf: $0) } }
+
+    private func debugSpeakNext() {
+        guard let link, !debugUtterances.isEmpty else { return }
+        let pcm = debugUtterances.removeFirst() + Data(count: Int(CallAudioFormat.sampleRate) * 2 * 2)   // + 2 s silence
+        let speechEnd = pcm.count - Int(CallAudioFormat.sampleRate) * 2 * 2
+        Task { @MainActor in
+            let clock = ContinuousClock(), start = clock.now
+            var offset = 0, n = 0
+            while offset < pcm.count, self.link != nil {
+                let end = min(offset + CallAudioFormat.bytesPerFrame, pcm.count)
+                self.debugSeq &+= 1
+                link.send(.audio(sequence: self.debugSeq, pcm: pcm.subdata(in: offset..<end)))
+                if offset < speechEnd, end >= speechEnd { self.debugUtteranceEnded = clock.now }
+                offset = end; n += 1
+                try? await clock.sleep(until: start.advanced(by: .milliseconds(20 * n)))
+            }
+        }
+    }
+    #endif
+
     func hangUp() {
+        #if DEBUG && targetEnvironment(simulator)
+        if callID != nil { finish(.localHangUp); return }
+        #endif
         guard let id = callID else { return }
         controller.request(CXTransaction(action: CXEndCallAction(call: id))) { _ in }
     }
@@ -89,7 +139,9 @@ final class LYRACallClient: NSObject {
         browser = b
         timeout = Task { [weak self] in
             try? await Task.sleep(for: CallMachine.connectTimeout)
-            if self?.state == .dialing || self?.state == .authenticating { self?.finish(.connectTimeout) }
+            // Still searching means the Mac isn't there (off, asleep, LYRA closed, other network).
+            if self?.state == .dialing { self?.finish(.endpointUnreachable) }
+            else if self?.state == .authenticating { self?.finish(.connectTimeout) }
         }
     }
 
@@ -104,7 +156,7 @@ final class LYRACallClient: NSObject {
                 switch status {
                 case .ready: self?.connected()
                 case .failed: self?.finish(self?.state == .active ? .transportLost : .authenticationFailed)
-                case .closed: self?.finish(.remoteHangUp)
+                case .closed: self?.finish(.transportLost)        // closed without a goodbye frame
                 }
             }
         }
@@ -114,17 +166,29 @@ final class LYRACallClient: NSObject {
         guard let link, let id = callID else { return }
         state = CallMachine.next(state, .authenticated)
         timeout?.cancel()
-        provider.reportOutgoingCall(with: id, connectedAt: Date())
+        if usesCallKit { provider.reportOutgoingCall(with: id, connectedAt: Date()) }
         link.send(.hello(version: CallFrame.protocolVersion, role: .toLYRA, name: "iPhone"))
         receiver = Task { [weak self] in
             for await frame in link.frames {
                 guard let self else { return }
                 switch frame {
-                case .audio(let seq, let pcm): self.audio?.play(sequence: seq, pcm: pcm)
-                case .caption(let text): self.caption = text
+                case .audio(let seq, let pcm):
+                    self.framesIn += 1; self.audio?.play(sequence: seq, pcm: pcm)
+                    #if DEBUG && targetEnvironment(simulator)
+                    if let sent = self.debugUtteranceEnded {
+                        self.debugUtteranceEnded = nil
+                        let ms = (ContinuousClock.now - sent).components
+                        CallLog.log.info("client first reply audio \(ms.seconds * 1000 + ms.attoseconds / 1_000_000_000_000_000, privacy: .public) ms after the caller stopped speaking")
+                    }
+                    #endif
+                case .caption(let text): self.captionsIn += 1; self.caption = text
                 case .control(.speakingStarted): self.lyraSpeaking = true
-                case .control(.speakingEnded): self.lyraSpeaking = false; self.audio?.flush()
-                case .control(.hangUp): self.hangUp()
+                case .control(.speakingEnded):
+                    self.lyraSpeaking = false; self.audio?.flush()
+                    #if DEBUG && targetEnvironment(simulator)
+                    self.debugSpeakNext()
+                    #endif
+                case .control(.hangUp): self.finish(.remoteHangUp)
                 default: break
                 }
             }
@@ -137,30 +201,33 @@ final class LYRACallClient: NSObject {
         state = CallMachine.next(state, event)
         if let id = callID {
             let reason: CXCallEndedReason = switch event {
-            case .remoteHangUp: .remoteEnded
-            case .localHangUp: .remoteEnded
+            case .remoteHangUp, .localHangUp: .remoteEnded
             case .endpointUnreachable, .connectTimeout, .authenticationFailed, .endpointBusy: .unanswered
             default: .failed
             }
-            if event != .localHangUp { provider.reportCall(with: id, endedAt: Date(), reason: reason) }
+            if usesCallKit, event != .localHangUp { provider.reportCall(with: id, endedAt: Date(), reason: reason) }
         }
         link?.send(.control(.hangUp))
         cleanUp()
     }
 
     private func cleanUp() {
+        if framesIn + captionsIn > 0 {
+            CallLog.log.info("client received \(self.framesIn, privacy: .public) audio frames, \(self.captionsIn, privacy: .public) captions")
+        }
+        framesIn = 0; captionsIn = 0
         timeout?.cancel(); receiver?.cancel()
         browser?.cancel(); browser = nil
         link?.close(); link = nil
         audio?.stop(); audio = nil
-        callID = nil; lyraSpeaking = false; caption = ""
+        callID = nil; lyraSpeaking = false; caption = ""; usesCallKit = true
     }
 }
 
 // The provider's delegate queue is nil, which CallKit documents as the main queue.
 extension LYRACallClient: CXProviderDelegate {
     nonisolated func providerDidReset(_ provider: CXProvider) {
-        MainActor.assumeIsolated { cleanUp(); state = .idle }
+        MainActor.assumeIsolated { guard usesCallKit else { return }; cleanUp(); state = .idle }
     }
 
     nonisolated func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
@@ -219,8 +286,9 @@ final class CallAudioEngine: @unchecked Sendable {
             engine.attach(player)
             engine.connect(player, to: engine.mainMixerNode, format: CallPCM.format)
             input.installTap(onBus: 0, bufferSize: 1_024, format: source) { [weak self] buffer, _ in
-                guard let self, !self.muted, let b = toWire.convert(buffer) else { return }
-                let data = CallPCM.data(b)
+                guard let self, let b = toWire.convert(buffer) else { return }
+                // Muted still sends silence, so LYRA's end-of-speech detection keeps running.
+                let data = self.muted ? Data(count: CallPCM.data(b).count) : CallPCM.data(b)
                 var offset = 0
                 while offset < data.count {
                     let end = min(offset + CallAudioFormat.bytesPerFrame, data.count)

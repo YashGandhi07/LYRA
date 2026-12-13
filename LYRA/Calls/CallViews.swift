@@ -146,7 +146,7 @@ enum CallText {
         case .unanswered, .unreachable: "LYRA's Mac didn't answer. Check that LYRA is open on the Mac, Answer calls is on, and both are on the same Wi-Fi."
         case .connectionLost: "The connection dropped."
         case .authenticationFailed: "Your Mac didn't accept this iPhone. The pairing code may have changed; pair again."
-        case .timedOut: "Couldn't reach LYRA in time."
+        case .timedOut: "Your Mac didn't complete the secure connection in time. If its pairing code changed, pair again."
         case .busy: "LYRA is already in a call."
         }
     }

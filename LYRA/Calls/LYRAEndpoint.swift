@@ -19,7 +19,15 @@ final class NetworkSpeechInput: SpeechInput, @unchecked Sendable {
     /// Set while LYRA is speaking; loud caller audio then counts as a barge-in.
     var onBargeIn: (() -> Void)?
     private var loudFrames = 0
+    private var closed = false
     var lyraSpeaking = false
+
+    /// The call ended: stop the current turn and refuse new ones. Turn ending is driven by incoming audio, so
+    /// without this a turn started just after a hang-up would wait for its time limit with no audio arriving.
+    func close() {
+        let end = lock.withLock { closed = true; return endTurn }
+        end?()
+    }
 
     /// Called for every audio frame that arrives from the caller.
     func deliver(_ pcm: Data) {
@@ -38,6 +46,7 @@ final class NetworkSpeechInput: SpeechInput, @unchecked Sendable {
     func stopListening() async { lock.withLock { endTurn }?() }
 
     func listen(maxDuration: Duration) async throws(ListenError) -> String {
+        guard !lock.withLock({ closed }) else { throw .nothingHeard }
         guard lock.withLock({ feed == nil }) else { throw .busy }
         guard SpeechTranscriber.isAvailable,
               let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en-US")) else { throw .unsupportedLocale }
@@ -58,27 +67,45 @@ final class NetworkSpeechInput: SpeechInput, @unchecked Sendable {
               let resampler = CallResampler(from: CallPCM.format, to: target) else { throw ListenError.failed("format") }
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingNewest(256))
         var endpointer = SilenceEndpointer()
+        var turnOver = false
         let endpointLock = NSLock()
         lock.withLock {
             feed = { pcm in
                 if let b = CallPCM.buffer(pcm), let c = resampler.convert(b) { input.yield(AnalyzerInput(buffer: c)) }
-                let d = endpointLock.withLock { endpointer.feed(rms: CallPCM.rms(pcm), seconds: Double(pcm.count / 2) / CallAudioFormat.sampleRate) }
-                if d != .keepListening { input.finish() }
+                let (d, first) = endpointLock.withLock {
+                    let d = endpointer.feed(rms: CallPCM.rms(pcm), seconds: Double(pcm.count / 2) / CallAudioFormat.sampleRate)
+                    defer { if d != .keepListening { turnOver = true } }
+                    return (d, !turnOver)
+                }
+                if d != .keepListening, first { CallLog.log.info("endpoint end of speech detected"); input.finish() }
             }
             endTurn = { input.finish() }
         }
         defer { lock.withLock { feed = nil; endTurn = nil }; input.finish() }
         try await analyzer.start(inputSequence: stream)
-        let collector = Task { () throws -> String in
-            var text = ""
-            for try await r in transcriber.results where r.isFinal { text += String(r.text.characters) }
-            return text
+        // Final results are collected as they arrive. If the caller sent no audio at all (hung up at once), the
+        // results stream may never end, so after the input has finished it gets at most two seconds.
+        let heard = HeardText()
+        let collector = Task {
+            for try await r in transcriber.results where r.isFinal { heard.append(String(r.text.characters)) }
         }
         let limit = Task { try? await Task.sleep(for: maxDuration); input.finish() }
         defer { limit.cancel() }
         try await withTaskCancellationHandler { try await analyzer.finalizeAndFinishThroughEndOfInput() } onCancel: { input.finish() }
-        return try await collector.value
+        CallLog.log.info("endpoint turn input finished")
+        let grace = Task { try? await Task.sleep(for: .seconds(2)); collector.cancel() }
+        _ = await collector.result
+        grace.cancel()
+        return heard.text
     }
+}
+
+/// Final recognition results of one turn, appended from the results task.
+private final class HeardText: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = ""
+    func append(_ s: String) { lock.withLock { value += s } }
+    var text: String { lock.withLock { value } }
 }
 
 /// Speech synthesis streamed to the caller in real time, 20 ms per frame, with captions. `stop()` cuts it at once.
@@ -100,7 +127,10 @@ final class NetworkSpeechOutput: SpeechOutput, @unchecked Sendable {
     func speak(_ text: String) async -> SpeechEnd {
         lock.withLock { stopped = false }
         guard !Task.isCancelled else { return .interrupted }
+        let renderStart = ContinuousClock.now
         let pcm = await Self.render(text, voice: voiceIdentifier, rateScale: rateScale)
+        let renderTime = ContinuousClock.now - renderStart
+        CallLog.log.info("endpoint rendered \(pcm.count / 32, privacy: .public) ms of speech in \(renderTime.components.attoseconds / 1_000_000_000_000_000 + renderTime.components.seconds * 1000, privacy: .public) ms")
         input?.lyraSpeaking = true
         defer { input?.lyraSpeaking = false; link.send(.control(.speakingEnded)) }
         link.send(.control(.speakingStarted))
@@ -113,6 +143,7 @@ final class NetworkSpeechOutput: SpeechOutput, @unchecked Sendable {
             let seq = lock.withLock { sequence &+= 1; return sequence }
             link.send(.audio(sequence: seq, pcm: pcm.subdata(in: offset..<end)))
             offset = end; n += 1
+            if offset >= pcm.count { CallLog.log.info("endpoint sent \(n, privacy: .public) audio frames") }
             // Real-time pacing against the clock (no drift); stays one frame ahead to cover network jitter.
             try? await clock.sleep(until: start.advanced(by: .milliseconds(20 * (n - 1))))
         }
@@ -174,6 +205,10 @@ final class LYRAEndpoint {
         if listener != nil { stop(); start() }        // the old code stops working at once
     }
 
+    #if DEBUG
+    func debugUse(_ code: PairingCode) { stop(); pairing = code; start() }
+    #endif
+
     func forgetPairing() { stop(); CallKeychain.delete(); pairing = nil }
 
     /// Starts listening on the local network. Only while LYRA is open; `stop()` ends any call and the listener.
@@ -192,6 +227,7 @@ final class LYRAEndpoint {
             l.start(queue: .main)
             listener = l
             status = .waiting
+            CallLog.log.info("endpoint listening")
         } catch {
             status = .failed("The Mac couldn't listen for calls.")
         }
@@ -203,10 +239,16 @@ final class LYRAEndpoint {
         status = .off
     }
 
+    private var throttle = HandshakeThrottle()
+
     private func accept(_ connection: NWConnection, code: PairingCode) {
+        guard throttle.allows(at: .now) else { connection.cancel(); return }   // too many failed attempts
         let link = CallLink(connection)
         guard current == nil else {                    // one call at a time
-            link.start { s in if s == .ready { link.send(.control(.hangUp)); link.close() } }
+            link.start { [weak self] s in
+                if s == .ready { link.send(.control(.hangUp)) } else { Task { @MainActor in self?.throttle.recordFailure(at: .now) } }
+                link.close()
+            }
             return
         }
         current = Task { [weak self] in
@@ -221,7 +263,12 @@ final class LYRAEndpoint {
             let once = OnceFlag()
             link.start { s in if once.set() { c.resume(returning: s == .ready) } }
         }
-        guard ready else { link.close(); return }
+        guard ready else {
+            throttle.recordFailure(at: .now); link.close()
+            CallLog.log.info("endpoint refused a connection that failed authentication")
+            return
+        }
+        throttle.recordSuccess()
         link.send(.hello(version: CallFrame.protocolVersion, role: .toLYRA, name: Host.current().localizedName ?? "Mac"))
         let input = NetworkSpeechInput()
         let settings = AppSettings.shared
@@ -236,19 +283,23 @@ final class LYRAEndpoint {
         let receiver = Task {
             for await frame in link.frames {
                 switch frame {
-                case .hello(let v, _, let name): if v != CallFrame.protocolVersion { link.close() }; callerName = name
+                case .hello(let v, _, let name): if v != CallFrame.protocolVersion { link.close() }; let n = UserName.normalized(name, limit: 30); callerName = n.isEmpty ? "iPhone" : n
                 case .audio(_, let pcm): input.deliver(pcm)
-                case .control(.hangUp): hungUp = true; await input.stopListening(); link.close()
+                case .control(.hangUp): hungUp = true; input.close(); await output.stop(); link.close()
                 case .control(.bargeIn): await conversation.interrupt()
                 default: break
                 }
             }
             hungUp = true
-            await input.stopListening()
+            input.close(); await output.stop()
         }
         status = .inCall(callerName)
+        CallLog.log.info("endpoint call started")
         captions = []
-        defer { receiver.cancel(); link.close(); Task { await conversation.end() }; captions = [] }
+        defer {
+            receiver.cancel(); link.close(); Task { await conversation.end() }; captions = []
+            CallLog.log.info("endpoint call ended")
+        }
 
         let greeting = "Hi, it's LYRA, your AI assistant. What can I do for you?"
         captions.append("LYRA: " + greeting)

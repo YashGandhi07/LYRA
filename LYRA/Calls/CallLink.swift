@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import LYRAKit
 import Network
+import os
 import Security
 
 // The network side of LYRA calls: pairing storage, TLS with the pre-shared key, framed messages, and PCM helpers.
@@ -41,15 +42,28 @@ enum CallKeychain {
     }
 }
 
+/// Call events for debugging, never call content: states, counts and failures only.
+enum CallLog {
+    static let log = Logger(subsystem: "app.lyra", category: "calls")
+}
+
+extension CallService {
+    /// TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256 (RFC 7905).
+    static let cipherSuite: UInt16 = 0xCCAC
+}
+
 enum CallTLS {
-    /// TLS 1.2 with a pre-shared key (TLS_PSK_WITH_AES_128_GCM_SHA256), as in Apple's peer-to-peer networking sample.
-    /// A device without the key can't finish the handshake, so it never reaches LYRA. Cellular is never used.
+    /// TLS 1.2 with the pairing key as a pre-shared key, combined with an ephemeral elliptic-curve key exchange
+    /// (TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256, 0xCCAC). A device without the key can't finish the handshake,
+    /// so it never reaches LYRA, and because each call has fresh ephemeral keys, a pairing code leaked later can't
+    /// decrypt a recorded call (forward secrecy). TLS record sequence numbers reject replayed or reordered data.
+    /// Only this suite is offered, so nothing weaker can be negotiated. Cellular is never used.
     static func parameters(_ code: PairingCode) -> NWParameters {
         let tls = NWProtocolTLS.Options()
         let key = code.preSharedKey.withUnsafeBytes { DispatchData(bytes: $0) }
         let identity = Data(code.keyIdentity.utf8).withUnsafeBytes { DispatchData(bytes: $0) }
         sec_protocol_options_add_pre_shared_key(tls.securityProtocolOptions, key as __DispatchData, identity as __DispatchData)
-        if let suite = tls_ciphersuite_t(rawValue: UInt16(TLS_PSK_WITH_AES_128_GCM_SHA256)) {
+        if let suite = tls_ciphersuite_t(rawValue: CallService.cipherSuite) {
             sec_protocol_options_append_tls_ciphersuite(tls.securityProtocolOptions, suite)
         }
         sec_protocol_options_set_max_tls_protocol_version(tls.securityProtocolOptions, .TLSv12)
@@ -83,13 +97,27 @@ final class CallLink: @unchecked Sendable {
     func start(_ status: @escaping @Sendable (Status) -> Void) {
         connection.stateUpdateHandler = { [weak self] s in
             switch s {
-            case .ready: status(.ready); self?.receive()
-            case .failed, .waiting: status(.failed); self?.close()
+            case .ready:
+                // Offering one suite doesn't stop the other side negotiating a weaker one (checked with
+                // scripts/check-call-tls.swift), so anything without forward secrecy is dropped before any data.
+                guard let self, self.negotiatedSuite == CallService.cipherSuite else {
+                    CallLog.log.error("call dropped: weaker TLS suite negotiated")
+                    status(.failed); self?.close(); return
+                }
+                status(.ready); self.receive()
+            case .failed(let e), .waiting(let e):
+                CallLog.log.info("call connection refused or failed: \(String(describing: e), privacy: .public)")
+                status(.failed); self?.close()
             case .cancelled: status(.closed); self?.continuation.finish()
             default: break
             }
         }
         connection.start(queue: queue)
+    }
+
+    var negotiatedSuite: UInt16 {
+        (connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata)
+            .map { sec_protocol_metadata_get_negotiated_tls_ciphersuite($0.securityProtocolMetadata).rawValue } ?? 0
     }
 
     func send(_ frame: CallFrame) {

@@ -84,6 +84,28 @@ struct RootView: View {
             if d.bool(forKey: "debugInsights") { ActivityStore.shared.loadScreenshotSamples() }
             if d.bool(forKey: "debugChat") { await talk.send("What's on my schedule today?") }
             if d.bool(forKey: "debugCall") { await call.answer(.jobAlert) }   // practice call screen; no model call
+            // Call transport test on one Mac (Simulator ↔ Mac app). A throwaway code is passed on both sides.
+            if let typed = d.string(forKey: "debugCallPairing"), let code = PairingCode(typed: typed) {
+                CallKeychain.save(code)
+                #if os(macOS)
+                LYRAEndpoint.shared.debugUse(code)
+                #else
+                _ = LYRACallClient.shared.pair(typed)
+                if d.bool(forKey: "debugCallDial") {
+                    #if targetEnvironment(simulator)
+                    if let names = d.string(forKey: "debugCallUtterances") {
+                        let docs = URL.documentsDirectory
+                        LYRACallClient.shared.debugQueue(names.split(separator: ",").map { docs.appending(path: String($0)) })
+                    }
+                    LYRACallClient.shared.debugTransportCall()
+                    #else
+                    LYRACallClient.shared.call()
+                    #endif
+                    let after = d.double(forKey: "debugCallHangUpAfter")
+                    if after > 0 { try? await Task.sleep(for: .seconds(after)); LYRACallClient.shared.hangUp() }
+                }
+                #endif
+            }
         }
         #endif
         .onChange(of: phase) { _, p in

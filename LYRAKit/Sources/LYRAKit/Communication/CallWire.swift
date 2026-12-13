@@ -159,3 +159,32 @@ public struct JitterBuffer: Sendable {
         return frames.removeValue(forKey: n) ?? Data(count: CallAudioFormat.bytesPerFrame)
     }
 }
+
+
+/// Limits failed connection attempts to the Mac endpoint, so a device on the network that doesn't have the
+/// pairing key can't keep it busy. Pure and clock-injected so it can be tested.
+public struct HandshakeThrottle: Sendable {
+    public static let maxFailures = 5
+    public static let window: Duration = .seconds(60)
+    public static let cooldown: Duration = .seconds(120)
+
+    private var failures: [ContinuousClock.Instant] = []
+    private var blockedUntil: ContinuousClock.Instant?
+
+    public init() {}
+
+    /// Whether a new connection may try to authenticate now.
+    public func allows(at now: ContinuousClock.Instant) -> Bool {
+        guard let until = blockedUntil else { return true }
+        return now >= until
+    }
+
+    /// Records a failed handshake; after `maxFailures` inside `window`, refuses everyone for `cooldown`.
+    public mutating func recordFailure(at now: ContinuousClock.Instant) {
+        failures = failures.filter { now - $0 < Self.window } + [now]
+        if failures.count >= Self.maxFailures { blockedUntil = now + Self.cooldown; failures = [] }
+    }
+
+    /// A paired device got in: start counting afresh.
+    public mutating func recordSuccess() { failures = []; blockedUntil = nil }
+}
