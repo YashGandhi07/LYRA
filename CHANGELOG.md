@@ -14,6 +14,12 @@ There is no tagged release yet: the first release will be made after the app has
 - Daily Briefing: landscape header, schedule, priorities, reminders; weather and commute show "Not connected".
 - Automations: Smart Reminders, Follow-ups, Plan Tomorrow and custom routines; Travel Updates marked as planned.
 ### Added
+- Calls: call LYRA from the iPhone through CallKit to LYRA on your Mac, encrypted (TLS pre-shared key from a
+  one-time pairing code) over the home network; two-way conversation, interrupt, mute, call back from Recents.
+  LYRA calling you is designed and tested as policy, blocked on PushKit. See [docs/COMMUNICATION.md](docs/COMMUNICATION.md).
+- Real actions: web searches open in Safari after confirmation; reminders can be added and completed (EventKit).
+- Optional weather from Open-Meteo (off by default, approximate position, cached, attributed), with weather-driven
+  clouds in the Briefing.
 - Insights with real tracking: focus and study sessions are saved as measured time, entries can be recorded by
   hand, Reminders and Calendar are read with permission. Charts, comparisons, goal and empty states.
   Formulas in [docs/PRODUCTIVITY.md](docs/PRODUCTIVITY.md).

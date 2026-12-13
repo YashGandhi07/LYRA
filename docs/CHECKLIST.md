@@ -28,7 +28,11 @@ Lets work resume accurately after an interruption. An item is ticked only when i
 - [ ] Mail and Messages automations into Sentinel
 - [ ] Replace Simulator screenshots with real-device captures
 - [ ] Instruments: launch time, memory, CPU, energy, idle use; normal-use battery measurement
+- [ ] Calls: pair the iPhone with the Mac, call LYRA, two-way conversation, interrupt, call back from Recents
+- [ ] Weather on the phone once turned on; reminder add and complete on the phone
 - [ ] Release v0.1.0
 
 ## Waiting for the owner
+- [ ] Trust the developer certificate on the iPhone (Settings → General → VPN & Device Management)
+- [ ] Phone number for LYRA (SIP carrier, about $1/month plus per minute) or paid Developer Program for PushKit
 - [ ] Live model calls: 25 more approved on 2026-12-04, none used yet
