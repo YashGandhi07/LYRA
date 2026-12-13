@@ -27,7 +27,7 @@ evaluations) run separately, because on the 3-core runner they slowed the runtim
 (a timeout answered in 0.63–1.17 s instead of under 0.5 s). The limits themselves were not changed. Both processes must pass, and the step uses `pipefail`. An early version
 piped `swift test` into `tee` without it, and one failing run showed as green; the log is what exposed it.
 
-Current result: **281 tests in 47 suites, 0 failures, 0 skipped** (249 + 32 across the two processes), about 15 seconds on an M5 Mac. Most of that time is Sentinel
+Current result: **288 tests in 49 suites, 0 failures, 0 skipped** (255 + 33 across the two processes), about 15 seconds on an M5 Mac. Most of that time is Sentinel
 evaluation, which runs on its own background queue (see [SENTINEL.md](SENTINEL.md)).
 
 ## Suites
@@ -75,11 +75,22 @@ evaluation, which runs on its own background queue (see [SENTINEL.md](SENTINEL.m
 
 ### Counting
 
-There are 281 tests in 47 suites in total, each counted once. CI runs them in two processes:
-- 249 tests in 42 suites with `swift test --skip Sentinel`,
-- the 32 tests in 5 Sentinel evaluation suites with `swift test --filter Sentinel`.
+There are 288 tests in 49 suites in total, each counted once. CI runs them in two processes:
+- 255 tests in 43 suites with `swift test --skip 'Sentinel|ExpensiveCrypto'`, including every wall-clock timing test,
+- the 32 Sentinel evaluation tests and the production-cost passphrase test (600,000 PBKDF2 iterations) with
+  `swift test --filter 'Sentinel|ExpensiveCrypto'`.
 
-A plain `swift test` runs all 281 in one process. An earlier log showing "173 tests in 26 suites" was the first
+The CPU-heavy tests are kept out of the timing process on purpose: running the full-cost hash next to the runtime
+timeout tests slowed a small CI runner enough to fail a 1-second check (commit 457403b). That was the root cause, so
+the fix isolates the expensive test instead of deleting it or loosening the timing check.
+
+**Reliability and recovery** (`ReliabilityTests`, plus `lineRecoversAfterEveryKindOfFailedCall`): bounded
+reconnection backoff (30 s doubling to 10 min), damaged saved settings kept rather than lost (and a second failure
+never overwrites the first kept copy), no duplicate proactive call after a restart (ledger round-trip), the daily
+call across the March daylight-saving change in Toronto, and the telephone line returning to idle after eight
+failure responses (408, 480, 486, 487, 488, 500, 503, 603).
+
+A plain `swift test` runs all 288 in one process. An earlier log showing "173 tests in 26 suites" was the first
 process alone; it was never added to a separate total.
 
 The date-formatting test pins its time zone and locale. It was also run with the whole general process under

@@ -31,6 +31,7 @@ final class WeatherService {
         status = defaults.bool(forKey: Self.enabledKey) ? .idle : .off
         if let data = defaults.data(forKey: Self.cacheKey) {
             snapshot = try? JSONDecoder().decode(WeatherSnapshot.self, from: data)
+            if snapshot == nil { HealthLog.shared.record("Weather", "The saved forecast couldn't be read; a new one will be fetched when weather updates.") }
         }
     }
 

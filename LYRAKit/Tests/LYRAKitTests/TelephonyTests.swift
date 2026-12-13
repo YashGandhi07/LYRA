@@ -841,3 +841,31 @@ struct CarrierShapeTests {
         #expect(answer.usableCrypto?.tag == 2 && answer.payloadTypes.contains(0))
     }
 }
+
+/// Production-cost cryptography. CPU-heavy on purpose, so CI runs it in the process without wall-clock timing
+/// tests (with Sentinel), never alongside the timeout tests it would slow down.
+@Suite("Expensive crypto (isolated)")
+struct ExpensiveCryptoTests {
+    @Test func productionPassphraseCost() {
+        let salt = Data(repeating: 9, count: 16)
+        let real = PassphraseVerifier.make(phrase: "three good words", salt: salt)!
+        #expect(real.iterations == 600_000 && real.matches("Three good words.") && !real.matches("three good word"))
+        #expect(real.digest == PassphraseVerifier.hash("three good words", salt: salt, iterations: 600_000))
+    }
+}
+
+extension TelephoneLineTests {
+    /// The line never gets stuck: after every kind of failed outbound call, nothing is left active and the next
+    /// call can be placed.
+    @Test func lineRecoversAfterEveryKindOfFailedCall() throws {
+        var l = try line()
+        for code in [408, 480, 486, 487, 488, 500, 503, 603] {
+            let reason = CallReason(kind: .deadline, urgency: .high, key: "k\(code)")
+            guard case .success(let placed) = l.place(reason), let invite = sent(placed).first else { Issue.record("stuck before \(code)"); return }
+            let ended = l.receive(SIPHeaders.response(to: invite, code: code, reason: "x", toTag: "o\(code)"), now: t0)
+            #expect(!l.inCall && l.stage == .idle, "after \(code)")
+            #expect(ended.contains { if case .callEnded = $0 { true } else { false } }, "after \(code)")
+        }
+        #expect(l.registered)
+    }
+}

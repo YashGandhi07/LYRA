@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import Foundation
 import LYRAKit
 import Network
@@ -44,10 +45,23 @@ enum TelephoneKeychain {
     }
 
     static func configuration() -> TelephonyConfiguration? {
-        data(.configuration).flatMap { try? JSONDecoder().decode(TelephonyConfiguration.self, from: $0) }.flatMap { try? $0.validated() }
+        guard let d = data(.configuration) else { return nil }
+        guard let c = try? JSONDecoder().decode(TelephonyConfiguration.self, from: d), let v = try? c.validated() else {
+            HealthLog.shared.record("Telephone", "Saved carrier settings couldn't be read. Enter them again in Settings → Calls.")
+            return nil
+        }
+        return v
     }
     static func password() -> String? { data(.password).flatMap { String(data: $0, encoding: .utf8) } }
-    static func verifier() -> PassphraseVerifier? { data(.passphrase).flatMap { try? JSONDecoder().decode(PassphraseVerifier.self, from: $0) } }
+    /// A damaged record fails closed: no verifier means no personal information on calls.
+    static func verifier() -> PassphraseVerifier? {
+        guard let d = data(.passphrase) else { return nil }
+        guard let v = try? JSONDecoder().decode(PassphraseVerifier.self, from: d) else {
+            HealthLog.shared.record("Telephone", "The phone passphrase couldn't be read, so calls won't use personal information. Set it again.")
+            return nil
+        }
+        return v
+    }
     static func forgetAll() { Account.allCases.forEach(delete) }
 }
 
@@ -74,6 +88,14 @@ final class SIPTLSConnection: @unchecked Sendable {
     }
 
     func start() {
+        // Wi-Fi lost or changed: the connection can't recover by itself, so report it closed and let the service
+        // reconnect on the new path.
+        connection.viabilityUpdateHandler = { [weak self] viable in
+            if !viable { self?.finish("network unavailable"); self?.connection.cancel() }
+        }
+        connection.betterPathUpdateHandler = { [weak self] better in
+            if better { self?.finish("a better network is available"); self?.connection.cancel() }
+        }
         connection.stateUpdateHandler = { [weak self] s in
             guard let self else { return }
             switch s {
@@ -220,6 +242,51 @@ final class TelephoneService {
 
     private enum Step { case say(String), converse(String), endAfterSpeaking }
 
+    @ObservationIgnored private var pathMonitor: NWPathMonitor?
+    @ObservationIgnored private var generation = 0           // events from an older connection are ignored
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var watchdog: Task<Void, Never>?
+
+    private init() {
+        // Sleep ends any call and drops the connection cleanly; wake and a returning network reconnect at once
+        // (instead of waiting for the backoff), but only if the user has the line on.
+        let ws = NSWorkspace.shared.notificationCenter
+        observers.append(ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { TelephoneService.shared.suspendForSleep() }
+        })
+        observers.append(ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { TelephoneService.shared.reconnectNow("Mac woke up") }
+        })
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { path in
+            guard path.status == .satisfied else { return }
+            Task { @MainActor in TelephoneService.shared.reconnectNow("network available") }
+        }
+        monitor.start(queue: DispatchQueue(label: "app.lyra.path"))
+        pathMonitor = monitor
+    }
+
+    private func suspendForSleep() {
+        guard wanted else { return }
+        note("Mac going to sleep: line paused")
+        hangUp()
+        if var l = line { let ev = l.stop(now: Date()); line = l; for case .send(let m) in ev { sip?.send(m) } }
+        tearDownCall()
+        refresh?.cancel(); keepAlive?.cancel(); reconnect?.cancel(); triggers?.cancel(); triggers = nil
+        generation += 1
+        sip?.close(); sip = nil; line = nil; registeredAt = nil
+        status = .failed("Paused while the Mac sleeps. LYRA's number can't be reached.")
+    }
+
+    /// Reconnects promptly after wake or a network change, if the line should be on and isn't connected.
+    private func reconnectNow(_ why: String) {
+        guard wanted, sip == nil else { return }
+        note("Reconnecting: \(why)")
+        reconnect?.cancel()
+        failures = 0
+        start()
+    }
+
     var isConfigured: Bool { TelephoneKeychain.configuration() != nil && TelephoneKeychain.password() != nil }
     var hasPassphrase: Bool { TelephoneKeychain.verifier() != nil }
 
@@ -233,8 +300,13 @@ final class TelephoneService {
         guard sip == nil else { return }
         status = .connecting
         note("Connecting to \(config.registrar) over TLS")
+        generation += 1
+        let gen = generation
         let conn = SIPTLSConnection(host: config.registrar, port: config.port) { [weak self] e in
-            Task { @MainActor in self?.connectionEvent(e, config: config, password: password) }
+            Task { @MainActor in
+                guard let self, self.generation == gen else { return }
+                self.connectionEvent(e, config: config, password: password)
+            }
         }
         sip = conn
         conn.start()
@@ -242,9 +314,10 @@ final class TelephoneService {
 
     func stop() {
         wanted = false
+        generation += 1
         if var l = line { let ev = l.stop(now: Date()); line = l; handle(ev) }
         tearDownCall()
-        refresh?.cancel(); keepAlive?.cancel(); reconnect?.cancel(); triggers?.cancel()
+        refresh?.cancel(); keepAlive?.cancel(); reconnect?.cancel(); triggers?.cancel(); triggers = nil
         sip?.close(); sip = nil; line = nil
         registeredAt = nil
         status = .off
@@ -290,7 +363,7 @@ final class TelephoneService {
             guard wanted else { status = .off; return }
             // Back off: 30 s, 1, 2, 4… up to 10 minutes. No tight retry loop.
             failures += 1
-            let delay = min(600, 30 * (1 << min(failures - 1, 5)))
+            let delay = ReconnectBackoff.delay(afterFailures: failures)
             status = .failed("Not connected to the carrier. Trying again in \(delay / 60 > 0 ? "\(delay / 60) min" : "\(delay) s").")
             reconnect?.cancel()
             reconnect = Task { [weak self] in
@@ -322,6 +395,7 @@ final class TelephoneService {
                 }
             case .registrationFailed(let why):
                 status = .failed(why)
+                HealthLog.shared.record("Telephone", "The carrier refused registration. Check the account in Settings → Calls.")
                 note("Registration failed: \(why)")
                 CallLog.log.error("telephone registration failed")
                 sip?.close()                                         // a wrong password must not retry quickly
@@ -369,6 +443,23 @@ final class TelephoneService {
         self.input = input; self.output = output; self.media = media
         media.start()
         status = .inCall("Phone call")
+        // If the carrier's audio stops for 30 seconds (lost network, a dead carrier leg), the call is over:
+        // hang up instead of leaving a stuck call.
+        watchdog?.cancel()
+        watchdog = Task { [weak self] in
+            var last = -1, quietSince = ContinuousClock.now
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                guard let self, let m = self.media else { return }
+                let n = m.counts.accepted
+                if n != last { last = n; quietSince = .now }
+                else if ContinuousClock.now - quietSince > .seconds(30) {
+                    self.note("No audio from the carrier for 30 s: call ended")
+                    HealthLog.shared.record("Telephone", "A call ended because no audio arrived for 30 seconds.")
+                    self.hangUp(); return
+                }
+            }
+        }
         let session = DialogueSession(responder: OnDeviceConversation(), pipeline: Pipeline.forApp(confirmer: NoConfirmation()),
                                       executor: PhoneCallExecutor(inner: AppExecution.executor(), personalAllowed: { [personal] in personal.isOn }))
         callLoop = Task { [weak self] in await self?.run(session: session, input: input, output: output) }
@@ -418,6 +509,7 @@ final class TelephoneService {
 
     private func tearDownCall() {
         callLoop?.cancel(); callLoop = nil
+        watchdog?.cancel(); watchdog = nil
         input?.close()
         if let output { Task { await output.stop() } }
         if let media {
@@ -555,19 +647,19 @@ final class TelephoneService {
 enum PhoneCallStore {
     private static var defaults: UserDefaults { .standard }
     static var settings: ProactiveCallSettings {
-        get { defaults.data(forKey: "telephone.proactive").flatMap { try? JSONDecoder().decode(ProactiveCallSettings.self, from: $0) } ?? .init() }
+        get { SafeDefaults.load(ProactiveCallSettings.self, "telephone.proactive", area: "Telephone") ?? .init() }
         set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "telephone.proactive") }
     }
     static var ledger: CallLedger {
-        get { defaults.data(forKey: "telephone.ledger").flatMap { try? JSONDecoder().decode(CallLedger.self, from: $0) } ?? .init() }
+        get { SafeDefaults.load(CallLedger.self, "telephone.ledger", area: "Telephone") ?? .init() }
         set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "telephone.ledger") }
     }
     static var triggers: ProactiveTriggerOptions {
-        get { defaults.data(forKey: "telephone.triggers").flatMap { try? JSONDecoder().decode(ProactiveTriggerOptions.self, from: $0) } ?? .init() }
+        get { SafeDefaults.load(ProactiveTriggerOptions.self, "telephone.triggers", area: "Telephone") ?? .init() }
         set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "telephone.triggers") }
     }
     static var verification: VerificationGuard {
-        get { defaults.data(forKey: "telephone.verification").flatMap { try? JSONDecoder().decode(VerificationGuard.self, from: $0) } ?? .init() }
+        get { SafeDefaults.load(VerificationGuard.self, "telephone.verification", area: "Telephone") ?? .init() }
         set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "telephone.verification") }
     }
     static func reset() { ["telephone.proactive", "telephone.ledger", "telephone.verification", "telephone.triggers"].forEach(defaults.removeObject) }

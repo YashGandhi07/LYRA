@@ -4,6 +4,21 @@ Versions follow semantic versioning. Until 1.0.0, minor versions can change beha
 There is no tagged release yet: the first release will be made after the app has been verified on a physical iPhone.
 
 ## [Unreleased]: 0.1.0 (prototype, Mac-verified)
+
+### Reliability (13 Dec 2026)
+- **System Health** in Settings: model, voice, telephone line, Mac pairing, permissions, weather, scheduled alerts,
+  activity history, saved settings, and the last 20 recoverable problems (fixed sentences, no personal information).
+  Read when the screen opens; nothing runs in the background.
+- Damaged saved settings are no longer silently replaced: the bytes are kept under a backup key, defaults are used,
+  and System Health says so. Damaged activity history is kept in a timestamped file so a second failure can't
+  overwrite the first.
+- Telephone line: pauses cleanly before the Mac sleeps and reconnects on wake or when the network returns; Wi-Fi loss
+  or change closes the connection so it reconnects on the new path; events from an old connection are ignored;
+  a call with no carrier audio for 30 seconds is ended instead of left stuck; turning the line off and on again now
+  restarts the proactive triggers (they stayed off before).
+- A damaged passphrase record fails closed: calls don't use personal information until it is set again.
+- CI: the production-cost PBKDF2 test runs in the second process, away from timing tests (root cause of the 457403b
+  failure). 288 tests in 49 suites.
 ### Changed (v3 design and general-purpose assistant)
 - Graphite and midnight-navy design with lavender, teal and silver accents; dark by default, light available.
 - New identity: an iridescent glass orb is the app icon, launch colour, in-app mark and animated voice orb

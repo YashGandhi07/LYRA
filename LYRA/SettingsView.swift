@@ -125,6 +125,7 @@ struct SettingsView: View {
                 row("checkmark.shield", "Privacy & Permissions") { PermissionsView(talk: talk, call: call) }
                 row("lock", "Your Data") { PrivacyView(talk: talk) }
                 row("bolt", "Battery & Performance") { BatteryView(talk: talk) }
+                row("stethoscope", "System Health") { HealthView(talk: talk) }
                 row("info.circle", "About LYRA", last: true) { AboutView(talk: talk) }
             }
             .surface()

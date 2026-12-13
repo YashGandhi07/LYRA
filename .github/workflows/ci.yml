@@ -46,8 +46,8 @@ jobs:
         # wall-clock assertions in the runtime tests on the small runner. Both runs must pass.
         run: |
           set -euo pipefail
-          swift test --skip 'Sentinel' 2>&1 | tee test-output.txt
-          swift test --filter 'Sentinel' 2>&1 | tee -a test-output.txt
+          swift test --skip 'Sentinel|ExpensiveCrypto' 2>&1 | tee test-output.txt
+          swift test --filter 'Sentinel|ExpensiveCrypto' 2>&1 | tee -a test-output.txt
       - name: Summarise
         working-directory: LYRAKit
         if: always()

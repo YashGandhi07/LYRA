@@ -80,6 +80,7 @@ only; no account exists yet.
   information needs a spoken passphrase: PBKDF2-SHA256 with 600,000 iterations and a random salt, stored in the
   Keychain, compared in constant time; three tries per call, five failures in an hour pause checks for an hour.
   Without verification, LYRA still talks but won't read the schedule and can't prepare links.
+  A damaged passphrase record fails closed (treated as no passphrase) and is reported in System Health.
 - **Dialing:** only the approved number; emergency, service and star codes refused. Calls start only from the
   proactive policy fed by typed triggers (appointments, urgent reminders, a daily time, Sentinel's job-news rules
   relayed by the paired iPhone). Model output can't start a call.

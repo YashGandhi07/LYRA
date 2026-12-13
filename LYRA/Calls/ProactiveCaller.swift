@@ -26,8 +26,8 @@ final class ProactiveCaller: NSObject {
 
     override init() {
         let d = UserDefaults.standard
-        settings = d.data(forKey: Self.settingsKey).flatMap { try? JSONDecoder().decode(ProactiveCallSettings.self, from: $0) } ?? ProactiveCallSettings()
-        ledger = d.data(forKey: Self.ledgerKey).flatMap { try? JSONDecoder().decode(CallLedger.self, from: $0) } ?? CallLedger()
+        settings = SafeDefaults.load(ProactiveCallSettings.self, Self.settingsKey, area: "Calls from LYRA") ?? ProactiveCallSettings()
+        ledger = SafeDefaults.load(CallLedger.self, Self.ledgerKey, area: "Calls from LYRA") ?? CallLedger()
         super.init()
     }
 

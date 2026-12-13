@@ -42,7 +42,7 @@ Swift request, and a deterministic security layer decides whether anything may h
 speech all run on the device. The only internet request in the app is an optional weather forecast, which is off
 until you turn it on. Calls to LYRA stay on your home network. LYRA uses no servers, no external AI APIs and no third-party packages.
 
-> **Status:** working prototype, version 0.1. All logic is covered by 281 automated tests in CI. The app has been
+> **Status:** working prototype, version 0.1. All logic is covered by 288 automated tests in CI. The app has been
 > installed and run on an iPhone 18 Pro with free Personal Team signing. Device verification of the current
 > design, voice and Siri is still in progress (see [Features and implementation status](#features-and-implementation-status)).
 
@@ -431,7 +431,7 @@ don't.
 ```sh
 git clone https://github.com/YashGandhi07/LYRA.git
 cd LYRA/LYRAKit
-swift test                       # 281 tests, no model calls
+swift test                       # 288 tests, no model calls
 ```
 
 Run the app on a Mac: open `LYRA.xcodeproj`, choose the **LYRA** scheme and *My Mac*. Install it on an iPhone with
@@ -457,8 +457,9 @@ scripts/           install-iphone.sh, repo-audit.sh, make-artwork.swift (icon, o
 
 ## Testing and continuous integration
 
-281 tests in 47 suites, written with Swift Testing. CI runs them on every pull request in two processes: 249 general
-tests, then the 32 Sentinel evaluation tests. The same run also does a privacy audit and unsigned builds for macOS
+288 tests in 49 suites, written with Swift Testing. CI runs them on every pull request in two processes: 255 general
+tests (including every timing test), then the 32 Sentinel evaluation tests and the CPU-heavy production-cost
+passphrase test, kept apart so they can't slow the timing checks. The same run also does a privacy audit and unsigned builds for macOS
 and iOS ([diagram 11](docs/SYSTEM_DESIGN.md#11-deployment-and-cicd)).
 
 - **Security:** checked against a deliberately hostile fake model. Every input is combined with worst-case model

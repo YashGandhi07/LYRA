@@ -78,9 +78,11 @@ final class ActivityStore {
         do { archive = try ActivityArchive.decode(data) }
         catch {
             // Keep the unreadable file aside instead of overwriting it, then start fresh.
-            let aside = url.deletingLastPathComponent().appendingPathComponent("activity-unreadable.json")
-            try? FileManager.default.removeItem(at: aside)
+            // Timestamped, so a second failure never overwrites the first kept copy.
+            let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+            let aside = url.deletingLastPathComponent().appendingPathComponent("activity-unreadable-\(stamp).json")
             try? FileManager.default.moveItem(at: url, to: aside)
+            HealthLog.shared.record("Activity history", "Your activity history couldn't be read. LYRA kept the old file and started a new one.")
             lastError = "Your activity history couldn't be read, so LYRA started a new one. The old file was kept."
         }
     }

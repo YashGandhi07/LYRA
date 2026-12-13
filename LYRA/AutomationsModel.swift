@@ -37,9 +37,7 @@ final class AutomationsModel {
                 times[a] = Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) ?? Date()
             }
         }
-        if let data = d.data(forKey: "automation.custom"), let list = try? JSONDecoder().decode([CustomRoutine].self, from: data) {
-            custom = list
-        }
+        if let list = SafeDefaults.load([CustomRoutine].self, "automation.custom", area: "Automations") { custom = list }
         // An automation that no longer exists must not keep notifying.
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: Automation.retiredNotificationIDs)
         finishElapsedSession()
