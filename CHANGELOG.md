@@ -14,9 +14,12 @@ There is no tagged release yet: the first release will be made after the app has
 - Daily Briefing: landscape header, schedule, priorities, reminders; weather and commute show "Not connected".
 - Automations: Smart Reminders, Follow-ups, Plan Tomorrow and custom routines; Travel Updates marked as planned.
 ### Added
-- Telephone line core (LYRAKit, not connected): SIP over TLS, digest login, calls both ways, μ-law, RTP, SDP,
-  approved-number-only dialing with emergency codes blocked, caller ID treated as a claim, spoken passphrase.
-  Tested against a simulated carrier. Needs an approved carrier and SRTP before going live.
+- Telephone line (built, not connected to a carrier): SIP over TLS from the Mac, SRTP audio (RFC 3711, SDES),
+  digest login, calls both ways, caller ID treated as a claim, spoken passphrase (PBKDF2), lockout across calls,
+  voicemail without messages, callbacks, spoken opt-out, approved-number-only dialing with emergency codes blocked.
+  Mac Settings for the carrier account (Keychain), passphrase, line on/off, diagnostics and "Call my phone now".
+  Proactive triggers (appointments, urgent reminders, a daily call) and iPhone → Mac relay of job news, all off by
+  default. Forward secrecy required for carrier TLS by default. Tested against a simulated carrier.
 - Calls: call LYRA from the iPhone through CallKit to LYRA on your Mac, encrypted (TLS pre-shared key from a
   one-time pairing code) over the home network; two-way conversation, interrupt, mute, call back from Recents.
   LYRA calling you is designed and tested as policy, blocked on PushKit. See [docs/COMMUNICATION.md](docs/COMMUNICATION.md).

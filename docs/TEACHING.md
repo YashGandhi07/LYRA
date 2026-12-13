@@ -182,11 +182,33 @@ Mac:
 The diagrams are in [COMMUNICATION.md](COMMUNICATION.md). The state machine (`CallMachine`) and the policy for
 reaching out (`ProactiveCallPolicy`) are pure functions in LYRAKit, so every path is unit-tested.
 
-### Why there's no phone number (yet)
+### The telephone line (built, waiting for a carrier)
 
-A number needs a carrier and a monthly fee. Ringing the iPhone needs PushKit, which needs the paid Developer
-Program. Both need the owner's approval. The comparison of options and costs is in
-[COMMUNICATION.md](COMMUNICATION.md#research-what-each-option-really-gives-you).
+A real number comes from a **SIP carrier**. Think of the carrier as LYRA's phone company: it owns the number and
+connects it to the public telephone network. LYRA's Mac **registers** with the carrier ("this number is reachable
+through me") over one TLS connection that the Mac opens, so nothing on the home network is exposed. Calls then
+arrive down that same connection as SIP `INVITE` messages.
+
+- **Signaling vs media.** SIP (text messages like an email header) sets the call up; the voice travels separately
+  as RTP packets, 50 a second, each carrying 20 ms of 8 kHz μ-law audio. SDP, inside the SIP messages, says where
+  to send the audio and which keys to use.
+- **SRTP.** LYRA encrypts each packet with AES in counter mode and adds an 80-bit HMAC-SHA1 tag. Each side picks a
+  fresh random key per call and sends it in the SDP (SDES), which is safe only because SIP runs over TLS. A
+  64-packet replay window drops repeated packets. Plain RTP is refused, so an attacker can't downgrade the call.
+  This protects the hop between the Mac and the carrier; the carrier and the telephone network beyond it hear the
+  call, so a phone call is never end-to-end encrypted.
+- **Forward secrecy.** If TLS uses an ephemeral key exchange (ECDHE, or TLS 1.3), recording today's traffic and
+  stealing the server key later still reveals nothing. voip.ms's TLS doesn't do that (measured), so LYRA warns and,
+  by default, refuses; Telnyx does.
+- **Who's calling?** Caller ID is just a field the caller's network fills in; it can be forged. So LYRA answers
+  only the approved number, then asks for a spoken passphrase before anything personal. The passphrase is stored
+  only as a slow PBKDF2 hash so a stolen copy is expensive to guess.
+- **LYRA calling you.** Triggers you enable (an appointment soon, an urgent reminder, a daily time, job news from the
+  iPhone over the paired link) produce a typed reason; the same proactive policy as before decides; only then does
+  `TelephoneLine.place` dial, and only your number. If voicemail answers, LYRA hangs up silently; if you call back
+  within two hours, LYRA explains why it called once you're verified.
+- **Why it isn't live.** A number costs money and needs an account; that needs the owner's approval. Everything up
+  to that point is tested against a simulated carrier that exchanges real encoded messages.
 
 ---
 
@@ -219,7 +241,7 @@ rules. Scores are measured on held-out synthetic sets ([SENTINEL.md](SENTINEL.md
 
 ```sh
 cd LYRA/LYRAKit                 # from wherever you cloned the repository
-swift test                      # 244 tests in 39 suites, no AI calls, ~15 seconds
+swift test                      # 281 tests in 47 suites, no AI calls, ~15 seconds
 swift ../scripts/check-call-tls.swift     # call encryption: right key, wrong key, downgrade
 swift build --product lyra-probe
 .build/debug/lyra-probe "search for toronto weather"           # 1 on-device call

@@ -61,9 +61,32 @@ Calls to LYRA travel only on the local network. They use TLS 1.2 with
 - both sides drop any connection that negotiated a weaker suite,
 - repeated failed handshakes pause the Mac endpoint.
 
-Speech from a call goes through the same Guardian pipeline as typed requests. Nothing is recorded. Proactive
-contact is off by default and is only ever a request to call; LYRA can't dial any number. Full audit:
+Speech from a call goes through the same Guardian pipeline as typed requests. Nothing is recorded. Full audit:
 [docs/COMMUNICATION.md](docs/COMMUNICATION.md#security-audit).
+
+## Telephone line (built, not connected to a carrier)
+
+LYRA can have a real phone number through a SIP carrier. It is implemented and tested against a simulated carrier
+only; no account exists yet.
+
+- **Signaling:** SIP over TLS only, TLS 1.2 minimum, carrier certificate checked against the system's trusted roots
+  for the carrier's host name with no override. Forward secrecy is required by default (voip.ms doesn't offer it;
+  see COMMUNICATION.md). The Mac connects outward, so no port is opened.
+- **Audio:** SRTP (AES_CM_128_HMAC_SHA1_80) with a fresh random key per call, sent by SDES inside the TLS
+  connection. Authentication tags are checked in constant time before decryption; a 64-packet window refuses
+  replays; plain RTP is refused in both directions. **Not end-to-end:** the carrier and the public telephone network
+  can hear calls.
+- **Callers:** caller ID is only a claim. Only the approved number is answered (others get 603). Personal
+  information needs a spoken passphrase: PBKDF2-SHA256 with 600,000 iterations and a random salt, stored in the
+  Keychain, compared in constant time; three tries per call, five failures in an hour pause checks for an hour.
+  Without verification, LYRA still talks but won't read the schedule and can't prepare links.
+- **Dialing:** only the approved number; emergency, service and star codes refused. Calls start only from the
+  proactive policy fed by typed triggers (appointments, urgent reminders, a daily time, Sentinel's job-news rules
+  relayed by the paired iPhone). Model output can't start a call.
+- **Voicemail:** if nobody speaks, LYRA hangs up without leaving a message.
+- **Credentials and logs:** SIP password, settings and passphrase hash in the Keychain only; logs hold states,
+  counts and TLS suite names, never numbers, credentials, words or audio.
+- **Opt-out:** "stop calling me" on any call turns proactive calls off at once.
 
 ## How it is tested
 - Scripted worst-case model: every adversarial input is run against 7 plausible wrong model answers
@@ -71,6 +94,9 @@ contact is off by default and is only ever a request to call; LYRA can't dial an
 - Live adversarial runs on the real on-device model (Phase 1B: 9 calls in two stages), logged in [docs/DEVELOPMENT_LOG.md](docs/DEVELOPMENT_LOG.md).
 - Tests can't reach the real model (`RealModelGuard`), and CI also sets `LYRA_BLOCK_REAL_MODEL=1`.
 - `scripts/check-call-tls.swift` checks the call encryption: right key, wrong key and downgrade.
+- `scripts/check-carrier-tls.swift` checks a carrier's TLS certificate and negotiated suite (handshake only).
+- SRTP is checked against RFC 3711 vectors and an independent OpenSSL/Python implementation; digest login against
+  RFC 2617/7616 vectors; PBKDF2 against reference vectors.
 - `scripts/repo-audit.sh` (run in CI) checks the repository for credentials, signing material, home-directory
   paths, real email addresses, committed team IDs and co-author trailers.
 
@@ -80,6 +106,8 @@ contact is off by default and is only ever a request to call; LYRA can't dial an
   validator, confirmation) exist because a pattern list alone is never enough.
 - Anyone on the same network who learns the pairing code can talk to LYRA on the Mac. Create a new code on the Mac
   if it leaks.
+- The SIP and SRTP code is LYRA's own, written from the RFCs and tested against vectors and a simulated carrier,
+  not yet against a real carrier. RTCP isn't sent or read; SRTCP, re-INVITE and MKI aren't supported.
 - The app runs on a physical iPhone, but the device paths (microphone, Siri, alarms, notifications) are still being
   verified there. The security pipeline itself is platform-independent and covered by the tests above.
 

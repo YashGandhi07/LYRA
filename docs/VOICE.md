@@ -41,26 +41,46 @@ nothing has been downloaded.
 | Voice cloning | Not needed: af_nicole is a stock voice, not a copy of a real person's voice | No cloning planned |
 | Cost | Free; no account, no cloud processing | — |
 
-### Consolidated approval request (nothing downloaded yet)
+### Selected model and approval request (nothing downloaded yet)
 
-| Item | What would be approved | Licence | Size (published, unmeasured) |
-|---|---|---|---|
-| Kokoro-82M weights | One community Core ML conversion, chosen after its file list and licence are checked. **None has been selected yet** | Apache 2.0 (inherited from hexgrad/Kokoro-82M) | Published conversions range from about 80 MB (int8) through about 170 MB to about 724 MB (full precision); about 1 GB peak memory reported for the largest |
-| Voice pack `af_nicole` | One voice embedding file | Apache 2.0 (same repository) | About 0.5 MB |
-| Phonemizer | **Not espeak-ng** (GPL-3.0). Candidates: a dictionary-based English G2P with a permissive licence, or the `misaki` English dictionary without its espeak-ng fallback | Must be MIT/Apache/BSD; checked before approval | To be measured |
-| Platform | Some conversions need iOS 17 or 18 and macOS 15; the iPhone 18 Pro and the Mac both qualify | — | — |
+**Repository:** [aufklarer/Kokoro-82M-CoreML-INT8](https://huggingface.co/aufklarer/Kokoro-82M-CoreML-INT8) at
+revision `4ef656f555` (updated 23 October 2026). It was chosen because it is the smallest end-to-end Core ML
+export found, it includes `af_nicole`, and its grapheme-to-phoneme step is its own Core ML model plus dictionaries,
+so **no espeak-ng (GPL) is needed**. Facts below come from the repository's file listing and model card, read on
+13 December 2026 without downloading any model file.
 
-Open points the approval depends on:
-- The community conversions found so far publish the full voice list only in some cases; `af_nicole` must be
-  confirmed as present in the chosen one.
-- Streaming: Kokoro generates a sentence at a time, not word by word. LYRA already speaks sentence by sentence, so
-  first-word latency is the time to render the first sentence. This is to be measured, not assumed.
-- Telephone use: output would be resampled to 16 kHz for calls and to 8 kHz μ-law for the planned phone line, as
-  Apple's voice already is. Interrupting stops playback immediately, as today.
-- Battery and heat: measured only in short sessions; the neural voice turns off in Low Power Mode or when warm.
-- Fallback: Apple's best installed voice stays the default until the measurements are approved.
+| File | Size | Purpose |
+|---|---|---|
+| `kokoro_5s.mlmodelc` | 84.0 MB (weights 81.8 MB + model 2.3 MB) | Whole synthesis pipeline in one Core ML call: text encoder, durations, alignment, prosody, decoder |
+| `G2PEncoder.mlmodelc`, `G2PDecoder.mlmodelc` | 1.5 MB | Pronunciation for words missing from the dictionaries |
+| `us_gold.json`, `us_silver.json` | 6.1 MB | American English pronunciation dictionaries |
+| `voices/af_nicole.json` | about 10 KB (54 voices total 0.5 MB) | Nicole's style vectors; only this voice would be bundled |
+| `vocab_index.json`, `g2p_vocab.json`, `config.json`, `pipeline_config.json` | under 20 KB | Phoneme and character tables, settings |
+| **Total download** | **92.0 MB** (the whole repository; LYRA would bundle about 92 MB minus the 53 unused voices) | |
 
-Nothing in the repository depends on Kokoro. No model file will be committed to GitHub.
+| Question | Answer |
+|---|---|
+| Model licence | Apache 2.0 (base model hexgrad/Kokoro-82M; conversion, dictionaries and G2P models stated as Apache 2.0 on the card) |
+| Voice licence and provenance | Apache 2.0, part of hexgrad/Kokoro-82M. A stock synthetic voice, not a clone of a named person. hexgrad documents the training data in general terms (permissive and public-domain audio plus synthetic data) but not per voice: **this remains an open point you should accept knowingly** |
+| Phonemizer | Dictionary lookup, then the bundled Core ML G2P for unknown words. No espeak-ng, no GPL code. LYRA would implement the text pipeline in Swift itself (no third-party Swift package) |
+| Dependencies | None beyond Apple's Core ML. No Python, no ONNX runtime |
+| Requirements | iOS 18+ and macOS 15+ (card). LYRA already targets newer systems; the iPhone 18 Pro and the Mac qualify |
+| Limits | At most 128 phonemes and 5 seconds of audio per call, 24 kHz output, so LYRA renders sentence by sentence and splits long sentences at commas |
+| Memory | Weights are 84 MB. Peak memory during synthesis isn't published for this build; **to be measured** (budget: under 400 MB, else it isn't used) |
+| Quality | The card reports a log-spectral distance of 0.42 against the full-precision export (close to inaudible) on one utterance, with the `af_heart` voice; Nicole itself is to be judged by listening |
+| Telephone audio | 24 kHz output is resampled to 16 kHz for LYRA calls and to 8 kHz μ-law for the phone line, the same path Apple's voice already uses |
+| Interruptions | Playback stops at once as today; a sentence already rendering is discarded |
+| Fallback | Apple's voice stays the default until measurements are approved, and takes over in Low Power Mode, when the device is warm, or on any Nicole error |
+
+**Integration plan (after approval):**
+1. Download that exact revision to the Mac, outside the repository, and check file sizes against this table.
+2. Write `NeuralVoice` in the app: text → sentences → dictionary/G2P phonemes → token IDs → Core ML → 24 kHz audio,
+   behind the existing `SpeechOutput` protocol so conversations, briefings, LYRA calls and phone calls all use it.
+3. Unit-test the text pipeline (tokenization, splitting, limits) in LYRAKit without the model.
+4. Play samples on the Mac for your approval of the voice.
+5. Measure on the iPhone in short sessions: time to first audio, real-time factor, peak memory, energy, thermal state.
+6. Bundle only `af_nicole` and the required files (the model isn't committed to GitHub; it's fetched by a build
+   script from the pinned revision, or added to the app by hand).
 
 ### What approval would cover
 

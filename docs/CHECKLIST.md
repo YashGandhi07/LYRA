@@ -1,5 +1,10 @@
 # Development checklist
 
+## Checkpoint (resume here)
+- Tests: 281 (249 general + 32 Sentinel), iOS and macOS builds, repo audit clean.
+- Blocker: the iPhone refuses to launch LYRA until the developer profile is trusted.
+- Next action: once trusted, run the device checklist below; otherwise wait for approvals listed at the end.
+
 Lets work resume accurately after an interruption. An item is ticked only when it has been verified as described.
 "Sim" means the iOS Simulator on the Mac, which is not proof that something works on the iPhone.
 
@@ -33,7 +38,11 @@ Lets work resume accurately after an interruption. An item is ticked only when i
 - [ ] Weather on the phone once turned on; reminder add and complete on the phone
 - [x] Telephone line core in LYRAKit, tested with a simulated carrier (13 Dec 2026)
 - [x] Telephone-quality (8 kHz μ-law) recognition through a Simulator ↔ Mac call; reminder-request bug fixed
-- [ ] Telephone line on the Mac: TLS SIP connection, SRTP, audio bridge, Keychain settings (no account needed)
+- [x] Telephone line on the Mac: TLS SIP, SRTP, audio bridge, Keychain settings, Settings screen, diagnostics (13 Dec 2026)
+- [x] Proactive phone triggers (appointments, urgent reminders, daily call) and iPhone → Mac relay (built, tested logic)
+- [x] Carrier TLS probed: voip.ms certificate valid but no forward secrecy; Telnyx TLS 1.3
+- [x] Nicole model selected (aufklarer/Kokoro-82M-CoreML-INT8 @ 4ef656f555, 92 MB); approval request in VOICE.md
+- [ ] First live call over the carrier (needs account approval); relay path on devices; Nicole integration (needs download approval)
 - [ ] Release v0.1.0 (requirements below)
 
 ## v0.1.0 release requirements
@@ -52,7 +61,7 @@ SRTP) and the natural neural voice are outstanding; they are planned for later v
 
 ## Waiting for the owner
 - [ ] Trust the developer certificate on the iPhone (Settings → General → VPN & Device Management)
-- [ ] Phone number for LYRA: approve a provider (recommended voip.ms; about US$1.60–6.30/month for 30–300 minutes, see COMMUNICATION.md)
+- [ ] Phone number for LYRA: approve a provider and decide on forward secrecy (voip.ms lacks it; Telnyx has it). See COMMUNICATION.md
 - [ ] Kokoro af_nicole: approve a specific conversion and phonemizer (see VOICE.md)
 - [ ] Weather: approve turning Open-Meteo on
 - [ ] Device screenshots: approve publication after privacy check

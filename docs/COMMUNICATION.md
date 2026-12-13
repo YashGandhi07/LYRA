@@ -22,8 +22,8 @@ says it is a request. Neither is ever shown as a ringing call.
 | Unpaired devices refused | **Verified** (wrong code refused during the TLS handshake; repeated failures throttled) |
 | Mac unavailable, connection lost | **Verified** (clear messages within 10 s and 0.4 s respectively) |
 | LYRA asks you to call (notification with **Call LYRA**) | Built: policy unit-tested, purpose greeting verified. Notifications need the iPhone |
-| LYRA rings your iPhone like a phone call | Through the **telephone line** (planned): an ordinary phone call to your number, so no PushKit and no paid Apple membership. In-app ringing without a number would need PushKit |
-| A real phone number for LYRA (call it from the Phone app anywhere; LYRA calls your phone) | **Core built and tested against a simulated carrier** (SIP, digest login, μ-law audio, RTP, caller verification, dialing policy). Not connected: needs a carrier account and your approval. Canadian options and costs [below](#telephone-line-a-real-number-for-lyra) |
+| LYRA rings your iPhone like a phone call | Through the **telephone line**: an ordinary phone call to your number, so no PushKit and no paid Apple membership. **Built and tested against a simulated carrier; not yet connected to a real one** |
+| A real phone number for LYRA (call it from the Phone app anywhere; LYRA calls your phone) | **Built, not live.** SIP over TLS, SRTP audio, digest login, caller verification, dialing policy, Mac settings and proactive triggers are implemented and tested against a simulated carrier. Carrier TLS checked against voip.ms and Telnyx with handshake-only probes. A live call needs a carrier account and your approval ([below](#telephone-line-a-real-number-for-lyra)) |
 | FaceTime identity for LYRA | **Not possible** in a supported way (see research) |
 
 ## How a LYRA call works
@@ -140,9 +140,12 @@ which is the same path as the "not running" test above.
 | Credential storage | Keychain, `AfterFirstUnlockThisDeviceOnly`; not synced, not in the repository | OK |
 | Exposure | Local network only; cellular prohibited; no port forwarding, relay or public server | OK |
 | Logs | States, counts, timings and system error codes only, never words, audio, numbers or addresses. Info entries stay in memory; two error entries go to the system log store under its normal retention | OK, documented above |
-| Telephone callers (planned line) | Caller ID can be forged, so it is only a claim. Only the approved number is answered; anyone else gets a 603 decline. Even then, nothing personal is said until the spoken passphrase matches (salted hash, constant-time, three tries a call) | Built and tested in LYRAKit |
-| Telephone dialing (planned line) | LYRA dials only the one approved number. Emergency and service codes (911, 988, 411…) and star codes are refused | Built and tested in LYRAKit |
-| Telephone transport (planned line) | Signaling over TLS only; registration goes outward from the Mac, so no ports are opened. Media must be SRTP before go-live: SRTP isn't built yet, so the line must not be connected to a real carrier until it is | **Go-live gate** |
+| Telephone callers | Caller ID can be forged, so it is only a claim. Only the approved number is answered; anyone else gets a 603 decline. Nothing personal is said until the spoken passphrase matches: PBKDF2-SHA256, 600,000 iterations, 16-byte random salt, constant-time comparison, three tries a call, and five failures in an hour pause checks for an hour | Built, tested (simulated carrier) |
+| Telephone dialing | LYRA dials only the one approved number. Emergency and service codes (911, 988, 411…) and star codes are refused | Built, tested |
+| Telephone signaling | SIP over TLS only (TLS 1.2 minimum), certificate checked against system roots for the carrier's host name, no override. Registration goes outward from the Mac, so no ports are opened. Forward secrecy required by default | Built; certificate validation confirmed against toronto1.voip.ms and sip.telnyx.com (handshake only) |
+| Telephone audio | SRTP AES_CM_128_HMAC_SHA1_80 (RFC 3711) with SDES keys (RFC 4568); fresh random key per call; 80-bit authentication tag checked in constant time before decryption; 64-packet replay window; plain RTP offers and answers refused (no downgrade); re-INVITEs refused. Encrypted only between the Mac and the carrier: **not end-to-end**, the carrier and the telephone network can hear the call | Built; RFC 3711 vectors and an independent OpenSSL/Python implementation agree |
+| Telephone credentials | SIP password, carrier settings and passphrase hash in the Keychain (`AfterFirstUnlockThisDeviceOnly`), never in UserDefaults, files or logs. Descriptions of credentials and keys are redacted | Built |
+| Voicemail privacy | If nobody speaks after LYRA's call is answered, LYRA hangs up without a message. The opening says only the kind of reason, never details | Built, tested |
 | Remaining risk | Anyone who learns the pairing code and is on the same network could call the Mac and talk to LYRA. Replace the code from the Mac if it leaks. Actions still go through the Guardian, and destructive ones aren't available | Documented |
 
 ## Diagram 12: calling architecture and trust boundaries
@@ -394,42 +397,50 @@ This is the only way to get all three things you asked for:
 - call it from the normal Phone app anywhere,
 - have LYRA call your phone.
 
-### Diagram 19: telephone line architecture (core built, connection planned)
+### Diagram 19: telephone line architecture (built; carrier connection not live)
 
 ```mermaid
 flowchart LR
     subgraph You["Your iPhone, anywhere"]
         PH["Phone app<br/>contact 'LYRA'"]
+        REL["LYRA app<br/>career news → ask Mac to call<br/>BUILT"]
     end
-    PSTN["Public telephone network"]
-    subgraph Carrier["SIP carrier (Canada), PLANNED"]
+    PSTN["Public telephone network<br/>NOT encrypted"]
+    subgraph Carrier["SIP carrier (Canada) · NOT CONNECTED, needs approval"]
         DID["LYRA's Ontario number"]
         REG["SIP registrar"]
     end
-    subgraph Mac["Your Mac, awake, LYRA open (no inbound ports)"]
-        TR["SIP over TLS<br/>outbound connection, PLANNED"]
-        CORE["LYRAKit telephony<br/>SIPRegistration · SIPCall · policy<br/>BUILT, tested with simulated carrier"]
-        MED["RTP/SRTP media<br/>μ-law 8 kHz ↔ 16 kHz, PLANNED"]
-        VC["VoiceConversation<br/>same as app calls"]
-        POL["ProactiveCallPolicy<br/>+ dial policy: your number only"]
+    subgraph Mac["Your Mac, awake, LYRA open · no inbound ports"]
+        KC[("Keychain<br/>SIP password · settings<br/>passphrase hash")]
+        TS["TelephoneService<br/>TLS 1.2+ · system trust<br/>forward secrecy required<br/>BUILT"]
+        LINE["TelephoneLine<br/>registration · one call<br/>passphrase · callback · opt-out<br/>BUILT, simulated carrier"]
+        MED["SRTP AES-CM-128 / HMAC-SHA1-80<br/>μ-law 8 kHz ↔ 16 kHz<br/>BUILT"]
+        VC["Voice processing<br/>speech recognition · dialogue<br/>Apple voice (Nicole PLANNED)"]
+        TRIG["Event triggers<br/>appointments · urgent reminders<br/>daily call · iPhone relay<br/>BUILT, off by default"]
+        POL["ProactiveCallPolicy<br/>quiet hours · urgency · limits<br/>dial policy: your number only"]
     end
     PH <--> PSTN <--> DID
     DID --- REG
-    REG <-- "TLS, opened by the Mac" --> TR
-    TR --> CORE
-    CORE --> MED --> VC
-    POL --> CORE
+    REG <-- "SIP over TLS, opened by the Mac" --> TS
+    DID <-. "SRTP (Mac ↔ carrier only)" .-> MED
+    KC --> TS
+    TS <--> LINE
+    LINE --> MED <--> VC
+    REL -- "paired TLS-PSK link" --> TRIG
+    TRIG --> POL --> LINE
 
     classDef planned fill:#F8FAFC,stroke:#64748B,color:#334155,stroke-dasharray:6 4
     classDef teal fill:#CCFBF1,stroke:#0D9488,color:#042F2E,stroke-width:1.5px
     classDef amber fill:#FEF3C7,stroke:#D97706,color:#451A03,stroke-width:1.5px
     classDef blue fill:#DBEAFE,stroke:#2563EB,color:#0B254F,stroke-width:1.5px
     classDef purple fill:#EDE9FE,stroke:#7C3AED,color:#2E1065,stroke-width:1.5px
-    class PSTN,DID,REG,TR,MED planned
-    class CORE teal
+    classDef rose fill:#FFE4E6,stroke:#E11D48,color:#4C0519,stroke-width:1.5px
+    class PSTN,DID,REG planned
+    class TS,LINE,MED,TRIG teal
     class POL amber
-    class PH blue
+    class PH,REL blue
     class VC purple
+    class KC rose
 ```
 
 **Your questions, answered for this architecture:**
@@ -442,34 +453,49 @@ flowchart LR
 | Answer while the iPhone is locked? | Yes. It's a normal carrier call, so iOS rings it like any call |
 | Paid Apple Developer membership or PushKit? | **No.** The iPhone side is the built-in Phone app. PushKit is only needed for ringing *inside the LYRA app* |
 | Mac must be awake? | Yes, with LYRA open. Otherwise the carrier sends callers to voicemail (configurable) and LYRA can't call out |
-| Public ports exposed? | No. The Mac registers outward over TLS and keeps that connection open; calls arrive over it. Media uses symmetric RTP started from the Mac. Both behaviours must be confirmed with the chosen carrier |
+| Public ports exposed? | No. The Mac registers outward over TLS and keeps that connection open (keep-alive every 30 s); calls arrive over it. The Mac sends the first audio packet from its media port (symmetric RTP), which opens the router's mapping for the carrier's replies. voip.ms supports this with its sub-account NAT setting; confirm on the first live call |
 | Can local Foundation Models and speech handle it? | Yes in tests: telephone-quality questions were recognised correctly, with replies starting 1.4–3.5 s after the caller stopped speaking (Simulator ↔ Mac). The telephone line itself adds network delay |
 | One provider for both directions? | Yes. voip.ms and Telnyx both sell numbers that receive calls and make calls showing that number |
 
-**What's built (LYRAKit, 29 tests with a simulated carrier):**
-- SIP message parsing and framing,
-- digest login (checked against RFC test vectors),
-- registration that doesn't loop on a wrong password,
-- calls in both directions with authentication, ringing, answer, cancel and busy handling,
-- μ-law audio, RTP and SDP,
-- dialing policy and caller verification.
+**What's built and how it's verified:**
 
-**What's left before a real number works:**
-1. The TLS SIP connection on the Mac.
-2. SRTP media encryption (AES counter mode and HMAC, from Apple's CommonCrypto; no third-party code).
-3. The audio bridge into `VoiceConversation`.
-4. Settings for the carrier login (stored in the Keychain), passphrase enrolment, and the approved number.
-5. A live test with the carrier.
+| Part | Verified by |
+|---|---|
+| SIP parsing, framing, digest login (MD5, SHA-256), registration and refresh, calls both ways, cancel, busy, repeated INVITEs | Automated tests against a simulated carrier that exchanges real encoded messages; RFC 2617/7616 vectors |
+| SRTP and SDES | RFC 3711 B.2/B.3 vectors; packets computed independently with OpenSSL and Python; tamper, wrong-key, replay and wrap tests |
+| TelephoneLine: verification, skip, lockout across calls, voicemail handling, callback context, spoken opt-out | Automated tests |
+| Proactive triggers and the iPhone → Mac relay frames | Automated tests (selection logic and frame decoding); the relay path itself is not yet run on devices |
+| Mac TelephoneService: TLS connection, SRTP socket, call loop, Settings screen, reconnection with backoff | Builds; carrier TLS handshake checked with `scripts/check-carrier-tls.swift`. **Not run against a carrier** |
+| Live calls, NAT behaviour, carrier audio quality | **Not verified**: needs an approved account |
 
-Steps 1–4 can be written now. Step 5 needs your approval of the provider and cost.
+**Before the first live call:** approve the provider and cost; on voip.ms, create a sub-account with Encrypted SIP
+Traffic on, NAT on, G.711u allowed, and LYRA's number routed to it; decide on forward secrecy (next section);
+then enter the account in LYRA → Settings → Calls on the Mac.
 
-### Diagram 20: you call LYRA's number (planned)
+### voip.ms compatibility (checked 13 December 2026)
+
+| Item | Finding | LYRA |
+|---|---|---|
+| TLS port and servers | TLS on 5061; Toronto servers toronto1–toronto10.voip.ms, Montreal montreal1–10 | Default port 5061; enter for example `toronto1.voip.ms` |
+| Certificate | Let's Encrypt, valid for all those names; **verified** with LYRA's own TLS settings | Passes system trust, no override needed |
+| TLS version and key exchange | **TLS 1.2 only, RSA key exchange only** (suite 0x009D measured; ECDHE, DHE and TLS 1.3 refused) | LYRA refuses by default (forward secrecy required). Accepting it means a future leak of voip.ms's server key could decrypt recorded signaling, including the SRTP keys |
+| SRTP | Per sub-account "Encrypted SIP Traffic"; once on, plain SIP is refused; SDES key exchange | Matches: SDES, SRTP mandatory. The exact suites offered aren't published; LYRA uses AES_CM_128_HMAC_SHA1_80 and skips _32 lines |
+| Codecs | G.711u available | LYRA uses G.711u (PCMU) only |
+| Caller ID | Outgoing caller ID set per sub-account; incoming as 10 or 11 digits | Both forms parsed; caller ID treated as a claim |
+| Registration refresh, recovery | Standard SIP registration | Refresh at 80% of the granted time; reconnect with backoff 30 s → 10 min |
+| AI calls | The [acceptable-use policy](https://voip.ms/acceptable-use-policy) bars unsolicited bulk communications including robocalls, and flags high-volume automated traffic with short calls or a low answer rate. Nothing found about an assistant calling its own account holder | LYRA calls only the owner's approved number, at most a few times a day; low volume. Read the current policy before approval |
+
+**Telnyx comparison:** sip.telnyx.com negotiated TLS 1.3 with forward secrecy and a publicly trusted certificate,
+so it works with LYRA's default settings. Its Canadian rates and fees need confirming in its portal (see the cost
+table below).
+
+### Diagram 20: you call LYRA's number (built; carrier not live)
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor U as You (Phone app)
-    participant C as Carrier (PLANNED)
+    participant C as Carrier (NOT CONNECTED)
     participant M as LYRA on Mac
     participant V as Voice conversation
     Note over M,C: The Mac keeps a TLS registration open (outbound)
@@ -491,7 +517,7 @@ sequenceDiagram
     end
 ```
 
-### Diagram 21: LYRA calls you (planned)
+### Diagram 21: LYRA calls you (built; carrier not live)
 
 ```mermaid
 sequenceDiagram
@@ -499,7 +525,7 @@ sequenceDiagram
     participant S as Trigger (important news, your wake-up time)
     participant P as ProactiveCallPolicy + dial policy
     participant M as LYRA on Mac
-    participant C as Carrier (PLANNED)
+    participant C as Carrier (NOT CONNECTED)
     actor U as You (iPhone, can be locked)
     S->>P: reason, urgency, item key
     alt off, quiet hours, not urgent, limit, repeat, dismissed today
@@ -537,7 +563,7 @@ no account exists.
 | Verification | Compliance review of new accounts; may ask for government ID | Canadian local numbers need no documents per its table, but account-level identity verification may be required | Not confirmed |
 | Calls both ways on one number | Yes | Yes | Yes |
 | SIP registration from the Mac (no open ports) | Yes, standard SIP registration | Yes, credential-based SIP connection | Possible with SIP Domains; the usual design needs a public webhook |
-| Encrypted signaling and media | Offered as an account setting (TLS + SRTP); **confirm** | Supported (TLS + SRTP); **confirm** | Supported |
+| Encrypted signaling and media | TLS + SRTP per sub-account; TLS has **no forward secrecy** (measured) | TLS 1.3 with forward secrecy (measured); SRTP supported | Supported |
 
 **Estimated monthly cost.** Assumptions: half the minutes incoming and half outgoing, voip.ms at $1.10 a number and
 $0.01 a minute, 13% HST.

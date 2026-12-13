@@ -42,7 +42,7 @@ Swift request, and a deterministic security layer decides whether anything may h
 speech all run on the device. The only internet request in the app is an optional weather forecast, which is off
 until you turn it on. Calls to LYRA stay on your home network. LYRA uses no servers, no external AI APIs and no third-party packages.
 
-> **Status:** working prototype, version 0.1. All logic is covered by 244 automated tests in CI. The app has been
+> **Status:** working prototype, version 0.1. All logic is covered by 281 automated tests in CI. The app has been
 > installed and run on an iPhone 18 Pro with free Personal Team signing. Device verification of the current
 > design, voice and Siri is still in progress (see [Features and implementation status](#features-and-implementation-status)).
 
@@ -143,9 +143,9 @@ Twenty-one colour-coded diagrams cover the system from the top down. The main ar
 16. [Authentication and pairing](docs/COMMUNICATION.md#diagram-16-authentication-and-pairing)
 17. [Call lifecycle](docs/COMMUNICATION.md#diagram-17-call-lifecycle)
 18. [Proactive calling policy](docs/COMMUNICATION.md#diagram-18-proactive-calling-policy)
-19. [Telephone line architecture](docs/COMMUNICATION.md#diagram-19-telephone-line-architecture-core-built-connection-planned)
-20. [You call LYRA's number (planned)](docs/COMMUNICATION.md#diagram-20-you-call-lyras-number-planned)
-21. [LYRA calls you (planned)](docs/COMMUNICATION.md#diagram-21-lyra-calls-you-planned)
+19. [Telephone line architecture](docs/COMMUNICATION.md#diagram-19-telephone-line-architecture-built-carrier-connection-not-live)
+20. [You call LYRA's number](docs/COMMUNICATION.md#diagram-20-you-call-lyras-number-built-carrier-not-live)
+21. [LYRA calls you](docs/COMMUNICATION.md#diagram-21-lyra-calls-you-built-carrier-not-live)
 
 The colours mean the same thing in every diagram:
 
@@ -376,19 +376,32 @@ notification with **Call LYRA** and **Stop LYRA calls** buttons. It follows quie
 daily limit. It never asks twice about the same thing, and it doesn't ask again the same day after you dismiss
 one.
 
+**A real phone number (built, not live).** LYRA's telephone line lets you call LYRA from the ordinary Phone app
+anywhere, and lets LYRA ring your phone for events you choose (appointments, urgent reminders, a daily call, job
+news relayed from the iPhone). It uses a SIP carrier: SIP over TLS from the Mac (no open ports) and SRTP-encrypted
+audio between the Mac and the carrier. Beyond the carrier it's an ordinary phone call, so **it isn't end-to-end
+encrypted**. Callers are checked with a spoken passphrase because caller ID can be faked.
+
+| | Status |
+|---|---|
+| SIP, SRTP, caller verification, proactive triggers, Mac settings | **Implemented**, covered by automated tests |
+| Calls against a simulated carrier (real encoded SIP and SRTP) | **Verified in tests** |
+| Carrier TLS certificates (voip.ms, Telnyx) | **Checked** with handshake-only probes |
+| Calls over a real carrier | **Not verified**: needs an approved account and number |
+
 What it is not, yet:
-- **It has no phone number.** It works only on the same Wi-Fi, with the Mac awake and LYRA open. A dialable number
-  needs a carrier account (about $1 a month plus per-minute charges). It hasn't been set up and needs approval.
-- **LYRA can't ring your iPhone.** Waking an app for an incoming call needs PushKit, which needs a paid Apple
-  Developer Program membership.
+- **The phone number isn't live.** Until a carrier account is approved, calls work only on the same Wi-Fi, with the
+  Mac awake and LYRA open.
 - **FaceTime isn't used.** macOS offers no supported way for an app to answer FaceTime or speak into a FaceTime call.
 
 Full design, test results, security audit, phone-number options with costs, and ten call diagrams: [docs/COMMUNICATION.md](docs/COMMUNICATION.md).
 
 ## Performance and resource management
 
-LYRA does work only when you do something. It has no background tasks, timers or polling loops, and a source-scan
-test fails if one is added to LYRAKit.
+LYRA does work only when you do something. LYRAKit has no background tasks, timers or polling loops, and a
+source-scan test fails if one is added. The one exception is in the Mac app and only while you've turned the
+telephone line on: it keeps one TLS connection to the carrier (a keep-alive every 30 seconds) and, if you've
+enabled call triggers, checks your calendar and reminders every 5 minutes.
 
 - One model request at a time, at most 20 calls a minute, and a timeout on every call.
 - If the device heats up, model calls are refused, or cancelled if one is already running. Low Power Mode lowers
@@ -415,7 +428,7 @@ don't.
 ```sh
 git clone https://github.com/YashGandhi07/LYRA.git
 cd LYRA/LYRAKit
-swift test                       # 244 tests, no model calls
+swift test                       # 281 tests, no model calls
 ```
 
 Run the app on a Mac: open `LYRA.xcodeproj`, choose the **LYRA** scheme and *My Mac*. Install it on an iPhone with
@@ -441,7 +454,7 @@ scripts/           install-iphone.sh, repo-audit.sh, make-artwork.swift (icon, o
 
 ## Testing and continuous integration
 
-244 tests in 39 suites, written with Swift Testing. CI runs them on every pull request in two processes: 212 general
+281 tests in 47 suites, written with Swift Testing. CI runs them on every pull request in two processes: 249 general
 tests, then the 32 Sentinel evaluation tests. The same run also does a privacy audit and unsigned builds for macOS
 and iOS ([diagram 11](docs/SYSTEM_DESIGN.md#11-deployment-and-cicd)).
 

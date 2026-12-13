@@ -27,7 +27,7 @@ evaluations) run separately, because on the 3-core runner they slowed the runtim
 (a timeout answered in 0.63–1.17 s instead of under 0.5 s). The limits themselves were not changed. Both processes must pass, and the step uses `pipefail`. An early version
 piped `swift test` into `tee` without it, and one failing run showed as green; the log is what exposed it.
 
-Current result: **244 tests in 39 suites, 0 failures, 0 skipped** (212 + 32 across the two processes), about 15 seconds on an M5 Mac. Most of that time is Sentinel
+Current result: **281 tests in 47 suites, 0 failures, 0 skipped** (249 + 32 across the two processes), about 15 seconds on an M5 Mac. Most of that time is Sentinel
 evaluation, which runs on its own background queue (see [SENTINEL.md](SENTINEL.md)).
 
 ## Suites
@@ -64,14 +64,22 @@ evaluation, which runs on its own background queue (see [SENTINEL.md](SENTINEL.m
 | `TelephoneAudioTests` | μ-law known values and round trip, 16↔8 kHz path keeps SNR over 25 dB, RTP bounds and padding, SDP offer and answer |
 | `TelephonePolicyTests` | Number parsing and masking, approved-number-only dialing, emergency and service codes refused, caller ID only a claim, passphrase, configuration validation and redaction |
 | `SimulatedCarrierTests` | Registration with digest login, wrong password without looping, owner calls in and verifies, three wrong passphrases lock the call, strangers/busy/SRTP-only declined, cancel while ringing, LYRA calls the owner with proxy auth, failure outcomes, μ-law RTP audio across the link |
+| `SRTPTests` | RFC 3711 B.2 keystream and B.3 key derivation vectors; packets matching an independent OpenSSL/Python implementation; tampering, wrong keys, replays, reordering across the sequence wrap, stream cap, strict SDES lines, repeated INVITE and re-INVITE, refusal of unencrypted answers, encrypted media round trip |
+| `TelephoneLineTests` | PBKDF2 reference vectors; owner verifies then talks; skip without personal data; no passphrase; lockout across calls; voicemail without a message and the callback; callback expiry; spoken opt-out; busy and strangers; stray requests; encrypted audio pipeline |
+| `PhoneCallExecutorTests` | Schedule only after the passphrase; no links on a phone call |
+| `TelephoneStorageTests` | Passphrase verifier and configuration round trips; damaged or weakened verifiers refused |
+| `ProactiveTriggerTests` | Off by default; due appointments, urgent reminders and the daily call; opaque stable keys; sample data and event text never trigger |
+| `TLSAssessmentTests` | Forward-secrecy classification of measured carrier suites; required by default, including for older saved settings |
+| `CarrierShapeTests` | Asterisk-style offer (10-digit caller ID, _32 and _80 crypto lines) answered with the supported suite |
+| `PhoneMeFrameTests` | iPhone → Mac call-request frames round-trip; malformed kinds, urgencies and keys refused |
 
 ### Counting
 
-There are 244 tests in 39 suites in total, each counted once. CI runs them in two processes:
-- 212 tests in 34 suites with `swift test --skip Sentinel`,
+There are 281 tests in 47 suites in total, each counted once. CI runs them in two processes:
+- 249 tests in 42 suites with `swift test --skip Sentinel`,
 - the 32 tests in 5 Sentinel evaluation suites with `swift test --filter Sentinel`.
 
-A plain `swift test` runs all 244 in one process. An earlier log showing "173 tests in 26 suites" was the first
+A plain `swift test` runs all 281 in one process. An earlier log showing "173 tests in 26 suites" was the first
 process alone; it was never added to a separate total.
 
 The date-formatting test pins its time zone and locale. It was also run with the whole general process under
