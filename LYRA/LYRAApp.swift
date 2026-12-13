@@ -74,7 +74,8 @@ struct RootView: View {
             // local career-updates question. No model call. Not in release builds.
             let d = UserDefaults.standard
             if d.bool(forKey: "debugSamples") { await SentinelFeed.shared.loadSamples() }
-            if d.bool(forKey: "debugChat") { await talk.send("Do I have any new job updates today?") }
+            if d.bool(forKey: "debugInsights") { ActivityStore.shared.loadScreenshotSamples() }
+            if d.bool(forKey: "debugChat") { await talk.send("What's on my schedule today?") }
             if d.bool(forKey: "debugCall") { await call.answer(.jobAlert) }   // practice call screen; no model call
         }
         #endif

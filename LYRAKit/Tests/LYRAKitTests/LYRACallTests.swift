@@ -60,8 +60,9 @@ struct LYRACallTests {
         #expect(built.value == 1 && opening.contains("9:30 AM") && spoken == [opening])
         #expect(await call.answer() == "")                              // answering twice does nothing
 
-        let sched = await call.followUp("when is my first event?")      // own-schedule question → read-only pipeline
-        #expect(sched.kind == .action && sched.outcome?.isAllowed == false)   // scripted model gave an unrelated search: refused
+        let sched = await call.followUp("when is my first event?")      // own-schedule question → typed checkSchedule
+        // The scripted model would answer with an unrelated search; it is never asked, so it can't steer this turn.
+        #expect(sched.kind == .action && sched.outcome?.isAllowed == true && sched.outcome?.modelCalls == 0 && g.counter.value == 0)
         let q = await call.followUp("sorry, can you repeat the first part?")
         #expect(q.kind == .reply && responder.histories.last!.first == Turn(.lyra, opening))   // briefing is context
         let a = await call.followUp("search for weather today")

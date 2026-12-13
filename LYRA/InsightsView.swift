@@ -26,8 +26,9 @@ final class InsightsModel {
     func load() async {
         loading = true
         defer { loading = false }
-        let source = EventKitSource()
         let cal = Calendar.current, now = Date()
+        // Real data only. The one exception is the labelled debug screenshot mode, which uses the sample day.
+        let source: any PersonalDataSource = activity.isSample ? SampleData(day: now, calendar: cal) : EventKitSource()
         // Events for the current and previous 90 days, so every range and its comparison come from one read.
         let span = DateInterval(start: InsightRange.quarter.previousInterval(now: now, calendar: cal).start, end: now)
         do { events = try await source.events(in: span); calendarConnected = true } catch { events = []; calendarConnected = false }
@@ -58,7 +59,10 @@ struct InsightsView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Insights").font(.largeTitle.weight(.bold)).foregroundStyle(Theme.ink)
+                            HStack(spacing: 8) {
+                                Text("Insights").font(.largeTitle.weight(.bold)).foregroundStyle(Theme.ink)
+                                if model.activity.isSample { Badge(text: "Sample data", tint: Theme.amber) }
+                            }
                             Text("What you've done, from what LYRA can actually see.").font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -97,6 +101,7 @@ struct InsightsView: View {
             .toolbar(.hidden, for: .navigationBar)
             #endif
             .task { await model.load() }
+            .onChange(of: model.activity.isSample) { _, _ in Task { await model.load() } }
             .refreshable { await model.load() }
             .onChange(of: scenePhase) { _, p in if p == .active { AutomationsModel.shared.finishElapsedSession(); model.rebuild() } }
             .sheet(isPresented: $recording, onDismiss: { model.rebuild() }) { RecordActivitySheet(store: model.activity) }

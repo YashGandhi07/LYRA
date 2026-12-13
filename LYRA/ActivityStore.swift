@@ -11,6 +11,8 @@ final class ActivityStore {
 
     private(set) var archive = ActivityArchive()
     private(set) var lastError: String?
+    /// Debug screenshots only: a synthetic history held in memory, never saved, labelled "Sample data" in Insights.
+    private(set) var isSample = false
     private let url: URL
 
     init(directory: URL? = nil) {
@@ -26,6 +28,7 @@ final class ActivityStore {
     var isTracking: Bool { !archive.records.isEmpty }
 
     func add(_ record: ActivityRecord) throws {
+        guard !isSample else { return }
         var next = archive
         try next.add(record, now: Date())
         try save(next)
@@ -43,6 +46,32 @@ final class ActivityStore {
         try? FileManager.default.removeItem(at: url)
         archive = ActivityArchive()
     }
+
+    #if DEBUG
+    /// `-debugInsights YES` (Simulator screenshots): 30 days of synthetic focus, study and deep-work sessions,
+    /// in memory only. Nothing is written, and a real history on disk is untouched.
+    func loadScreenshotSamples(now: Date = Date(), calendar: Calendar = .current) {
+        var a = ActivityArchive()
+        let today = calendar.startOfDay(for: now)
+        for day in 0..<30 {
+            guard let d = calendar.date(byAdding: .day, value: -day, to: today) else { continue }
+            let weekday = calendar.component(.weekday, from: d), weekend = weekday == 1 || weekday == 7
+            let plan: [(ActivityKind, Evidence, String, Int, Int)] = weekend
+                ? [(.study, .recorded, "Reading", 11, 40 + (day * 7) % 30)]
+                : [(.focus, .measured, "Focus", 9, 25 + (day * 13) % 50),
+                   (.study, .measured, "Study session", 14, 30 + (day * 11) % 45),
+                   (.deepWork, .recorded, "Project work", 16, day % 3 == 0 ? 60 : 0)]
+            for (kind, evidence, title, hour, minutes) in plan where minutes > 0 {
+                guard let start = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: d) else { continue }
+                let end = start.addingTimeInterval(Double(minutes) * 60)
+                guard end <= now else { continue }
+                try? a.add(ActivityRecord(kind: kind, evidence: evidence, title: title, start: start, end: end), now: now)
+            }
+        }
+        archive = a
+        isSample = true
+    }
+    #endif
 
     private func load() {
         guard let data = try? Data(contentsOf: url) else { return }   // first run: nothing yet

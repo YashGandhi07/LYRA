@@ -24,6 +24,7 @@ public protocol ConversationResponder: Sendable {
 public enum TurnRoute: Equatable, Sendable {
     case action(String)            // run this (user-worded) request through the full pipeline
     case followUpSearch(String)    // "search for that": a typed search built from the user's earlier words
+    case schedule                  // a plain question about the user's own day: a typed checkSchedule, no model
     case conversation
     case refuse(String)            // a screen code; nothing is sent to any model
 }
@@ -43,7 +44,11 @@ public enum TurnRouter {
             guard let prev = previousUserTurn, let term = Cues.termFromUserWords(prev) else { return .refuse("E_AMBIGUOUS") }
             return .followUpSearch(term)
         }
-        if IntentSafety.isForbiddenAction(t) || Cues.hasSearchCue(t) || Cues.hasOpenCue(t) || isScheduleRequest(t) {
+        let wantsAction = IntentSafety.isForbiddenAction(t) || Cues.hasSearchCue(t) || Cues.hasOpenCue(t)
+        // "What's on my schedule today?" needs no model: it can only mean reading the schedule. Anything that also
+        // asks for a change ("add", "move", "cancel"…) or another action still goes through the full pipeline.
+        if !wantsAction, isScheduleRequest(t), ResponseCard.for(t) == .schedule { return .schedule }
+        if wantsAction || isScheduleRequest(t) {
             return .action(t)
         }
         return .conversation
@@ -141,9 +146,10 @@ public actor DialogueSession {
         switch route {
         case .refuse(let code):
             return .init(kind: .refusal, text: Outcome.message(for: code))
-        case .action, .followUpSearch:
+        case .action, .followUpSearch, .schedule:
             let o: Outcome
             switch route {
+            case .schedule: o = await pipeline.run(TypedRequest.checkSchedule)                     // all checks, no model
             case .followUpSearch(let term): o = await pipeline.run(TypedRequest.searchWeb(term))   // all checks, no model
             case .action(let request): o = await pipeline.run(request)
             default: return .init(kind: .refusal, text: Outcome.message(for: "E_UNSUPPORTED"))
