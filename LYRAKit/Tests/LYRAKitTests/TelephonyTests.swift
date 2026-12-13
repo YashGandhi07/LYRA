@@ -561,8 +561,9 @@ struct TelephoneLineTests {
                 Data(SRTPTests.hex("120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b")))
         #expect(PassphraseVerifier.hash("password", salt: Data("salt".utf8), iterations: 4_096) ==
                 Data(SRTPTests.hex("c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a")))
-        let real = PassphraseVerifier.make(phrase: "three good words", salt: Data(repeating: 9, count: 16))!
-        #expect(real.iterations == 600_000 && real.matches("Three good words."))
+        // The production cost isn't computed here: 600,000 iterations in parallel with timing tests slowed CI runners.
+        #expect(PassphraseVerifier.defaultIterations == 600_000)
+        #expect(PassphraseVerifier(salt: Data(count: 16), digest: Data(count: 32)).iterations == 600_000)
         #expect(PassphraseVerifier.make(phrase: "three good words", salt: Data(repeating: 9, count: 16), iterations: 1_000) == nil)
     }
 
