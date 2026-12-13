@@ -41,6 +41,27 @@ nothing has been downloaded.
 | Voice cloning | Not needed: af_nicole is a stock voice, not a copy of a real person's voice | No cloning planned |
 | Cost | Free; no account, no cloud processing | — |
 
+### Consolidated approval request (nothing downloaded yet)
+
+| Item | What would be approved | Licence | Size (published, unmeasured) |
+|---|---|---|---|
+| Kokoro-82M weights | One community Core ML conversion, chosen after its file list and licence are checked. **None has been selected yet** | Apache 2.0 (inherited from hexgrad/Kokoro-82M) | Published conversions range from about 80 MB (int8) through about 170 MB to about 724 MB (full precision); about 1 GB peak memory reported for the largest |
+| Voice pack `af_nicole` | One voice embedding file | Apache 2.0 (same repository) | About 0.5 MB |
+| Phonemizer | **Not espeak-ng** (GPL-3.0). Candidates: a dictionary-based English G2P with a permissive licence, or the `misaki` English dictionary without its espeak-ng fallback | Must be MIT/Apache/BSD; checked before approval | To be measured |
+| Platform | Some conversions need iOS 17 or 18 and macOS 15; the iPhone 18 Pro and the Mac both qualify | — | — |
+
+Open points the approval depends on:
+- The community conversions found so far publish the full voice list only in some cases; `af_nicole` must be
+  confirmed as present in the chosen one.
+- Streaming: Kokoro generates a sentence at a time, not word by word. LYRA already speaks sentence by sentence, so
+  first-word latency is the time to render the first sentence. This is to be measured, not assumed.
+- Telephone use: output would be resampled to 16 kHz for calls and to 8 kHz μ-law for the planned phone line, as
+  Apple's voice already is. Interrupting stops playback immediately, as today.
+- Battery and heat: measured only in short sessions; the neural voice turns off in Low Power Mode or when warm.
+- Fallback: Apple's best installed voice stays the default until the measurements are approved.
+
+Nothing in the repository depends on Kokoro. No model file will be committed to GitHub.
+
 ### What approval would cover
 
 The maintainer would need to approve one specific conversion: its repository, exact file list, total download size

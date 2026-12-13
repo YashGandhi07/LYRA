@@ -27,7 +27,7 @@ evaluations) run separately, because on the 3-core runner they slowed the runtim
 (a timeout answered in 0.63–1.17 s instead of under 0.5 s). The limits themselves were not changed. Both processes must pass, and the step uses `pipefail`. An early version
 piped `swift test` into `tee` without it, and one failing run showed as green; the log is what exposed it.
 
-Current result: **212 tests in 33 suites, 0 failures, 0 skipped** (180 + 32 across the two processes), about 15 seconds on an M5 Mac. Most of that time is Sentinel
+Current result: **244 tests in 39 suites, 0 failures, 0 skipped** (212 + 32 across the two processes), about 15 seconds on an M5 Mac. Most of that time is Sentinel
 evaluation, which runs on its own background queue (see [SENTINEL.md](SENTINEL.md)).
 
 ## Suites
@@ -58,14 +58,20 @@ evaluation, which runs on its own background queue (see [SENTINEL.md](SENTINEL.m
 | `CallWireTests` | Pairing codes and key derivation, frame round trip, partial frames, malformed frames refused, jitter buffer |
 | `HandshakeThrottleTests` | Failed handshakes pause the endpoint, old failures expire, success resets |
 | `CallPurposeTests` | Purpose frames round-trip and reject unknown kinds; request text has no details; greeting says it's an AI; ledger outcomes |
+| `ReminderRouteTests` | "Remind me to…" never reaches the model; model replies listing schedule times are replaced (found in a call test) |
+| `SIPMessageTests` | SIP parsing and stream framing, compact headers, malformed and oversized messages refused, no header injection |
+| `DigestTests` | RFC 2617 and RFC 7616 (MD5, SHA-256) test vectors; unknown algorithms refused; the password never appears |
+| `TelephoneAudioTests` | μ-law known values and round trip, 16↔8 kHz path keeps SNR over 25 dB, RTP bounds and padding, SDP offer and answer |
+| `TelephonePolicyTests` | Number parsing and masking, approved-number-only dialing, emergency and service codes refused, caller ID only a claim, passphrase, configuration validation and redaction |
+| `SimulatedCarrierTests` | Registration with digest login, wrong password without looping, owner calls in and verifies, three wrong passphrases lock the call, strangers/busy/SRTP-only declined, cancel while ringing, LYRA calls the owner with proxy auth, failure outcomes, μ-law RTP audio across the link |
 
 ### Counting
 
-There are 212 tests in 33 suites in total, each counted once. CI runs them in two processes:
-- 180 tests in 28 suites with `swift test --skip Sentinel`,
+There are 244 tests in 39 suites in total, each counted once. CI runs them in two processes:
+- 212 tests in 34 suites with `swift test --skip Sentinel`,
 - the 32 tests in 5 Sentinel evaluation suites with `swift test --filter Sentinel`.
 
-A plain `swift test` runs all 212 in one process. An earlier log showing "173 tests in 26 suites" was the first
+A plain `swift test` runs all 244 in one process. An earlier log showing "173 tests in 26 suites" was the first
 process alone; it was never added to a separate total.
 
 The date-formatting test pins its time zone and locale. It was also run with the whole general process under

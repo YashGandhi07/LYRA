@@ -31,9 +31,29 @@ Lets work resume accurately after an interruption. An item is ticked only when i
 - [x] Calls Simulator ↔ Mac: discovery, encryption, conversation, refusal of unpaired devices, failure handling (13 Dec 2026)
 - [ ] Calls on the iPhone: CallKit, echo cancellation, barge-in, mute, Recents, request-to-call notification, Wi-Fi latency
 - [ ] Weather on the phone once turned on; reminder add and complete on the phone
-- [ ] Release v0.1.0
+- [x] Telephone line core in LYRAKit, tested with a simulated carrier (13 Dec 2026)
+- [x] Telephone-quality (8 kHz μ-law) recognition through a Simulator ↔ Mac call; reminder-request bug fixed
+- [ ] Telephone line on the Mac: TLS SIP connection, SRTP, audio bridge, Keychain settings (no account needed)
+- [ ] Release v0.1.0 (requirements below)
+
+## v0.1.0 release requirements
+Each must be verified as written, not assumed:
+1. Every screen checked on the physical iPhone and approved by the owner against the reference designs.
+2. In-app voice conversation verified on the iPhone (recognition, end of speech, interrupt, follow-ups).
+3. Calls iPhone ↔ Mac verified on the devices: CallKit, echo cancellation, interrupt, mute, end, Recents callback,
+   network loss and recovery, request-to-call notification.
+4. Onboarding and name persistence, Calendar and Reminders actions, productivity history verified on the iPhone.
+5. Instruments measurements recorded on the device (launch, memory, CPU, idle, call latency), with the method.
+6. All tests, audit, macOS and iOS builds and CI green; PR #5 merged only after the owner approves the appearance.
+7. Device screenshots privacy-checked and approved before publication.
+
+v0.1.0 is a prototype release. The project is **not finished** while the phone number (telephone line live with
+SRTP) and the natural neural voice are outstanding; they are planned for later versions.
 
 ## Waiting for the owner
 - [ ] Trust the developer certificate on the iPhone (Settings → General → VPN & Device Management)
-- [ ] Phone number for LYRA (SIP carrier, about $1/month plus per minute) or paid Developer Program for PushKit
-- [ ] Live model calls: 25 more approved on 2026-12-04, none used yet
+- [ ] Phone number for LYRA: approve a provider (recommended voip.ms; about US$1.60–6.30/month for 30–300 minutes, see COMMUNICATION.md)
+- [ ] Kokoro af_nicole: approve a specific conversion and phonemizer (see VOICE.md)
+- [ ] Weather: approve turning Open-Meteo on
+- [ ] Device screenshots: approve publication after privacy check
+- [ ] Live model calls: 25 approved on 2026-12-04; 2 used on 2026-12-13 (call tests)

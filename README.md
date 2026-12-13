@@ -42,7 +42,7 @@ Swift request, and a deterministic security layer decides whether anything may h
 speech all run on the device. The only internet request in the app is an optional weather forecast, which is off
 until you turn it on. Calls to LYRA stay on your home network. LYRA uses no servers, no external AI APIs and no third-party packages.
 
-> **Status:** working prototype, version 0.1. All logic is covered by 212 automated tests in CI. The app has been
+> **Status:** working prototype, version 0.1. All logic is covered by 244 automated tests in CI. The app has been
 > installed and run on an iPhone 18 Pro with free Personal Team signing. Device verification of the current
 > design, voice and Siri is still in progress (see [Features and implementation status](#features-and-implementation-status)).
 
@@ -122,7 +122,7 @@ The full audit, with what each feature does and how it was checked, is in [docs/
 
 ## System design
 
-Nineteen colour-coded diagrams cover the system from the top down. The main architecture is below; the rest are in
+Twenty-one colour-coded diagrams cover the system from the top down. The main architecture is below; the rest are in
 [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md):
 
 1. High-level system architecture (below)
@@ -143,7 +143,9 @@ Nineteen colour-coded diagrams cover the system from the top down. The main arch
 16. [Authentication and pairing](docs/COMMUNICATION.md#diagram-16-authentication-and-pairing)
 17. [Call lifecycle](docs/COMMUNICATION.md#diagram-17-call-lifecycle)
 18. [Proactive calling policy](docs/COMMUNICATION.md#diagram-18-proactive-calling-policy)
-19. [Planned telephone network integration](docs/COMMUNICATION.md#diagram-19-planned-telephone-network-integration-not-built)
+19. [Telephone line architecture](docs/COMMUNICATION.md#diagram-19-telephone-line-architecture-core-built-connection-planned)
+20. [You call LYRA's number (planned)](docs/COMMUNICATION.md#diagram-20-you-call-lyras-number-planned)
+21. [LYRA calls you (planned)](docs/COMMUNICATION.md#diagram-21-lyra-calls-you-planned)
 
 The colours mean the same thing in every diagram:
 
@@ -381,7 +383,7 @@ What it is not, yet:
   Developer Program membership.
 - **FaceTime isn't used.** macOS offers no supported way for an app to answer FaceTime or speak into a FaceTime call.
 
-Full design, test results, security audit, phone-number options with costs, and eight call diagrams: [docs/COMMUNICATION.md](docs/COMMUNICATION.md).
+Full design, test results, security audit, phone-number options with costs, and ten call diagrams: [docs/COMMUNICATION.md](docs/COMMUNICATION.md).
 
 ## Performance and resource management
 
@@ -413,7 +415,7 @@ don't.
 ```sh
 git clone https://github.com/YashGandhi07/LYRA.git
 cd LYRA/LYRAKit
-swift test                       # 212 tests, no model calls
+swift test                       # 244 tests, no model calls
 ```
 
 Run the app on a Mac: open `LYRA.xcodeproj`, choose the **LYRA** scheme and *My Mac*. Install it on an iPhone with
@@ -439,7 +441,7 @@ scripts/           install-iphone.sh, repo-audit.sh, make-artwork.swift (icon, o
 
 ## Testing and continuous integration
 
-212 tests in 33 suites, written with Swift Testing. CI runs them on every pull request in two processes: 180 general
+244 tests in 39 suites, written with Swift Testing. CI runs them on every pull request in two processes: 212 general
 tests, then the 32 Sentinel evaluation tests. The same run also does a privacy audit and unsigned builds for macOS
 and iOS ([diagram 11](docs/SYSTEM_DESIGN.md#11-deployment-and-cicd)).
 

@@ -22,8 +22,8 @@ says it is a request. Neither is ever shown as a ringing call.
 | Unpaired devices refused | **Verified** (wrong code refused during the TLS handshake; repeated failures throttled) |
 | Mac unavailable, connection lost | **Verified** (clear messages within 10 s and 0.4 s respectively) |
 | LYRA asks you to call (notification with **Call LYRA**) | Built: policy unit-tested, purpose greeting verified. Notifications need the iPhone |
-| LYRA rings your iPhone like a phone call | **Blocked.** Needs PushKit, which needs a paid Apple Developer Program membership |
-| A real phone number for LYRA | **Not built.** Needs a carrier account and your approval (options and costs below) |
+| LYRA rings your iPhone like a phone call | Through the **telephone line** (planned): an ordinary phone call to your number, so no PushKit and no paid Apple membership. In-app ringing without a number would need PushKit |
+| A real phone number for LYRA (call it from the Phone app anywhere; LYRA calls your phone) | **Core built and tested against a simulated carrier** (SIP, digest login, μ-law audio, RTP, caller verification, dialing policy). Not connected: needs a carrier account and your approval. Canadian options and costs [below](#telephone-line-a-real-number-for-lyra) |
 | FaceTime identity for LYRA | **Not possible** in a supported way (see research) |
 
 ## How a LYRA call works
@@ -48,8 +48,24 @@ a 256-bit pre-shared key.
 7. Speaking over LYRA for about 0.3 s, or tapping **Interrupt**, stops LYRA mid-sentence.
 8. Either side hangs up. Two silent turns, or 20 minutes, end the call politely.
 
-Nothing is recorded. Captions are shown, not saved, and the conversation memory is wiped at hang-up. The call log
-contains states, counts and timings only, never words.
+Nothing is recorded. Captions are shown, not saved, and the conversation memory is wiped at hang-up.
+
+**Diagnostic log.** Both the release and debug builds write call events to Apple's unified log (subsystem
+`app.lyra`, category `calls`). The events are:
+- call states,
+- frame counts,
+- speech render timings,
+- system error codes such as "unknown PSK identity" or "connection reset".
+
+Never logged: words, captions, audio, names, phone numbers or network addresses.
+
+- **Info entries** (most of them) are kept only in memory by the system. They appear in Console while you watch,
+  and are lost unless a diagnostic collection (for example a sysdiagnose) happens at the time.
+- **Two error entries** ("CallKit refused the call", "weaker TLS suite negotiated") are written to the system's
+  log store. iOS and macOS delete them on their own schedule, typically within days.
+
+LYRA has no log file of its own and sends no logs anywhere. Reply-latency logging and recorded-question playback
+exist only in DEBUG Simulator builds.
 
 ## What was tested, and how
 
@@ -74,6 +90,18 @@ Measured on 13 December 2026, Simulator and Mac app on one M-series MacBook:
 | Mac killed mid-call | iPhone ended the call as *connection lost* within 0.4 s |
 | Plain-PSK downgrade (`scripts/check-call-tls.swift`) | Dropped before any data |
 | Request-to-call greeting | "Hi, it's LYRA, your AI assistant. Thanks for calling. I wanted to talk because there's news about a job application." |
+
+**Telephone-quality audio** (13 December 2026). The same questions were converted to 8 kHz μ-law, as a phone
+line carries them, and back to 16 kHz:
+- recognition was correct for both, including "maths exam", which the wideband test had misheard;
+- the reply to the schedule question started 1.4 s after the speaker stopped, and the model-backed answer 3.5 s
+  after.
+
+A third question, "Remind me to call the dentist tomorrow at nine", exposed a bug. The model answered by reciting
+the earlier sample schedule without its "sample data" label. Now:
+- reminder requests get a fixed, honest answer without the model,
+- model replies that list schedule times are replaced,
+- re-tested in a call, LYRA said adding reminders by voice isn't built yet and pointed to Home → Tasks.
 
 Bugs these tests found, all fixed and committed:
 - **End of speech was never detected when the caller started talking in the first frame.** The voice became the
@@ -111,7 +139,10 @@ which is the same path as the "not running" test above.
 | Untrusted input | Frames are length-checked (16 KB limit), malformed frames end the call, caller names are cleaned, and purpose values must be known kinds | OK, unit-tested |
 | Credential storage | Keychain, `AfterFirstUnlockThisDeviceOnly`; not synced, not in the repository | OK |
 | Exposure | Local network only; cellular prohibited; no port forwarding, relay or public server | OK |
-| Logs | States, counts and timings only, never captions or audio | OK |
+| Logs | States, counts, timings and system error codes only, never words, audio, numbers or addresses. Info entries stay in memory; two error entries go to the system log store under its normal retention | OK, documented above |
+| Telephone callers (planned line) | Caller ID can be forged, so it is only a claim. Only the approved number is answered; anyone else gets a 603 decline. Even then, nothing personal is said until the spoken passphrase matches (salted hash, constant-time, three tries a call) | Built and tested in LYRAKit |
+| Telephone dialing (planned line) | LYRA dials only the one approved number. Emergency and service codes (911, 988, 411…) and star codes are refused | Built and tested in LYRAKit |
+| Telephone transport (planned line) | Signaling over TLS only; registration goes outward from the Mac, so no ports are opened. Media must be SRTP before go-live: SRTP isn't built yet, so the line must not be connected to a real carrier until it is | **Go-live gate** |
 | Remaining risk | Anyone who learns the pairing code and is on the same network could call the Mac and talk to LYRA. Replace the code from the Mac if it leaks. Actions still go through the Guardian, and destructive ones aren't available | Documented |
 
 ## Diagram 12: calling architecture and trust boundaries
@@ -352,34 +383,190 @@ flowchart TB
     class RING planned
 ```
 
-## Diagram 19: planned telephone network integration (not built)
+Colours: blue presentation and devices, purple intelligence and speech, amber security and policy, teal services,
+rose storage, slate runtime and transport, green success, red blocked. A dashed outline means planned or not
+available.
+
+## Telephone line: a real number for LYRA
+
+This is the only way to get all three things you asked for:
+- save LYRA as a contact,
+- call it from the normal Phone app anywhere,
+- have LYRA call your phone.
+
+### Diagram 19: telephone line architecture (core built, connection planned)
 
 ```mermaid
 flowchart LR
-    PHONE["Any phone<br/>Phone app, contact 'LYRA'"] -- "dials number" --> PSTN["Public telephone network"]
-    PSTN --> CAR["SIP carrier<br/>number, PLANNED"]
-    subgraph Home["Your Mac (no inbound ports)"]
-        SIP["SIP client<br/>registers outbound, TLS + SRTP<br/>PLANNED"]
-        EP["LYRAEndpoint<br/>same conversation pipeline"]
+    subgraph You["Your iPhone, anywhere"]
+        PH["Phone app<br/>contact 'LYRA'"]
     end
-    CAR <-- "SIP over TLS, SRTP audio" --> SIP
-    SIP --> EP
-    EP -- "LYRA calls you" --> SIP
-    POL["ProactiveCallPolicy<br/>allow-list: only your number"] -.-> SIP
+    PSTN["Public telephone network"]
+    subgraph Carrier["SIP carrier (Canada), PLANNED"]
+        DID["LYRA's Ontario number"]
+        REG["SIP registrar"]
+    end
+    subgraph Mac["Your Mac, awake, LYRA open (no inbound ports)"]
+        TR["SIP over TLS<br/>outbound connection, PLANNED"]
+        CORE["LYRAKit telephony<br/>SIPRegistration · SIPCall · policy<br/>BUILT, tested with simulated carrier"]
+        MED["RTP/SRTP media<br/>μ-law 8 kHz ↔ 16 kHz, PLANNED"]
+        VC["VoiceConversation<br/>same as app calls"]
+        POL["ProactiveCallPolicy<br/>+ dial policy: your number only"]
+    end
+    PH <--> PSTN <--> DID
+    DID --- REG
+    REG <-- "TLS, opened by the Mac" --> TR
+    TR --> CORE
+    CORE --> MED --> VC
+    POL --> CORE
 
     classDef planned fill:#F8FAFC,stroke:#64748B,color:#334155,stroke-dasharray:6 4
     classDef teal fill:#CCFBF1,stroke:#0D9488,color:#042F2E,stroke-width:1.5px
     classDef amber fill:#FEF3C7,stroke:#D97706,color:#451A03,stroke-width:1.5px
     classDef blue fill:#DBEAFE,stroke:#2563EB,color:#0B254F,stroke-width:1.5px
-    class PSTN,CAR,SIP planned
-    class EP teal
+    classDef purple fill:#EDE9FE,stroke:#7C3AED,color:#2E1065,stroke-width:1.5px
+    class PSTN,DID,REG,TR,MED planned
+    class CORE teal
     class POL amber
-    class PHONE blue
+    class PH blue
+    class VC purple
 ```
 
-Colours: blue presentation and devices, purple intelligence and speech, amber security and policy, teal services,
-rose storage, slate runtime and transport, green success, red blocked. A dashed outline means planned or not
-available.
+**Your questions, answered for this architecture:**
+
+| Question | Answer |
+|---|---|
+| Genuine telephone number? | Yes, a Canadian number from the carrier, for example in an Ontario area code |
+| Call it from the Phone app away from home? | Yes. It's an ordinary phone call; the carrier sends it to your Mac over the internet |
+| Can LYRA call you? | Yes, an ordinary incoming phone call to your approved number, showing LYRA's number. Save it as a contact named LYRA |
+| Answer while the iPhone is locked? | Yes. It's a normal carrier call, so iOS rings it like any call |
+| Paid Apple Developer membership or PushKit? | **No.** The iPhone side is the built-in Phone app. PushKit is only needed for ringing *inside the LYRA app* |
+| Mac must be awake? | Yes, with LYRA open. Otherwise the carrier sends callers to voicemail (configurable) and LYRA can't call out |
+| Public ports exposed? | No. The Mac registers outward over TLS and keeps that connection open; calls arrive over it. Media uses symmetric RTP started from the Mac. Both behaviours must be confirmed with the chosen carrier |
+| Can local Foundation Models and speech handle it? | Yes in tests: telephone-quality questions were recognised correctly, with replies starting 1.4–3.5 s after the caller stopped speaking (Simulator ↔ Mac). The telephone line itself adds network delay |
+| One provider for both directions? | Yes. voip.ms and Telnyx both sell numbers that receive calls and make calls showing that number |
+
+**What's built (LYRAKit, 29 tests with a simulated carrier):**
+- SIP message parsing and framing,
+- digest login (checked against RFC test vectors),
+- registration that doesn't loop on a wrong password,
+- calls in both directions with authentication, ringing, answer, cancel and busy handling,
+- μ-law audio, RTP and SDP,
+- dialing policy and caller verification.
+
+**What's left before a real number works:**
+1. The TLS SIP connection on the Mac.
+2. SRTP media encryption (AES counter mode and HMAC, from Apple's CommonCrypto; no third-party code).
+3. The audio bridge into `VoiceConversation`.
+4. Settings for the carrier login (stored in the Keychain), passphrase enrolment, and the approved number.
+5. A live test with the carrier.
+
+Steps 1–4 can be written now. Step 5 needs your approval of the provider and cost.
+
+### Diagram 20: you call LYRA's number (planned)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as You (Phone app)
+    participant C as Carrier (PLANNED)
+    participant M as LYRA on Mac
+    participant V as Voice conversation
+    Note over M,C: The Mac keeps a TLS registration open (outbound)
+    U->>C: dial LYRA's number
+    C->>M: INVITE (caller ID = your number, a claim)
+    alt any other number or hidden
+        M-->>C: 603 Decline (nothing said)
+    else your approved number
+        M-->>C: 100 Trying, 180 Ringing, 200 OK (μ-law)
+        M->>V: "Hi, it's LYRA, your AI assistant. Please say your passphrase."
+        U->>V: passphrase
+        alt matches (3 tries)
+            V-->>U: personal answers allowed (schedule, reminders, news)
+        else no match
+            V-->>U: "I can't verify you on this call…" then BYE
+        end
+        U->>C: hang up
+        C->>M: BYE, 200 OK
+    end
+```
+
+### Diagram 21: LYRA calls you (planned)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant S as Trigger (important news, your wake-up time)
+    participant P as ProactiveCallPolicy + dial policy
+    participant M as LYRA on Mac
+    participant C as Carrier (PLANNED)
+    actor U as You (iPhone, can be locked)
+    S->>P: reason, urgency, item key
+    alt off, quiet hours, not urgent, limit, repeat, dismissed today
+        P-->>S: notification or nothing
+    else allowed
+        P->>M: call the approved number only
+        M->>C: INVITE (digest login), caller ID = LYRA's number
+        C->>U: ordinary phone call from "LYRA"
+        alt answered
+            M->>U: "Hi Sam, it's LYRA, your AI assistant. I'm calling because there's news about a job application. Please say your passphrase…"
+            U->>M: passphrase, then a normal conversation
+        else declined / no answer / voicemail
+            M->>C: CANCEL or BYE (no message left)
+            M->>P: record missed: no retry today, notification instead
+        end
+    end
+```
+
+### Canadian providers (checked 13 December 2026)
+
+Prices are list prices in **US dollars** from the providers' public pages and help articles. Several pages
+disagree, so every figure must be confirmed in the provider's portal before approval. Nothing has been bought and
+no account exists.
+
+| | **voip.ms** (Montreal) | **Telnyx** | **Twilio** |
+|---|---|---|---|
+| Ontario numbers | Yes (Ontario and Quebec locations listed) | Yes (437 Toronto and 289 Hamilton listed) | Yes (Canadian local numbers) |
+| Number per month | $0.85–$1.10 (pages differ; new Ontario locations $0.99 per a support note) | $1.00 | $1.15 |
+| Incoming per minute | ~$0.01 (per-minute plan) | From ~$0.0032 (general starting rate; Canada to confirm); a third-party listing says $0.0075 | $0.0085 |
+| Outgoing per minute (to Canada) | ~$0.01 (rate by destination) | ~$0.005–$0.009 (to confirm) | ~$0.014 (US figure; Canada to confirm) |
+| 911 | $1.50/month + $1.50 once, when activated | Not confirmed | $0.75/month per number |
+| Other fees | None found | Optional channel billing ($12/month for 10 channels) instead of per-minute inbound; the per-minute option has no channel fee (**confirm**) | Voice AI features cost extra |
+| Currency and tax | USD plus Canadian sales tax (in Ontario, 13% HST); tax ID rules for BC, MB and SK only | USD; Canadian tax handling not confirmed | USD; Canadian tax handling not confirmed |
+| Minimum funding | $15 USD first deposit; unused balance refundable within 90 days | Not confirmed | Not confirmed |
+| Verification | Compliance review of new accounts; may ask for government ID | Canadian local numbers need no documents per its table, but account-level identity verification may be required | Not confirmed |
+| Calls both ways on one number | Yes | Yes | Yes |
+| SIP registration from the Mac (no open ports) | Yes, standard SIP registration | Yes, credential-based SIP connection | Possible with SIP Domains; the usual design needs a public webhook |
+| Encrypted signaling and media | Offered as an account setting (TLS + SRTP); **confirm** | Supported (TLS + SRTP); **confirm** | Supported |
+
+**Estimated monthly cost.** Assumptions: half the minutes incoming and half outgoing, voip.ms at $1.10 a number and
+$0.01 a minute, 13% HST.
+
+| Minutes a month | Without 911 | With 911 ($1.50/month) | In CAD at an *assumed* 1.40 CAD/USD |
+|---|---|---|---|
+| 30 | $1.58 | $3.28 | $2.21 / $4.59 |
+| 100 | $2.37 | $4.07 | $3.32 / $5.70 |
+| 300 | $4.63 | $6.33 | $6.48 / $8.86 |
+
+Telnyx at its general listed rates would be a little cheaper per minute ($1.13 / $1.43 / $2.28 before 911 and
+tax), if those rates apply to Canadian numbers. Twilio: about $1.49 / $2.28 / $4.53 before 911 and tax, plus
+$0.75/month for a registered emergency address.
+
+**Recommendation: voip.ms.**
+- It is a Canadian company with Ontario numbers.
+- It is the cheapest at low use, with no channel fees.
+- It supports standard SIP registration from the Mac, and encrypted signaling and media are offered.
+- First-time cost: the $15 USD deposit (it pays for months of use) and the 911 activation fee if required.
+
+Canadian rules may require 911 service on a number that can make calls. LYRA itself will never dial 911.
+
+Sources:
+- voip.ms: [service costs](https://wiki.voip.ms/article/Service_Cost), [FAQ](https://wiki.voip.ms/article/FAQ),
+  [finances](https://wiki.voip.ms/article/Finances), [Ontario note](https://main.voip.ms/?p=12947)
+- Telnyx: [Canada numbers](https://telnyx.com/phone-numbers/canada), [Canada pricing](https://telnyx.com/pricing/numbers/ca),
+  [Elastic SIP pricing](https://telnyx.com/pricing/elastic-sip),
+  [required documents](https://support.telnyx.com/en/articles/5469551-international-numbers-required-documents)
+- Twilio: [Canada voice pricing](https://www.twilio.com/en-us/voice/pricing/ca)
 
 ## Research: what each option really gives you
 

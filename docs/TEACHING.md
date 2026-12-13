@@ -219,7 +219,7 @@ rules. Scores are measured on held-out synthetic sets ([SENTINEL.md](SENTINEL.md
 
 ```sh
 cd LYRA/LYRAKit                 # from wherever you cloned the repository
-swift test                      # 212 tests in 33 suites, no AI calls, ~15 seconds
+swift test                      # 244 tests in 39 suites, no AI calls, ~15 seconds
 swift ../scripts/check-call-tls.swift     # call encryption: right key, wrong key, downgrade
 swift build --product lyra-probe
 .build/debug/lyra-probe "search for toronto weather"           # 1 on-device call

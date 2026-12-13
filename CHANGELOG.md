@@ -14,6 +14,9 @@ There is no tagged release yet: the first release will be made after the app has
 - Daily Briefing: landscape header, schedule, priorities, reminders; weather and commute show "Not connected".
 - Automations: Smart Reminders, Follow-ups, Plan Tomorrow and custom routines; Travel Updates marked as planned.
 ### Added
+- Telephone line core (LYRAKit, not connected): SIP over TLS, digest login, calls both ways, μ-law, RTP, SDP,
+  approved-number-only dialing with emergency codes blocked, caller ID treated as a claim, spoken passphrase.
+  Tested against a simulated carrier. Needs an approved carrier and SRTP before going live.
 - Calls: call LYRA from the iPhone through CallKit to LYRA on your Mac, encrypted (TLS pre-shared key from a
   one-time pairing code) over the home network; two-way conversation, interrupt, mute, call back from Recents.
   LYRA calling you is designed and tested as policy, blocked on PushKit. See [docs/COMMUNICATION.md](docs/COMMUNICATION.md).
@@ -24,6 +27,8 @@ There is no tagged release yet: the first release will be made after the app has
   hand, Reminders and Calendar are read with permission. Charts, comparisons, goal and empty states.
   Formulas in [docs/PRODUCTIVITY.md](docs/PRODUCTIVITY.md).
 ### Fixed
+- "Remind me to…" no longer reaches the model (which recited the sample schedule without its label); model replies
+  listing schedule times are replaced. Found in a telephone-quality call test.
 - The name is asked once during onboarding and stored with the completed flag; a lost flag is recovered from other
   preferences instead of showing the welcome screen again.
 
