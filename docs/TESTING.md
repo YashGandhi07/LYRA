@@ -27,7 +27,7 @@ evaluations) run separately, because on the 3-core runner they slowed the runtim
 (a timeout answered in 0.63–1.17 s instead of under 0.5 s). The limits themselves were not changed. Both processes must pass, and the step uses `pipefail`. An early version
 piped `swift test` into `tee` without it, and one failing run showed as green; the log is what exposed it.
 
-Current result: **165 tests in 24 suites, 0 failures, 0 skipped** (133 + 32 across the two processes), about 15 seconds on an M5 Mac. Most of that time is Sentinel
+Current result: **205 tests in 31 suites, 0 failures, 0 skipped** (173 + 32 across the two processes), about 15 seconds on an M5 Mac. Most of that time is Sentinel
 evaluation, which runs on its own background queue (see [SENTINEL.md](SENTINEL.md)).
 
 ## Suites
@@ -46,7 +46,21 @@ evaluation, which runs on its own background queue (see [SENTINEL.md](SENTINEL.m
 | `SentinelTests` | Classification on the development corpus, injection inside messages, model limits, urgency, duplicates, alert policy |
 | `SentinelEvaluationTests`, `SentinelV2SafetyTests` | Split separation, leakage guards (rule support, 5-word overlap), hash-locked held-out sets, per-class metrics on every split, scam-first, no escalation from learned labels, behaviour without the embedding, determinism |
 | `LYRACallTests` | Honest alarm wording, permission, answer → follow-up → hang-up, spoken context never acts |
-| `RoutinesTests` | Day-phase and greeting boundaries, Automations wording and limits, sentence splitting and speaking-style bounds |
+| `RoutinesTests` | Day-phase and greeting boundaries, Automations wording and limits, custom routines, sentence splitting and speaking-style bounds |
+| `OnboardingTests` | Name asked once, skipping, lost flag recovered from other settings, explicit reset, string flags, name cleaning |
+| `ProductivityTests` | Ranges, buckets, clipping, task tallies, focus achievement, score weights, meetings as scheduled, previous-period comparison, archive validation, pruning, versioning |
+| `LiveExecutionTests` | Search links only from checked terms, Safari only, declined actions never execute, schedule read from real or labelled sample data |
+| `ReminderChangeTests` | Reminder drafts cleaned and bounded, priorities mapped to EventKit, activity titles keep their length |
+| `WeatherTests` | Approximate-position request, decoding, malformed and implausible replies refused, refresh policy, stale data hidden, cache round trip |
+| `ConversationPromptTests` | Date context, bounded history, general-purpose and action-free instructions |
+| `CallLifecycleTests` | Every call transition and failure, ended is final, microphone only while active |
+| `ProactiveCallTests` | Off by default, pairing required, urgency, quiet hours, no duplicates, no retry after a decline or missed call, daily limit, spacing, AI introduction, callback expiry |
+| `CallWireTests` | Pairing codes and key derivation, frame round trip, partial frames, malformed frames refused, jitter buffer |
+
+Tests run without a device, so they can't cover the microphone, CallKit, EventKit writes or the network. Those are
+listed as *Built* in [FEATURES.md](FEATURES.md) until they are checked on the iPhone. The TLS pre-shared-key
+handshake was checked separately on the Mac with a loopback connection: the right key connected and echoed data,
+and a wrong key was refused with a TLS "bad MAC" error.
 
 ## Measurements printed by the suite
 - `VALIDATOR: 25/25 exact, unauthorized allowed: 0`

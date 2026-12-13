@@ -100,3 +100,15 @@ expires after 7 days.
 | Name asked once | Onboarding saves the name and completion at once; a lost flag is recovered from other saved settings | Tested; iPhone relaunch check pending |
 | Change name | You → Personalisation | Built |
 | Appearance | Dark by default; light and system available | Built |
+
+## Calls
+
+| Feature | What it really does | Status |
+|---|---|---|
+| Call LYRA from the iPhone | CallKit outgoing call to LYRA on the paired Mac; TLS 1.2 pre-shared key over the home network | Built; TLS handshake verified on the Mac (right key connects, wrong key refused); iPhone-to-Mac call not yet run |
+| Conversation in a call | The Mac runs speech recognition, `VoiceConversation`, `DialogueSession`, Guardian and speech; audio streamed both ways | Built |
+| Interrupt, mute, hang up | Barge-in by voice or button; CallKit mute; either side ends the call | Built |
+| Call back from Recents | `INStartCallIntent` starts a new LYRA call | Built |
+| LYRA calling you | `ProactiveCallPolicy` decides, off by default | Tested (policy); ringing blocked on PushKit (paid program) |
+| Phone number for LYRA | SIP trunk research and costs in [COMMUNICATION.md](COMMUNICATION.md) | Not built; needs approval |
+| FaceTime identity | No supported API to answer or speak into FaceTime | Not possible |

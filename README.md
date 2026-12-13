@@ -22,12 +22,13 @@ on-device intelligence, voice interaction, personal automation and productivity 
 11. [Automation architecture](#automation-architecture)
 12. [Local data persistence](#local-data-persistence)
 13. [Privacy and security](#privacy-and-security)
-14. [Performance and resource management](#performance-and-resource-management)
-15. [Getting started](#getting-started)
-16. [Testing and continuous integration](#testing-and-continuous-integration)
-17. [Current limitations](#current-limitations)
-18. [Roadmap](#roadmap)
-19. [Maintainer](#maintainer)
+14. [Communication architecture](#communication-architecture)
+15. [Performance and resource management](#performance-and-resource-management)
+16. [Getting started](#getting-started)
+17. [Testing and continuous integration](#testing-and-continuous-integration)
+18. [Current limitations](#current-limitations)
+19. [Roadmap](#roadmap)
+20. [Maintainer](#maintainer)
 
 ## Overview
 
@@ -38,10 +39,10 @@ module among several, not the centre of the app.
 
 The language model is Apple's on-device Foundation Models. The model never acts on its own: it fills in a typed
 Swift request, and a deterministic security layer decides whether anything may happen. Conversations, analysis and
-speech all run on the device. The only network request in the app is an optional weather forecast, which is off
-until you turn it on. LYRA uses no servers, no external AI APIs and no third-party packages.
+speech all run on the device. The only internet request in the app is an optional weather forecast, which is off
+until you turn it on. Calls to LYRA stay on your home network. LYRA uses no servers, no external AI APIs and no third-party packages.
 
-> **Status:** working prototype, version 0.1. All logic is covered by 185 automated tests in CI. The app has been
+> **Status:** working prototype, version 0.1. All logic is covered by 205 automated tests in CI. The app has been
 > installed and run on an iPhone 18 Pro with free Personal Team signing. Device verification of the current
 > design, voice and Siri is still in progress (see [Features and implementation status](#features-and-implementation-status)).
 
@@ -94,6 +95,9 @@ Each feature has one of four statuses:
 | Voice | On-device speech recognition, end-of-speech detection, barge-in, hands-free follow-ups | Detector tested; microphone path built |
 | | Best installed Apple voice, previews, speed, speaking style | Built |
 | | Neural voice (Kokoro, af_nicole) | Planned: evaluation awaiting approval |
+| Calls | Call LYRA from the iPhone (CallKit) to LYRA on your Mac: encrypted two-way voice on the home network | Built; TLS pairing verified on the Mac; not yet run iPhone-to-Mac |
+| | LYRA calling you | Policy tested; ringing blocked: needs PushKit (paid Apple Developer Program) |
+| | A real phone number for LYRA | Researched; needs a carrier account and approval |
 | Personalisation | Name asked once at onboarding, kept across launches and updates, editable in You | Tested |
 | Not possible | Reading Mail or Messages directly; Screen Time data; presenting an alarm as a phone call | Not allowed by iOS, or not done on purpose |
 
@@ -117,7 +121,7 @@ The full audit, with what each feature does and how it was checked, is in [docs/
 
 ## System design
 
-Eleven colour-coded diagrams cover the system from the top down. The main architecture is below; the rest are in
+Fourteen colour-coded diagrams cover the system from the top down. The main architecture is below; the rest are in
 [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md):
 
 1. High-level system architecture (below)
@@ -131,6 +135,9 @@ Eleven colour-coded diagrams cover the system from the top down. The main archit
 9. [Data model and entity relationships](docs/SYSTEM_DESIGN.md#9-data-model-and-entity-relationships)
 10. [Runtime and resource management](docs/SYSTEM_DESIGN.md#10-runtime-and-resource-management)
 11. [Deployment and CI/CD](docs/SYSTEM_DESIGN.md#11-deployment-and-cicd)
+12. [Two-way communication architecture](docs/COMMUNICATION.md#diagram-12-two-way-communication-architecture)
+13. [Call sequences](docs/COMMUNICATION.md#diagram-13-call-sequences)
+14. [Call lifecycle](docs/COMMUNICATION.md#diagram-14-call-lifecycle)
 
 The colours mean the same thing in every diagram:
 
@@ -326,8 +333,9 @@ other settings still exist, LYRA treats the app as already set up instead of ask
 
 ## Privacy and security
 
-- **No servers, no accounts, no analytics.** Nothing leaves the device unless you turn on weather. Then only an
-  approximate position (rounded to about 11 km) goes to Open-Meteo, over HTTPS, without cookies or identifiers.
+- **No servers, no accounts, no analytics.** Nothing leaves your devices except two opt-in features. Weather sends
+  an approximate position (rounded to about 11 km) to Open-Meteo over HTTPS, without cookies or identifiers. Calls
+  stay on your home network, encrypted with a key that only your paired iPhone and Mac hold.
 - **The model can't act.** It fills a typed struct that is checked against your own words. Text from messages,
   calendars or the model's own replies is data: it can be shown or spoken, never executed.
 - **Changes need you.** Searches open only when you tap. Reminders change only when you tap. Anything
@@ -337,6 +345,25 @@ other settings still exist, LYRA treats the app as already set up instead of ask
 
 The full threat model, with every source of untrusted text: [SECURITY.md](SECURITY.md) and
 [diagram 7](docs/SYSTEM_DESIGN.md#7-security-and-trust-boundaries).
+
+## Communication architecture
+
+LYRA can take a real voice call. From the iPhone you call LYRA running on your Mac:
+- CallKit places the call, so it shows on the lock screen and in Phone → Recents.
+- The audio travels encrypted over your home network (TLS with a key from one-time pairing).
+- The Mac hears you, thinks and answers, using the same conversation engine and security checks as the app.
+
+You can interrupt LYRA mid-sentence, mute, or hang up. Nothing is recorded.
+
+What it is not, yet:
+- **It has no phone number.** It works only on the same Wi-Fi, with the Mac awake and LYRA open. A dialable number
+  needs a carrier account (about $1 a month plus per-minute charges). It hasn't been set up and needs approval.
+- **LYRA can't ring your iPhone.** Waking an app for an incoming call needs PushKit, which needs a paid Apple
+  Developer Program membership. The policy for when LYRA *may* call you is built and tested, and is off by default.
+  Its rules: quiet hours, urgency, a daily limit, no repeats, no retry after a decline, and it always says it's an AI.
+- **FaceTime isn't used.** macOS offers no supported way for an app to answer FaceTime or speak into a FaceTime call.
+
+Full design, research, costs and the three call diagrams: [docs/COMMUNICATION.md](docs/COMMUNICATION.md).
 
 ## Performance and resource management
 
@@ -368,7 +395,7 @@ don't.
 ```sh
 git clone https://github.com/YashGandhi07/LYRA.git
 cd LYRA/LYRAKit
-swift test                       # 185 tests, no model calls
+swift test                       # 205 tests, no model calls
 ```
 
 Run the app on a Mac: open `LYRA.xcodeproj`, choose the **LYRA** scheme and *My Mac*. Install it on an iPhone with
@@ -385,16 +412,16 @@ swift build --product lyra-probe
 Repository layout:
 
 ```
-LYRA/              SwiftUI app: screens, view models, App Intents, adapters, Design/Theme.swift
+LYRA/              SwiftUI app: screens, view models, App Intents, adapters, Calls/, Design/Theme.swift
 LYRAControls/      Control Center extension
 LYRAKit/           Swift package: all logic, tests, and the lyra-probe and lyra-adversarial harnesses
-docs/              System design, features, productivity, voice, testing, Sentinel, install guide, log
+docs/              System design, features, communication, productivity, voice, testing, Sentinel, install, log
 scripts/           install-iphone.sh, repo-audit.sh, make-artwork.swift (icon, orb, planet, landscapes)
 ```
 
 ## Testing and continuous integration
 
-185 tests in 28 suites, written with Swift Testing. CI runs them on every pull request in two processes: 153 general
+205 tests in 31 suites, written with Swift Testing. CI runs them on every pull request in two processes: 173 general
 tests, then the 32 Sentinel evaluation tests. The same run also does a privacy audit and unsigned builds for macOS
 and iOS ([diagram 11](docs/SYSTEM_DESIGN.md#11-deployment-and-cicd)).
 
@@ -420,6 +447,8 @@ Details: [docs/TESTING.md](docs/TESTING.md). Sentinel's evaluation method, with 
 - The voice is Apple's speech synthesizer. Enhanced and Premium voices sound much better, but they are a manual
   download in iOS Settings. A neural voice is still being evaluated.
 - Only a few actions are real: reading the schedule, searching or opening Safari, and adding or completing reminders.
+- Calls work only on the same Wi-Fi, with LYRA open on the Mac. LYRA can't ring the iPhone, and there is no phone
+  number (see [Communication architecture](#communication-architecture)).
 - Commute times and travel updates aren't built.
 - English only.
 - Sentinel was evaluated on synthetic messages written for the project. A set written by someone else is the real
@@ -433,9 +462,10 @@ Details: [docs/TESTING.md](docs/TESTING.md). Sentinel's evaluation method, with 
 1. Verify every screen, voice, Siri, alarms and notifications on the iPhone; replace Simulator screenshots.
 2. Measure launch time, memory, CPU and energy on the device with Instruments.
 3. Evaluate Kokoro (af_nicole) on the iPhone, after approval of its licence, size and download.
-4. More real actions: calendar events through the system editor, focus filters.
-5. Sentinel: an evaluation set written by someone else.
-6. First tagged release, v0.1.0.
+4. Calls: test iPhone-to-Mac calls; with approval, PushKit for LYRA calling you and a SIP number.
+5. More real actions: calendar events through the system editor, focus filters.
+6. Sentinel: an evaluation set written by someone else.
+7. First tagged release, v0.1.0.
 
 ## Maintainer
 
