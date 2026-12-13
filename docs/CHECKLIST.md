@@ -28,7 +28,8 @@ Lets work resume accurately after an interruption. An item is ticked only when i
 - [ ] Mail and Messages automations into Sentinel
 - [ ] Replace Simulator screenshots with real-device captures
 - [ ] Instruments: launch time, memory, CPU, energy, idle use; normal-use battery measurement
-- [ ] Calls: pair the iPhone with the Mac, call LYRA, two-way conversation, interrupt, call back from Recents
+- [x] Calls Simulator ↔ Mac: discovery, encryption, conversation, refusal of unpaired devices, failure handling (13 Dec 2026)
+- [ ] Calls on the iPhone: CallKit, echo cancellation, barge-in, mute, Recents, request-to-call notification, Wi-Fi latency
 - [ ] Weather on the phone once turned on; reminder add and complete on the phone
 - [ ] Release v0.1.0
 
