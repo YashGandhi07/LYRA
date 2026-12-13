@@ -1,6 +1,6 @@
 # System design
 
-Eleven diagrams describe how LYRA is built, from the whole system down to single state machines. Each one shows
+Eleven diagrams describe how LYRA is built (three more, for calls, are in [COMMUNICATION.md](COMMUNICATION.md)), from the whole system down to single state machines. Each one shows
 only components that exist in this repository. Anything not built yet is drawn with a dashed outline and marked
 *planned*.
 
@@ -227,27 +227,34 @@ The microphone is on only while the voice screen is open and a turn is running. 
 both run on the device. Leaving the screen or the app stops both at once.
 
 ```mermaid
-flowchart LR
-    MIC["Microphone<br/>AVAudioEngine tap"] --> LIS["OnDeviceListener<br/>SpeechAnalyzer · SpeechTranscriber"]
-    LIS --> EP["SilenceEndpointer<br/>1.2 s quiet ends a turn"]
-    EP --> VC["VoiceConversation actor<br/>runs TurnTaking"]
-    VC --> DS["DialogueSession<br/>8 turns · 10 min memory"]
-    DS --> ROUTE{"TurnRouter"}
-    ROUTE -- action --> PIPE["Request pipeline<br/>diagram 3"]
-    ROUTE -- conversation --> FM["Foundation Models<br/>reply text"]
-    FM --> RG["ReplyGuard<br/>plain text, no action claims"]
+flowchart TB
+    subgraph In["Hearing"]
+        direction LR
+        MIC["Microphone<br/>AVAudioEngine tap"] --> LIS["OnDeviceListener<br/>SpeechAnalyzer"] --> EP["SilenceEndpointer<br/>1.2 s quiet ends a turn"]
+    end
+    subgraph Think["Thinking"]
+        direction LR
+        VC["VoiceConversation actor<br/>runs TurnTaking"] --> DS["DialogueSession<br/>8 turns · 10 min"] --> ROUTE{"TurnRouter"}
+        ROUTE -- action --> PIPE["Request pipeline<br/>diagram 3"]
+        ROUTE -- conversation --> FM["Foundation Models"] --> RG["ReplyGuard"]
+    end
+    subgraph Out["Speaking"]
+        direction LR
+        SPK["SystemSpeaker<br/>sentence pauses · speed"] --> OUT["Speaker"]
+        ORB["Voice orb"]
+        KOK["Kokoro neural voice<br/>planned, awaiting approval"]
+    end
+    EP --> VC
     PIPE --> SPK
-    RG --> SPK["SystemSpeaker<br/>AVSpeechSynthesizer<br/>sentence pauses · speed"]
-    SPK --> OUT["Speaker"]
-    SPK -. "word events" .-> ORB["Voice orb"]
+    RG --> SPK
+    SPK -. "word events" .-> ORB
     LIS -. "level" .-> ORB
     VC -. "barge-in stops speech" .-> SPK
-    KOK["Kokoro neural voice<br/>planned, awaiting approval"] -. planned .-> SPK
+    KOK -. planned .-> SPK
 
     classDef blue fill:#DBEAFE,stroke:#2563EB,color:#0B254F,stroke-width:1.5px
     classDef purple fill:#EDE9FE,stroke:#7C3AED,color:#2E1065,stroke-width:1.5px
     classDef amber fill:#FEF3C7,stroke:#D97706,color:#451A03,stroke-width:1.5px
-    classDef teal fill:#CCFBF1,stroke:#0D9488,color:#042F2E,stroke-width:1.5px
     classDef planned fill:#F8FAFC,stroke:#64748B,color:#334155,stroke-dasharray:6 4
     class MIC,OUT,ORB blue
     class LIS,EP,VC,DS,ROUTE,FM,SPK purple
