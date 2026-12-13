@@ -229,7 +229,18 @@ final class TelephoneService {
     @ObservationIgnored private var queue: [Step] = []
     @ObservationIgnored private var failures = 0
     /// True while the user has the line turned on (connecting, registered, or waiting to retry).
-    private(set) var wanted = false
+    /// The user's line on/off choice, kept across restarts and crashes. Stops forced by policy (a carrier refusing
+    /// the password, TLS without forward secrecy) save "off" too, so a restart never retries a broken setup.
+    private(set) var wanted = UserDefaults.standard.bool(forKey: "telephone.lineOn") {
+        didSet { if wanted != oldValue { UserDefaults.standard.set(wanted, forKey: "telephone.lineOn") } }
+    }
+
+    /// At launch: turn the line back on only if the user left it on.
+    func restoreAfterLaunch() {
+        guard wanted, sip == nil else { return }
+        note("Line was on before LYRA quit: reconnecting")
+        start()
+    }
     @ObservationIgnored private let personal = PersonalFlag()
     @ObservationIgnored private var input: NetworkSpeechInput?
     @ObservationIgnored private var output: NetworkSpeechOutput?

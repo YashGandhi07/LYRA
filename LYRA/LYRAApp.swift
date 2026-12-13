@@ -77,6 +77,9 @@ struct RootView: View {
             inbox.pending = nil
             Task { await call.answer(purpose) }
         }
+        #if os(macOS)
+        .task { TelephoneService.shared.restoreAfterLaunch() }
+        #endif
         #if DEBUG
         .task {
             // Simulator screenshots only (launch arguments): load the labelled sample messages, then ask the

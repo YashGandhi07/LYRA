@@ -16,6 +16,8 @@ There is no tagged release yet: the first release will be made after the app has
   or change closes the connection so it reconnects on the new path; events from an old connection are ignored;
   a call with no carrier audio for 30 seconds is ended instead of left stuck; turning the line off and on again now
   restarts the proactive triggers (they stayed off before).
+- The telephone line's on/off choice survives restarts and crashes; at launch LYRA reconnects only if you left it
+  on. Policy stops (wrong password, no forward secrecy) save "off", so a restart never retries a broken setup.
 - A damaged passphrase record fails closed: calls don't use personal information until it is set again.
 - CI: the production-cost PBKDF2 test runs in the second process, away from timing tests (root cause of the 457403b
   failure). 288 tests in 49 suites.
