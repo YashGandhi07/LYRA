@@ -1,110 +1,175 @@
 # Communication: calling LYRA
 
-The goal is to talk to LYRA the way you would talk to a person on a call: you call, LYRA answers, you have a
-two-way conversation and hang up. Later, LYRA should be able to call you when something genuinely needs you. This
-document explains:
-- what is built,
+The goal is to talk to LYRA the way you would talk to a person on a call. You call, LYRA answers, you have a
+two-way conversation, and you hang up. When something genuinely needs you, LYRA should be able to reach out. This
+document covers:
+- what is built and how it was tested,
+- what is still unverified,
 - what Apple's platforms allow,
-- what a real phone number would take,
-- what is blocked, and why.
+- what a real phone number would take.
 
-Alarms and notifications are kept completely separate from calls. A LYRA alarm says it is an alarm and is never
-shown as a call.
+Calls are kept separate from alarms and ordinary notifications. A LYRA alarm says it is an alarm. A request to call
+says it is a request. Neither is ever shown as a ringing call.
 
 ## Status
 
 | Capability | Status |
 |---|---|
-| Call LYRA from the iPhone (CallKit) to LYRA on your Mac, over your home network | **Built.** Compiles for iOS and macOS; TLS pre-shared-key handshake verified on the Mac (right key connects, wrong key refused). Not yet run iPhone-to-Mac |
-| Two-way conversation in the call (speech recognition, Foundation Models, Guardian, speech) | **Built** on the Mac endpoint, reusing `VoiceConversation` and `DialogueSession` unchanged |
-| Interrupting LYRA mid-sentence (barge-in), mute, hang up | **Built** |
-| Call LYRA back from Phone → Recents | **Built** (`INStartCallIntent`); not yet tried on the iPhone |
-| Saving LYRA as a contact and dialling it from the Phone keypad | **Not possible** without a real phone number (see below) |
-| LYRA calling you (proactive calls) | **Policy built and tested; ringing blocked.** Waking an iPhone app for an incoming VoIP call needs PushKit, and PushKit needs a paid Apple Developer Program membership |
-| A real phone number that rings LYRA | **Not built.** Needs a telephone carrier account and a monthly fee; waiting for approval |
-| FaceTime identity for LYRA on the Mac | **Not pursued.** No supported API to answer FaceTime automatically or to send synthesized audio into a FaceTime call |
+| Call LYRA from the iPhone (CallKit) to LYRA on your Mac, over your home network | **Built.** Network path, encryption and conversation verified between the iOS Simulator and the Mac app (below). Not yet run on the physical iPhone, which is waiting for the developer profile to be trusted |
+| Two-way conversation: speech recognition, Foundation Models, Guardian, speech | **Verified end to end** with recorded questions played into the call |
+| Interrupt (barge-in), mute, hang up | Built. Hang-up verified. Interrupt and mute need the iPhone |
+| Call back from Phone → Recents | Built (`INStartCallIntent`); needs the iPhone |
+| Unpaired devices refused | **Verified** (wrong code refused during the TLS handshake; repeated failures throttled) |
+| Mac unavailable, connection lost | **Verified** (clear messages within 10 s and 0.4 s respectively) |
+| LYRA asks you to call (notification with **Call LYRA**) | Built: policy unit-tested, purpose greeting verified. Notifications need the iPhone |
+| LYRA rings your iPhone like a phone call | **Blocked.** Needs PushKit, which needs a paid Apple Developer Program membership |
+| A real phone number for LYRA | **Not built.** Needs a carrier account and your approval (options and costs below) |
+| FaceTime identity for LYRA | **Not possible** in a supported way (see research) |
 
-## How a LYRA call works today
+## How a LYRA call works
 
-The iPhone and the Mac each run LYRA. You pair them once: the Mac shows a 20-character code, and you type it on the
-iPhone. Both store it in the Keychain. The code is stretched with HKDF into a 256-bit key, which becomes a TLS
-pre-shared key. A device without it can't complete the TLS handshake, so it never reaches LYRA. Every call is
-encrypted.
+You pair once. The Mac shows a 20-character code (31 possible characters per position, about 99 bits), and you type
+it on the iPhone. Both devices keep it in the Keychain, on that device only. It is stretched with HKDF-SHA256 into
+a 256-bit pre-shared key.
 
-1. You tap **Call LYRA** in the Assistant (phone icon) or in You → Calls, or tap LYRA in Phone → Recents.
-2. CallKit starts an outgoing call. iOS treats it like any call: it shows on the lock screen, appears in Recents and
-   uses the normal audio routes.
-3. The iPhone finds the Mac with Bonjour (`_lyracall._tcp`) on the local network and connects over TLS. Cellular is
-   never used.
+1. You tap **Call LYRA** (Assistant toolbar, You → Calls, or Phone → Recents). CallKit starts an outgoing call, so
+   it shows on the lock screen and in Recents and uses the normal audio routes.
+2. The iPhone finds the Mac with Bonjour (`_lyracall._tcp`) on the local network. Cellular is never used.
+3. TLS 1.2 with `TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256`: the pairing key authenticates both sides, and a
+   fresh elliptic-curve exchange per call gives forward secrecy. Both sides drop a connection that negotiated any
+   other suite.
 4. CallKit activates the audio session. Only then does the microphone start, with Apple's voice processing (echo
-   cancellation and noise suppression), so LYRA doesn't hear itself.
-5. Audio travels as 16 kHz mono PCM in 20 ms frames, about 256 kbit/s, which is fine on Wi-Fi.
-6. On the Mac, `NetworkSpeechInput` feeds the caller's audio to `SpeechAnalyzer`, and `SilenceEndpointer` decides
-   when you've stopped talking. The words go to the same `DialogueSession` and security pipeline as the app. The
-   reply is rendered with the chosen Apple voice and streamed back in real time, with captions.
-7. If you start talking over LYRA for about 0.3 s, or tap **Interrupt**, LYRA stops mid-sentence and listens.
-8. Either side can hang up. Two silent turns in a row, or 20 minutes, end the call politely.
+   cancellation and noise suppression).
+5. Audio travels as 16 kHz mono 16-bit PCM in 20 ms frames, about 256 kbit/s. A jitter buffer holds 40 ms to
+   reorder late frames.
+6. On the Mac, the caller's audio feeds `SpeechAnalyzer`, and `SilenceEndpointer` ends the turn after 1.2 s of
+   quiet. The words go through the same `DialogueSession`, Guardian pipeline and Foundation Models as the app.
+   The reply is rendered with the chosen voice, streamed in real time, and captioned.
+7. Speaking over LYRA for about 0.3 s, or tapping **Interrupt**, stops LYRA mid-sentence.
+8. Either side hangs up. Two silent turns, or 20 minutes, end the call politely.
 
-Nothing is recorded. Captions are shown, not saved, and the conversation memory is wiped when the call ends.
+Nothing is recorded. Captions are shown, not saved, and the conversation memory is wiped at hang-up. The call log
+contains states, counts and timings only, never words.
 
-**What this isn't:** it isn't a phone call. There is no number, it works only while your iPhone and Mac are on the
-same network, and the Mac must be awake with LYRA open and *Answer calls* on.
+## What was tested, and how
 
-## Diagram 12: two-way communication architecture
+The iPhone app can't run its call on this Mac's Simulator through CallKit: Apple's Simulator refuses CallKit
+transactions (error `requesttransaction` code 1). So a DEBUG-only Simulator path connects without CallKit and
+without a microphone. It uses the same discovery, TLS, framing, endpoint and conversation code. Recorded questions,
+generated with macOS `say` at 16 kHz, are played into the call as if spoken. Both apps log privacy-safe events.
+
+Measured on 13 December 2026, Simulator and Mac app on one M-series MacBook:
+
+| Check | Result |
+|---|---|
+| Dial → TLS → active | 160–280 ms over 10 calls |
+| LYRA's greeting (3.9 s of speech) rendered | 170–820 ms (mostly 200–340 ms) |
+| Audio frames delivered | 198 of 198 on every complete greeting; no loss on loopback |
+| Schedule question ("What's on my schedule today?"), no model | First reply audio **1.4 s** after the caller stopped (1.2 s of that is the end-of-speech wait) |
+| General question (one Foundation Models call) | First reply audio **2.0 s** after the caller stopped |
+| Recognition | Schedule question correct. "Give me one tip for studying for a maths exam" heard as "…a math set"; the answer was still on topic |
+| Three calls in a row | All connected and ended cleanly on both sides |
+| Wrong pairing code | Refused at the handshake ("unknown PSK identity"); the endpoint counted the failure |
+| Mac endpoint not running | "LYRA's Mac didn't answer" after 10 s |
+| Mac killed mid-call | iPhone ended the call as *connection lost* within 0.4 s |
+| Plain-PSK downgrade (`scripts/check-call-tls.swift`) | Dropped before any data |
+| Request-to-call greeting | "Hi, it's LYRA, your AI assistant. Thanks for calling. I wanted to talk because there's news about a job application." |
+
+Bugs these tests found, all fixed and committed:
+- **End of speech was never detected when the caller started talking in the first frame.** The voice became the
+  noise floor, so every turn ran to the 15 s limit. The same fix applies to the in-app microphone, with a
+  regression test.
+- **The Mac stayed "in a call" after a hang-up.** The recognition results stream never ended without audio. The
+  speech input now closes on hang-up, and the results get a 2 s grace period.
+- **A muted iPhone sent nothing, which stalled end-of-speech detection.** It now sends silence.
+- **Remote hang-up, lost connection and an unreachable Mac were mislabelled.** They are now reported separately.
+
+**Not yet verified:**
+- the physical iPhone,
+- CallKit UI and Recents,
+- echo cancellation with a real speaker and microphone,
+- barge-in by voice,
+- mute,
+- Wi-Fi latency between two devices,
+- battery and thermal behaviour during a call,
+- the Mac asleep.
+
+Sleeping this Mac would disrupt the session, so it wasn't done. When a Mac sleeps, its listener stops answering,
+which is the same path as the "not running" test above.
+
+## Security audit
+
+| Area | Finding | Status |
+|---|---|---|
+| Authentication | Only a device with the pairing key completes TLS. The key is derived with HKDF; the identity is a hash of it, never the code | OK |
+| Code strength | 20 characters from a 31-letter alphabet ≈ 99 bits. Brute-forcing the handshake offline or online is infeasible | OK |
+| Forward secrecy | Was plain PSK (none). Changed to ECDHE-PSK | Fixed |
+| Downgrade | Offering one suite didn't stop a plain-PSK client: the server negotiated `0x00A8`. Both sides now check the negotiated suite and drop anything else before data flows | Fixed, scripted check |
+| Replay | TLS record sequence numbers and per-connection keys reject replayed or reordered records; a recorded session can't be replayed into a new one | OK (TLS) |
+| Unauthorized attempts | `HandshakeThrottle`: 5 failures in a minute pause the endpoint for two minutes | Added, unit-tested |
+| Busy endpoint | One call at a time; a second caller gets a hang-up after authenticating, and nothing if it can't | OK |
+| Untrusted input | Frames are length-checked (16 KB limit), malformed frames end the call, caller names are cleaned, and purpose values must be known kinds | OK, unit-tested |
+| Credential storage | Keychain, `AfterFirstUnlockThisDeviceOnly`; not synced, not in the repository | OK |
+| Exposure | Local network only; cellular prohibited; no port forwarding, relay or public server | OK |
+| Logs | States, counts and timings only, never captions or audio | OK |
+| Remaining risk | Anyone who learns the pairing code and is on the same network could call the Mac and talk to LYRA. Replace the code from the Mac if it leaks. Actions still go through the Guardian, and destructive ones aren't available | Documented |
+
+## Diagram 12: calling architecture and trust boundaries
 
 ```mermaid
 flowchart LR
-    subgraph Phone["iPhone"]
-        UIC["Call LYRA button<br/>or Phone Recents"]
-        CK["CallKit<br/>CXProvider · CXCallController"]
-        VP["AVAudioEngine<br/>voice processing: echo cancel"]
+    subgraph TB1["Trust boundary: your iPhone"]
+        UIC["Call LYRA<br/>button, Recents, request notification"]
+        CK["CallKit"]
+        VP["Audio engine<br/>voice processing"]
         CLI["LYRACallClient"]
-        JB["JitterBuffer"]
+        KC1[("Keychain<br/>pairing key")]
     end
-    subgraph Net["Home network · TLS 1.2 PSK · Bonjour"]
-        LINK["CallLink<br/>CallFrame: hello · audio · caption · control"]
+    subgraph TB2["Trust boundary: home network, TLS ECDHE-PSK"]
+        LINK["CallLink frames<br/>purpose · hello · audio · caption · control"]
     end
-    subgraph Mac["Mac running LYRA"]
-        EP["LYRAEndpoint<br/>NWListener, one call at a time"]
-        NIN["NetworkSpeechInput<br/>SpeechAnalyzer · SilenceEndpointer"]
+    subgraph TB3["Trust boundary: your Mac"]
+        EP["LYRAEndpoint<br/>one call · throttle"]
+        KC2[("Keychain<br/>pairing key")]
+        NIN["NetworkSpeechInput"]
         VC["VoiceConversation"]
-        DS["DialogueSession"]
         GU["Guardian pipeline"]
         FM[("Foundation Models")]
-        NOUT["NetworkSpeechOutput<br/>AVSpeechSynthesizer render"]
+        NOUT["NetworkSpeechOutput"]
     end
-    PSTN["Telephone number<br/>proposed, needs carrier"]
-    PK["PushKit incoming calls<br/>blocked, needs paid program"]
+    PSTN["Phone number via SIP carrier<br/>PLANNED, needs approval"]
+    PK["PushKit ringing<br/>BLOCKED, paid program"]
 
     UIC --> CK --> CLI
-    VP -- "16 kHz PCM" --> CLI
+    VP --> CLI
+    KC1 -.-> CLI
     CLI <--> LINK <--> EP
-    EP --> NIN --> VC --> DS --> GU
-    DS --> FM
+    KC2 -.-> EP
+    EP --> NIN --> VC --> GU
+    VC --> FM
     VC --> NOUT --> EP
-    LINK -- "audio frames" --> JB --> VP
-    PSTN -. proposed .-> EP
+    PSTN -. planned .-> EP
     PK -. blocked .-> CK
 
     classDef blue fill:#DBEAFE,stroke:#2563EB,color:#0B254F,stroke-width:1.5px
     classDef purple fill:#EDE9FE,stroke:#7C3AED,color:#2E1065,stroke-width:1.5px
     classDef amber fill:#FEF3C7,stroke:#D97706,color:#451A03,stroke-width:1.5px
     classDef teal fill:#CCFBF1,stroke:#0D9488,color:#042F2E,stroke-width:1.5px
+    classDef rose fill:#FFE4E6,stroke:#E11D48,color:#4C0519,stroke-width:1.5px
     classDef slate fill:#E2E8F0,stroke:#475569,color:#0F172A,stroke-width:1.5px
-    classDef red fill:#FEE2E2,stroke:#DC2626,color:#450A0A,stroke-width:1.5px
+    classDef red fill:#FEE2E2,stroke:#DC2626,color:#450A0A,stroke-width:1.5px,stroke-dasharray:6 4
     classDef planned fill:#F8FAFC,stroke:#64748B,color:#334155,stroke-dasharray:6 4
     class UIC,CK,VP blue
-    class CLI,EP,JB teal
+    class CLI,EP teal
     class LINK slate
-    class NIN,VC,DS,FM,NOUT purple
+    class NIN,VC,FM,NOUT purple
     class GU amber
+    class KC1,KC2 rose
     class PSTN planned
     class PK red
 ```
 
-## Diagram 13: call sequences
-
-The user calls LYRA (built):
+## Diagram 13: outgoing call (you call LYRA)
 
 ```mermaid
 sequenceDiagram
@@ -116,77 +181,128 @@ sequenceDiagram
     participant G as Dialogue and Guardian
     U->>P: Tap Call LYRA (or Recents)
     P->>K: CXStartCallAction
-    K-->>P: perform start
-    P->>M: Bonjour lookup, TLS handshake with pairing key
-    alt wrong or missing key
-        M--xP: handshake refused
-        P->>K: report ended (unanswered)
+    P->>M: Bonjour, TLS handshake with pairing key
+    alt wrong key, or Mac not there
+        M--xP: refused / no answer within 10 s
+        P->>K: report ended
     else paired
-        M-->>P: hello
-        P->>K: reportOutgoingCall connected
-        K-->>P: audio session active, microphone on
-        M-->>P: "Hi, it's LYRA, your AI assistant."
+        P->>M: purpose (if LYRA asked), hello
+        P->>K: connected, audio session on, microphone on
+        M-->>P: greeting audio and caption
         loop each turn
             U->>P: speaks
-            P->>M: audio frames
-            M->>G: words after end of speech
+            P->>M: 20 ms audio frames
+            M->>G: words after 1.2 s of quiet
             G-->>M: checked reply or action result
-            M-->>P: speech frames and caption
+            M-->>P: reply audio and caption
         end
         U->>P: Hang up
-        P->>M: control hangUp
-        P->>K: CXEndCallAction, microphone off
+        P->>M: hangUp
+        P->>K: end, microphone off
     end
 ```
 
-LYRA calls you (proposed; blocked on PushKit):
+## Diagram 14: incoming (LYRA reaches out)
+
+What is built is a request to call. Real ringing is planned behind PushKit.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant S as Trigger (alarm time, Sentinel, deadline)
-    participant M as LYRA on Mac
+    participant S as Sentinel (Shortcuts message check)
     participant Pol as ProactiveCallPolicy
-    participant A as Apple push service
-    participant P as LYRA on iPhone
+    participant N as Notification
     actor U as You
-    S->>M: something needs you
-    M->>Pol: reason, urgency, ledger
-    alt off, quiet hours, not urgent, limit, already called or declined before
-        Pol-->>M: notify instead, or nothing
+    participant P as LYRA on iPhone
+    participant M as LYRA on Mac
+    S->>Pol: important news, urgency, item key
+    alt off, quiet hours, not urgent enough, limit, already asked, dismissed today
+        Pol-->>S: ordinary notification or nothing
     else allowed
-        Pol-->>M: call
-        M->>A: VoIP push (needs paid program)
-        A->>P: wake app, report incoming call
-        P->>U: system incoming call screen
-        alt answered
-            U->>P: Answer
-            P->>M: TLS call as above
-            M-->>U: introduces itself as an AI, says why it called
-        else declined or ignored
-            P->>M: declined / unanswered
-            M->>Pol: record, no retry today
+        Pol->>N: "LYRA would like to talk" with Call LYRA and Stop LYRA calls
+        alt Call LYRA
+            U->>P: tap
+            P->>M: genuine CallKit call, purpose = job news
+            M-->>U: "Hi, it's LYRA, your AI assistant… I wanted to talk because…"
+        else Stop LYRA calls
+            U->>P: tap: all asks off at once
+        else dismissed
+            P->>Pol: record, no more asks today
         end
     end
+    Note over Pol,P: Planned: with PushKit, the Mac could ring the iPhone as a real incoming call
 ```
 
-## Diagram 14: call lifecycle
+## Diagram 15: audio processing
 
-`CallMachine` is a pure function, tested for every path in `CommunicationTests`.
+```mermaid
+flowchart LR
+    subgraph Phone["iPhone"]
+        MIC["Microphone"] --> AEC["Voice processing<br/>echo cancel, noise suppression"] --> RS1["Resample to 16 kHz Int16"] --> FR1["20 ms frames<br/>silence while muted"]
+        JB["Jitter buffer<br/>40 ms"] --> PL["Player node"] --> SPK["Speaker or AirPods"]
+    end
+    subgraph Mac["Mac"]
+        BI["Barge-in check<br/>15 loud frames while LYRA speaks"]
+        RS2["Resample for SpeechAnalyzer"] --> SA["SpeechAnalyzer<br/>on device"]
+        EPD["SilenceEndpointer<br/>1.2 s quiet"]
+        TTS["AVSpeechSynthesizer<br/>render to 16 kHz"] --> PACE["Real-time pacing<br/>20 ms per frame"]
+    end
+    FR1 -- encrypted --> BI
+    BI --> RS2
+    BI --> EPD
+    EPD -. ends turn .-> SA
+    PACE -- encrypted --> JB
+
+    classDef blue fill:#DBEAFE,stroke:#2563EB,color:#0B254F,stroke-width:1.5px
+    classDef purple fill:#EDE9FE,stroke:#7C3AED,color:#2E1065,stroke-width:1.5px
+    classDef slate fill:#E2E8F0,stroke:#475569,color:#0F172A,stroke-width:1.5px
+    class MIC,SPK,AEC blue
+    class RS1,FR1,JB,PL,RS2,PACE slate
+    class BI,SA,EPD,TTS purple
+```
+
+## Diagram 16: authentication and pairing
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as You
+    participant Mac as LYRA on Mac
+    participant KM as Mac Keychain
+    participant Ph as LYRA on iPhone
+    participant KP as iPhone Keychain
+    U->>Mac: Create a pairing code
+    Mac->>KM: store code (this device only)
+    Mac-->>U: shows XXXXX-XXXXX-XXXXX-XXXXX
+    U->>Ph: types the code
+    Ph->>KP: store code (this device only)
+    Note over Mac,Ph: Each call: key = HKDF-SHA256(code), identity = hash of key
+    Ph->>Mac: ClientHello, PSK identity, ECDHE share
+    Mac-->>Ph: ServerHello, ECDHE share, Finished (proves key)
+    Ph->>Mac: Finished (proves key)
+    Mac->>Mac: negotiated suite is 0xCCAC? else drop
+    Ph->>Ph: negotiated suite is 0xCCAC? else drop
+    Note over Mac: 5 failed handshakes in 60 s, refuse all for 120 s
+    U->>Mac: New code: old iPhone pairing stops working at once
+```
+
+## Diagram 17: call lifecycle
+
+`CallMachine` is a pure function, tested for every path.
 
 ```mermaid
 stateDiagram-v2
     direction LR
     [*] --> idle
     idle --> dialing: dial
-    idle --> ringing: incomingRing (needs PushKit)
+    idle --> ringing: incomingRing (planned, PushKit)
     dialing --> authenticating: transportReady
-    dialing --> ended: unreachable / busy / connectTimeout
+    dialing --> ended: unreachable / busy / 10 s
     ringing --> authenticating: answered
-    ringing --> ended: declined / ringTimeout
+    ringing --> ended: declined / 30 s
     authenticating --> active: authenticated
-    authenticating --> ended: authenticationFailed / timeout
-    active --> ended: localHangUp / remoteHangUp / transportLost / 20 min
+    authenticating --> ended: authenticationFailed / 10 s
+    active --> ended: hang up / remote hang up / connection lost / 20 min
     ended --> [*]
 
     classDef calm fill:#E2E8F0,stroke:#475569,color:#0F172A
@@ -203,73 +319,103 @@ stateDiagram-v2
 
 The microphone is allowed only in `active` (`CallMachine.microphoneAllowed`).
 
-## Calling safety
+## Diagram 18: proactive calling policy
 
-These rules are enforced in code, and the policy is unit-tested:
+```mermaid
+flowchart TB
+    R["Reason: kind, urgency, item key"] --> E{"Calls from LYRA on?"}
+    E -- no --> S1["Nothing"]
+    E -- yes --> P{"Mac paired?"}
+    P -- no --> N1["Ordinary notification"]
+    P -- yes --> D{"Asked about this item<br/>in the last 7 days?"}
+    D -- yes --> S2["Nothing"]
+    D -- no --> U{"Scheduled by you<br/>(wake-up, set time)?"}
+    U -- yes --> L
+    U -- no --> T{"Urgent enough?"}
+    T -- no --> N2["Ordinary notification"]
+    T -- yes --> Q{"Quiet hours?"}
+    Q -- yes --> N3["Ordinary notification"]
+    Q -- no --> M{"Dismissed or missed<br/>one today?"}
+    M -- yes --> N4["Ordinary notification"]
+    M -- no --> L{"Under daily limit<br/>and 60 min since last?"}
+    L -- no --> N5["Ordinary notification"]
+    L -- yes --> C["Ask to call<br/>(built)"]
+    C -. planned .-> RING["Ring the iPhone<br/>needs PushKit"]
 
-- **Explicit opt-in.** Answering on the Mac is off until turned on. Proactive calls are off by default
-  (`ProactiveCallSettings.enabled = false`).
-- **Approved devices only.** TLS pre-shared key from pairing; an unpaired device can't connect, and nothing is said
-  to it.
-- **Quiet hours, urgency threshold, daily limit (3) and spacing (60 min)** for proactive calls. A wake-up or
-  conversation you scheduled yourself isn't held back by urgency or quiet hours.
-- **No duplicates and no nagging.** LYRA never calls twice about the same item within a week. After a declined or
-  missed call it doesn't call again that day; it sends a notification instead.
-- **Clear AI identification.** Every proactive call starts with "it's LYRA, your AI assistant" and the reason.
-- **No third-party calls, no caller-ID spoofing, no emergency calls.** LYRA has no way to dial a telephone number
-  at all.
-- **No recording.** Captions aren't saved; conversation memory is wiped at hang-up. The call ledger, once proactive
-  calls exist, keeps only date, reason type and outcome, for 30 days.
-- **Credentials stay on the device.** The pairing code is in the Keychain (this device only). Nothing about calls
-  is in the repository.
+    classDef amber fill:#FEF3C7,stroke:#D97706,color:#451A03,stroke-width:1.5px
+    classDef green fill:#DCFCE7,stroke:#16A34A,color:#052E16,stroke-width:1.5px
+    classDef slate fill:#E2E8F0,stroke:#475569,color:#0F172A,stroke-width:1.5px
+    classDef planned fill:#F8FAFC,stroke:#64748B,color:#334155,stroke-dasharray:6 4
+    class E,P,D,U,T,Q,M,L amber
+    class C green
+    class R,S1,S2,N1,N2,N3,N4,N5 slate
+    class RING planned
+```
 
-## Research: platform restrictions
+## Diagram 19: planned telephone network integration (not built)
 
-**CallKit** shows VoIP calls in the system UI. Apple requires it to be used only for real calls. That is why LYRA
-uses it only for a real network audio session with the Mac. An on-device "call" with no remote party would not be
-a genuine call, and LYRA doesn't create one.
+```mermaid
+flowchart LR
+    PHONE["Any phone<br/>Phone app, contact 'LYRA'"] -- "dials number" --> PSTN["Public telephone network"]
+    PSTN --> CAR["SIP carrier<br/>number, PLANNED"]
+    subgraph Home["Your Mac (no inbound ports)"]
+        SIP["SIP client<br/>registers outbound, TLS + SRTP<br/>PLANNED"]
+        EP["LYRAEndpoint<br/>same conversation pipeline"]
+    end
+    CAR <-- "SIP over TLS, SRTP audio" --> SIP
+    SIP --> EP
+    EP -- "LYRA calls you" --> SIP
+    POL["ProactiveCallPolicy<br/>allow-list: only your number"] -.-> SIP
 
-**PushKit (VoIP push)** is the only supported way to wake an iPhone app for an incoming call while the app isn't
-running. iOS requires every VoIP push to be reported to CallKit as a call, so it can't be used for reminders. It
-needs the Push Notifications capability, which Apple's free Personal Team signing doesn't provide. **Blocker:** LYRA
-can't ring the iPhone until the project has a paid Apple Developer Program membership (99 USD a year).
+    classDef planned fill:#F8FAFC,stroke:#64748B,color:#334155,stroke-dasharray:6 4
+    classDef teal fill:#CCFBF1,stroke:#0D9488,color:#042F2E,stroke-width:1.5px
+    classDef amber fill:#FEF3C7,stroke:#D97706,color:#451A03,stroke-width:1.5px
+    classDef blue fill:#DBEAFE,stroke:#2563EB,color:#0B254F,stroke-width:1.5px
+    class PSTN,CAR,SIP planned
+    class EP teal
+    class POL amber
+    class PHONE blue
+```
 
-**FaceTime on the Mac.** macOS has no API for an app to answer a FaceTime call, to read the remote audio
-programmatically, or to inject synthesized speech into the call. The workarounds would be UI scripting to press
-Answer and a virtual audio device to inject speech. They would be fragile, would need an extra Apple Account for a
-separate identity, and would bypass FaceTime's design. LYRA doesn't use them.
+Colours: blue presentation and devices, purple intelligence and speech, amber security and policy, teal services,
+rose storage, slate runtime and transport, green success, red blocked. A dashed outline means planned or not
+available.
 
-**Contacts and the Phone keypad.** The Phone app dials telephone numbers and FaceTime identities. A third-party app
-can appear in Recents (as LYRA does through CallKit) and be called back from there. Dialling an app-specific handle
-from the keypad would need either a real number or the default-calling-app entitlement, which Apple grants
-separately.
+## Research: what each option really gives you
 
-**The Mac as the endpoint** keeps intelligence and speech on your own hardware. When the Mac is asleep, offline, or
-LYRA is closed, the iPhone shows "LYRA's Mac didn't answer" within 10 seconds. Nothing is queued or retried.
+| Option | Real phone number? | Works away from home? | LYRA can start calls? | Answer on a locked iPhone? | Mac must be awake? | Cost | Apple Developer need | Privacy and security |
+|---|---|---|---|---|---|---|---|---|
+| **LYRA local call** (built) | No | No, same Wi-Fi only | It can ask you to call (notification). It can't ring | You place the call; CallKit works on the lock screen | Yes, with LYRA open | Free | Free Personal Team works | Stays on your network; end-to-end encrypted between your devices |
+| Local call + PushKit | No | No (unless remote access is added) | **Yes**, it rings like a call | **Yes** | Yes | 99 USD/year | **Paid Developer Program** (Push Notifications, VoIP push) | Apple's push service carries only a wake-up signal; audio stays local |
+| Local call + remote access (for example a self-hosted VPN or a relay) | No | **Yes** | With PushKit, yes | With PushKit, yes | Yes | Free to a few dollars a month | Paid program for ringing | Needs an approved design. A VPN keeps the Mac closed to the internet; port forwarding is not acceptable |
+| **FaceTime Audio** with a separate Apple Account on the Mac | No (an Apple Account handle) | Yes | No supported API | Yes (FaceTime) | Yes | Free | None | No supported way for an app to answer, hear or speak in FaceTime. Workarounds (UI scripting, virtual audio devices) are fragile and against how FaceTime is meant to be used. Not pursued |
+| **SIP number** from a carrier (for example Telnyx) + SIP client on the Mac | **Yes** | **Yes** | **Yes**, it can call your number | **Yes**, as an ordinary phone call | Yes (or the call fails over to voicemail if set up) | About $1.00/month per number, about $0.0032–0.0035/min inbound, about $0.005/min outbound; about $1.50/month for emergency registration if required | None | The carrier carries the audio and call records. The Mac registers outbound, so no open ports. Needs TLS/SRTP and an allow-list so only your number can reach LYRA |
+| **Programmable voice** (for example Twilio) | **Yes** | **Yes** | **Yes** | **Yes** | Yes, or cloud processing | $1.15/month per number, about $0.0085/min inbound, about $0.014/min outbound; AI and streaming features cost extra | None | Audio is streamed through the provider's cloud, and it needs a public webhook endpoint. Less private than SIP |
+| Second carrier line or eSIM | Yes | Yes | No (software can't answer an iOS phone line) | Yes | n/a | Monthly plan | None | Can't be automated on iOS |
 
-## Research: a real phone number
+**The honest answer to "save LYRA as a contact and call from anywhere":** only a carrier number does that. The
+cheapest route that keeps the intelligence on your Mac is a **SIP number registered from the Mac** (about $1 a
+month plus a fraction of a cent a minute). It needs:
+- your approval of the provider and cost,
+- a SIP and media stack on the Mac (a third-party library, or substantial new code, which also needs approval),
+- an allow-list so only your own number can call LYRA, and LYRA can call only your number,
+- a decision on emergency-calling registration, as some numbers require it.
 
-A number that any phone can dial needs a telephone carrier that connects the public phone network (PSTN) to
-software. No Apple-only or offline option provides one.
+LYRA itself will never dial emergency services or anyone else.
 
-| Option | Gives a dialable number? | Cost (list prices, Dec 2026, US) | What it needs | Privacy |
-|---|---|---|---|---|
-| LYRA local call (built) | No | Free | Same Wi-Fi, Mac awake | Stays on your network |
-| FaceTime identity on the Mac | No (an Apple Account handle) | Free | Separate Apple Account; no supported automation | Apple relays the call |
-| SIP trunk (for example Telnyx) + SIP client on the Mac | **Yes** | About $1.00 a month per number, about $0.0032 a minute inbound, plus about $1.50 a month if emergency-calling registration is required | Carrier account, SIP registration from the Mac (outbound, so no public server is needed), a SIP/RTP stack | The carrier carries call audio and metadata; the speech processing stays on the Mac |
-| Programmable voice (for example Twilio) | **Yes** | About $1.15 a month per number, plus per-minute and platform fees | Carrier account and a public webhook or media stream | Audio streams through the provider's cloud |
-| Carrier eSIM or second line | Yes, but a phone line, not software | Monthly plan | A second device; can't be answered by software on iOS | Normal carrier |
+**For LYRA to ring your iPhone like a real call**, with no number involved, the requirement is the paid Developer
+Program (PushKit). A SIP number gives the same experience through the normal Phone app and doesn't need it.
 
-The SIP trunk is the cheapest route that keeps intelligence local. LYRA would register to the carrier from the Mac
-and receive calls on the number. The audio would then go through the same `VoiceConversation` pipeline as today.
-It needs:
-- a SIP and RTP implementation on the Mac (a third-party library or a substantial amount of new code),
-- a paid carrier account,
-- a decision on emergency-calling registration rules.
+Nothing has been purchased, registered or exposed.
 
-**None of this has been set up.** No number has been purchased, no account registered and no server exposed. It
-needs the maintainer's approval of the provider, the cost and the dependency first.
+Prices are list prices checked on 13 December 2026. Confirm them on the providers' pages before any approval:
+[Twilio Voice pricing (US)](https://www.twilio.com/en-us/voice/pricing/us),
+[Twilio phone number pricing](https://www.twilio.com/en-us/phone-numbers/pricing),
+[Telnyx Elastic SIP pricing](https://telnyx.com/pricing/elastic-sip),
+[Telnyx developer pricing](https://developers.telnyx.com/internal/pages/pricing.md).
+Telnyx's pages disagree about inbound channel fees ($12 a month for the first 10 channels on its FAQ, "no channel
+fees" on the main page), so that would need confirming.
 
-Sources: Apple's CallKit, PushKit and Network framework documentation, Apple's peer-to-peer TLS-PSK networking
-sample, Apple Developer Forums answers on Personal Team capabilities, and Telnyx's published number and SIP pricing
-pages, including their Twilio comparison. Checked 2026-12-13.
+Platform facts are from Apple's CallKit, PushKit and Network framework documentation. VoIP push must always be
+reported to CallKit as a real incoming call, and the Push Notifications capability isn't available to free
+Personal Team signing.

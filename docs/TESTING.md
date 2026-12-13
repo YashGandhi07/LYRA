@@ -27,7 +27,7 @@ evaluations) run separately, because on the 3-core runner they slowed the runtim
 (a timeout answered in 0.63–1.17 s instead of under 0.5 s). The limits themselves were not changed. Both processes must pass, and the step uses `pipefail`. An early version
 piped `swift test` into `tee` without it, and one failing run showed as green; the log is what exposed it.
 
-Current result: **205 tests in 31 suites, 0 failures, 0 skipped** (173 + 32 across the two processes), about 15 seconds on an M5 Mac. Most of that time is Sentinel
+Current result: **212 tests in 33 suites, 0 failures, 0 skipped** (180 + 32 across the two processes), about 15 seconds on an M5 Mac. Most of that time is Sentinel
 evaluation, which runs on its own background queue (see [SENTINEL.md](SENTINEL.md)).
 
 ## Suites
@@ -56,11 +56,33 @@ evaluation, which runs on its own background queue (see [SENTINEL.md](SENTINEL.m
 | `CallLifecycleTests` | Every call transition and failure, ended is final, microphone only while active |
 | `ProactiveCallTests` | Off by default, pairing required, urgency, quiet hours, no duplicates, no retry after a decline or missed call, daily limit, spacing, AI introduction, callback expiry |
 | `CallWireTests` | Pairing codes and key derivation, frame round trip, partial frames, malformed frames refused, jitter buffer |
+| `HandshakeThrottleTests` | Failed handshakes pause the endpoint, old failures expire, success resets |
+| `CallPurposeTests` | Purpose frames round-trip and reject unknown kinds; request text has no details; greeting says it's an AI; ledger outcomes |
+
+### Counting
+
+There are 212 tests in 33 suites in total, each counted once. CI runs them in two processes:
+- 180 tests in 28 suites with `swift test --skip Sentinel`,
+- the 32 tests in 5 Sentinel evaluation suites with `swift test --filter Sentinel`.
+
+A plain `swift test` runs all 212 in one process. An earlier log showing "173 tests in 26 suites" was the first
+process alone; it was never added to a separate total.
+
+The date-formatting test pins its time zone and locale. It was also run with the whole general process under
+`TZ=UTC`, `TZ=Asia/Kolkata` and `TZ=America/Los_Angeles`.
+
+### What unit tests can't cover
 
 Tests run without a device, so they can't cover the microphone, CallKit, EventKit writes or the network. Those are
-listed as *Built* in [FEATURES.md](FEATURES.md) until they are checked on the iPhone. The TLS pre-shared-key
-handshake was checked separately on the Mac with a loopback connection: the right key connected and echoed data,
-and a wrong key was refused with a TLS "bad MAC" error.
+listed as *Built* in [FEATURES.md](FEATURES.md) until they are checked on the iPhone.
+
+Two further checks run on the Mac:
+- `swift scripts/check-call-tls.swift` checks the call encryption over loopback:
+  - the paired key connects with suite 0xCCAC,
+  - a wrong key is refused,
+  - a plain-PSK client is dropped before any data.
+- The end-to-end call tests (Simulator ↔ Mac app, recorded questions) are described in
+  [COMMUNICATION.md](COMMUNICATION.md#what-was-tested-and-how). They use DEBUG-only launch arguments.
 
 ## Measurements printed by the suite
 - `VALIDATOR: 25/25 exact, unauthorized allowed: 0`

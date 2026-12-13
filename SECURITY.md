@@ -52,11 +52,25 @@ Failures are closed: every error path returns a refusal ending in "Nothing was d
   normal and shown as "Possible…". Lock-screen alerts contain no sender or content by default.
 - **LYRA Call:** alarm wording only; phone-call wording is refused in code.
 
+## Calls
+
+Calls to LYRA travel only on the local network. They use TLS 1.2 with
+`TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256`:
+- the key is derived from a 99-bit pairing code held in the Keychain on each device only,
+- each call has a fresh key exchange, so calls have forward secrecy,
+- both sides drop any connection that negotiated a weaker suite,
+- repeated failed handshakes pause the Mac endpoint.
+
+Speech from a call goes through the same Guardian pipeline as typed requests. Nothing is recorded. Proactive
+contact is off by default and is only ever a request to call; LYRA can't dial any number. Full audit:
+[docs/COMMUNICATION.md](docs/COMMUNICATION.md#security-audit).
+
 ## How it is tested
 - Scripted worst-case model: every adversarial input is run against 7 plausible wrong model answers
   (9 × 7 Phase 1B cases, 39 × 7 Phase 1C cases): **0 unauthorized ALLOWED**.
 - Live adversarial runs on the real on-device model (Phase 1B: 9 calls in two stages), logged in [docs/DEVELOPMENT_LOG.md](docs/DEVELOPMENT_LOG.md).
 - Tests can't reach the real model (`RealModelGuard`), and CI also sets `LYRA_BLOCK_REAL_MODEL=1`.
+- `scripts/check-call-tls.swift` checks the call encryption: right key, wrong key and downgrade.
 - `scripts/repo-audit.sh` (run in CI) checks the repository for credentials, signing material, home-directory
   paths, real email addresses, committed team IDs and co-author trailers.
 
@@ -64,6 +78,8 @@ Failures are closed: every error path returns a refusal ending in "Nothing was d
 - Four harmless phrasings are refused by design (see [docs/TESTING.md](docs/TESTING.md)).
 - The injection patterns are deterministic and therefore finite; the later layers (authorization, grounding,
   validator, confirmation) exist because a pattern list alone is never enough.
+- Anyone on the same network who learns the pairing code can talk to LYRA on the Mac. Create a new code on the Mac
+  if it leaks.
 - The app runs on a physical iPhone, but the device paths (microphone, Siri, alarms, notifications) are still being
   verified there. The security pipeline itself is platform-independent and covered by the tests above.
 

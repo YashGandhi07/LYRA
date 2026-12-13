@@ -105,10 +105,12 @@ expires after 7 days.
 
 | Feature | What it really does | Status |
 |---|---|---|
-| Call LYRA from the iPhone | CallKit outgoing call to LYRA on the paired Mac; TLS 1.2 pre-shared key over the home network | Built; TLS handshake verified on the Mac (right key connects, wrong key refused); iPhone-to-Mac call not yet run |
-| Conversation in a call | The Mac runs speech recognition, `VoiceConversation`, `DialogueSession`, Guardian and speech; audio streamed both ways | Built |
-| Interrupt, mute, hang up | Barge-in by voice or button; CallKit mute; either side ends the call | Built |
-| Call back from Recents | `INStartCallIntent` starts a new LYRA call | Built |
-| LYRA calling you | `ProactiveCallPolicy` decides, off by default | Tested (policy); ringing blocked on PushKit (paid program) |
-| Phone number for LYRA | SIP trunk research and costs in [COMMUNICATION.md](COMMUNICATION.md) | Not built; needs approval |
+| Call LYRA from the iPhone | CallKit outgoing call to LYRA on the paired Mac; TLS 1.2 ECDHE-PSK over the home network | Verified Simulator ↔ Mac; iPhone not yet |
+| Conversation in a call | The Mac runs speech recognition, `VoiceConversation`, `DialogueSession`, Guardian and speech; audio streamed both ways | Verified with recorded questions: reply 1.4 s (no model) and 2.0 s (model) after the caller stops |
+| Interrupt, mute, hang up | Barge-in by voice or button; CallKit mute (sends silence); either side ends the call | Hang-up verified; interrupt and mute need the iPhone |
+| Call back from Recents | `INStartCallIntent` starts a new LYRA call | Built; needs the iPhone |
+| Unpaired devices | Refused during the TLS handshake; 5 failures a minute pause the endpoint | Verified |
+| LYRA asks you to call | Policy-checked notification with Call LYRA and Stop LYRA calls; LYRA opens by saying why | Built; policy tested; greeting verified; needs the iPhone |
+| LYRA rings your iPhone | Needs PushKit | Blocked: paid Apple Developer Program |
+| Phone number for LYRA | SIP carrier research and costs in [COMMUNICATION.md](COMMUNICATION.md) | Not built; needs approval |
 | FaceTime identity | No supported API to answer or speak into FaceTime | Not possible |

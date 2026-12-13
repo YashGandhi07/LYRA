@@ -42,7 +42,7 @@ Swift request, and a deterministic security layer decides whether anything may h
 speech all run on the device. The only internet request in the app is an optional weather forecast, which is off
 until you turn it on. Calls to LYRA stay on your home network. LYRA uses no servers, no external AI APIs and no third-party packages.
 
-> **Status:** working prototype, version 0.1. All logic is covered by 205 automated tests in CI. The app has been
+> **Status:** working prototype, version 0.1. All logic is covered by 212 automated tests in CI. The app has been
 > installed and run on an iPhone 18 Pro with free Personal Team signing. Device verification of the current
 > design, voice and Siri is still in progress (see [Features and implementation status](#features-and-implementation-status)).
 
@@ -95,8 +95,9 @@ Each feature has one of four statuses:
 | Voice | On-device speech recognition, end-of-speech detection, barge-in, hands-free follow-ups | Detector tested; microphone path built |
 | | Best installed Apple voice, previews, speed, speaking style | Built |
 | | Neural voice (Kokoro, af_nicole) | Planned: evaluation awaiting approval |
-| Calls | Call LYRA from the iPhone (CallKit) to LYRA on your Mac: encrypted two-way voice on the home network | Built; TLS pairing verified on the Mac; not yet run iPhone-to-Mac |
-| | LYRA calling you | Policy tested; ringing blocked: needs PushKit (paid Apple Developer Program) |
+| Calls | Call LYRA from the iPhone (CallKit) to LYRA on your Mac: encrypted two-way voice on the home network | Verified Simulator ↔ Mac (conversation, 1.4–2.0 s reply latency, refusal of unpaired devices); not yet on the iPhone |
+| | LYRA asks you to call (notification with Call LYRA), with quiet hours, limits and instant opt-out | Built; policy tested; needs the iPhone |
+| | LYRA ringing your iPhone | Blocked: needs PushKit (paid Apple Developer Program) |
 | | A real phone number for LYRA | Researched; needs a carrier account and approval |
 | Personalisation | Name asked once at onboarding, kept across launches and updates, editable in You | Tested |
 | Not possible | Reading Mail or Messages directly; Screen Time data; presenting an alarm as a phone call | Not allowed by iOS, or not done on purpose |
@@ -121,7 +122,7 @@ The full audit, with what each feature does and how it was checked, is in [docs/
 
 ## System design
 
-Fourteen colour-coded diagrams cover the system from the top down. The main architecture is below; the rest are in
+Nineteen colour-coded diagrams cover the system from the top down. The main architecture is below; the rest are in
 [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md):
 
 1. High-level system architecture (below)
@@ -135,9 +136,14 @@ Fourteen colour-coded diagrams cover the system from the top down. The main arch
 9. [Data model and entity relationships](docs/SYSTEM_DESIGN.md#9-data-model-and-entity-relationships)
 10. [Runtime and resource management](docs/SYSTEM_DESIGN.md#10-runtime-and-resource-management)
 11. [Deployment and CI/CD](docs/SYSTEM_DESIGN.md#11-deployment-and-cicd)
-12. [Two-way communication architecture](docs/COMMUNICATION.md#diagram-12-two-way-communication-architecture)
-13. [Call sequences](docs/COMMUNICATION.md#diagram-13-call-sequences)
-14. [Call lifecycle](docs/COMMUNICATION.md#diagram-14-call-lifecycle)
+12. [Calling architecture and trust boundaries](docs/COMMUNICATION.md#diagram-12-calling-architecture-and-trust-boundaries)
+13. [Outgoing call](docs/COMMUNICATION.md#diagram-13-outgoing-call-you-call-lyra)
+14. [Incoming: LYRA reaches out](docs/COMMUNICATION.md#diagram-14-incoming-lyra-reaches-out)
+15. [Audio processing](docs/COMMUNICATION.md#diagram-15-audio-processing)
+16. [Authentication and pairing](docs/COMMUNICATION.md#diagram-16-authentication-and-pairing)
+17. [Call lifecycle](docs/COMMUNICATION.md#diagram-17-call-lifecycle)
+18. [Proactive calling policy](docs/COMMUNICATION.md#diagram-18-proactive-calling-policy)
+19. [Planned telephone network integration](docs/COMMUNICATION.md#diagram-19-planned-telephone-network-integration-not-built)
 
 The colours mean the same thing in every diagram:
 
@@ -350,20 +356,32 @@ The full threat model, with every source of untrusted text: [SECURITY.md](SECURI
 
 LYRA can take a real voice call. From the iPhone you call LYRA running on your Mac:
 - CallKit places the call, so it shows on the lock screen and in Phone → Recents.
-- The audio travels encrypted over your home network (TLS with a key from one-time pairing).
+- The audio travels over your home network, encrypted with TLS ECDHE-PSK: a key from one-time pairing, plus
+  forward secrecy.
 - The Mac hears you, thinks and answers, using the same conversation engine and security checks as the app.
 
 You can interrupt LYRA mid-sentence, mute, or hang up. Nothing is recorded.
+
+Tested between the iOS Simulator and the Mac app with recorded questions:
+- LYRA answered a schedule question 1.4 s after the caller stopped speaking, and a general question 2.0 s after.
+- An unpaired device was refused.
+- A lost connection was reported within 0.4 s.
+
+These tests found and fixed four bugs. The physical iPhone hasn't been tested yet.
+
+LYRA can also **ask you to call**, but only when you turn this on. When genuinely important news arrives, it sends a
+notification with **Call LYRA** and **Stop LYRA calls** buttons. It follows quiet hours, an urgency threshold and a
+daily limit. It never asks twice about the same thing, and it doesn't ask again the same day after you dismiss
+one.
 
 What it is not, yet:
 - **It has no phone number.** It works only on the same Wi-Fi, with the Mac awake and LYRA open. A dialable number
   needs a carrier account (about $1 a month plus per-minute charges). It hasn't been set up and needs approval.
 - **LYRA can't ring your iPhone.** Waking an app for an incoming call needs PushKit, which needs a paid Apple
-  Developer Program membership. The policy for when LYRA *may* call you is built and tested, and is off by default.
-  Its rules: quiet hours, urgency, a daily limit, no repeats, no retry after a decline, and it always says it's an AI.
+  Developer Program membership.
 - **FaceTime isn't used.** macOS offers no supported way for an app to answer FaceTime or speak into a FaceTime call.
 
-Full design, research, costs and the three call diagrams: [docs/COMMUNICATION.md](docs/COMMUNICATION.md).
+Full design, test results, security audit, phone-number options with costs, and eight call diagrams: [docs/COMMUNICATION.md](docs/COMMUNICATION.md).
 
 ## Performance and resource management
 
@@ -395,7 +413,7 @@ don't.
 ```sh
 git clone https://github.com/YashGandhi07/LYRA.git
 cd LYRA/LYRAKit
-swift test                       # 205 tests, no model calls
+swift test                       # 212 tests, no model calls
 ```
 
 Run the app on a Mac: open `LYRA.xcodeproj`, choose the **LYRA** scheme and *My Mac*. Install it on an iPhone with
@@ -421,7 +439,7 @@ scripts/           install-iphone.sh, repo-audit.sh, make-artwork.swift (icon, o
 
 ## Testing and continuous integration
 
-205 tests in 31 suites, written with Swift Testing. CI runs them on every pull request in two processes: 173 general
+212 tests in 33 suites, written with Swift Testing. CI runs them on every pull request in two processes: 180 general
 tests, then the 32 Sentinel evaluation tests. The same run also does a privacy audit and unsigned builds for macOS
 and iOS ([diagram 11](docs/SYSTEM_DESIGN.md#11-deployment-and-cicd)).
 
