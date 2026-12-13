@@ -92,14 +92,14 @@ struct HealthView: View {
                 #if os(macOS)
                 telephoneRow
                 #else
-                row("Mac for LYRA calls", LYRACallClient.shared.isPaired ? "Paired" : "Not paired", ok: LYRACallClient.shared.isPaired,
+                row("Mac for LYRA calls", LYRACallClient.shared.isPaired ? "Paired" : "Not paired", ok: true,
                     detail: "Reachable only on the same Wi-Fi while the Mac is awake with LYRA open.")
                 row("LYRA's phone number", "Runs on the Mac", ok: true, detail: "See Settings → Calls on your Mac.")
                 #endif
             }
             Section("Permissions") {
                 ForEach(permissions, id: \.0) { kind, state in
-                    row(kind.label, state.label, ok: state == .granted, detail: state == .granted ? nil : kind.purpose)
+                    row(kind.label, state.label, ok: state != .denied && state != .restricted, detail: state == .granted ? nil : kind.purpose)
                 }
                 if permissions.contains(where: { $0.1 == .denied }) { Button("Open System Settings") { openSettings() } }
             }
@@ -127,6 +127,7 @@ struct HealthView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
         .task { await refresh() }
     }
 

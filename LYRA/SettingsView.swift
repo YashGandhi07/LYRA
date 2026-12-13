@@ -11,6 +11,9 @@ struct SettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(WeatherService.self) private var weather
     @State private var previewer = VoicePreviewer()
+    #if DEBUG
+    @State private var debugHealth = UserDefaults.standard.string(forKey: "debugTab") == "health"   // screenshots only
+    #endif
 
     /// The three best installed English voices for the inline list (the full list is one tap away).
     private var topVoices: [VoiceDescriptor] {
@@ -36,6 +39,9 @@ struct SettingsView: View {
         .screenBackground()
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
+        #endif
+        #if DEBUG
+        .navigationDestination(isPresented: $debugHealth) { HealthView(talk: talk).screenBackground().navigationTitle("System Health") }
         #endif
         .onChange(of: settings.speakingStyle) { _, _ in Task { await talk.settingsChanged() } }
         .onChange(of: settings.voiceIdentifier) { _, _ in Task { await talk.settingsChanged() } }

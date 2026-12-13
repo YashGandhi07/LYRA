@@ -39,7 +39,7 @@ final class AppRouter {
         case "chat": tab = .chat
         case "automations": tab = .automations
         case "insights": tab = .insights
-        case "settings", "you": tab = .you
+        case "settings", "you", "health": tab = .you
         case "sentinel", "career": homePath = [.career]
         case "briefing": homePath = [.briefing]
         case "schedule": homePath = [.schedule]

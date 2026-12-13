@@ -90,6 +90,10 @@ never overwrites the first kept copy), no duplicate proactive call after a resta
 call across the March daylight-saving change in Toronto, and the telephone line returning to idle after eight
 failure responses (408, 480, 486, 487, 488, 500, 503, 603).
 
+**End to end in the Simulator (13 Dec 2026):** damaged automation settings were written into the app's own
+preferences file; on the next launch LYRA kept the original bytes, saved a copy under `automation.custom.unreadable`,
+used defaults, and logged the problem for System Health. The System Health screen was opened and rendered.
+
 A plain `swift test` runs all 288 in one process. An earlier log showing "173 tests in 26 suites" was the first
 process alone; it was never added to a separate total.
 
