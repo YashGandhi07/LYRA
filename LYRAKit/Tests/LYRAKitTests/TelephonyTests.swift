@@ -205,11 +205,11 @@ struct TelephonePolicyTests {
     }
 
     @Test func passphraseMatchesSpokenVariantsOnly() throws {
-        let v = try #require(PassphraseVerifier.make(phrase: "Purple elephant, seven rivers!", salt: Data(repeating: 7, count: 16)))
+        let v = try #require(PassphraseVerifier.make(phrase: "Purple elephant, seven rivers!", salt: Data(repeating: 7, count: 16), iterations: 10_000))
         #expect(v.matches("purple elephant seven rivers"))
         #expect(v.matches("  PURPLE  Elephant.  Seven rivers "))
         #expect(!v.matches("purple elephant eight rivers"))
-        #expect(PassphraseVerifier.make(phrase: "too short", salt: Data(repeating: 7, count: 16)) == nil)
+        #expect(PassphraseVerifier.make(phrase: "too short", salt: Data(repeating: 7, count: 16), iterations: 10_000) == nil)
         #expect(PassphraseVerifier.make(phrase: "three good words", salt: Data(count: 4)) == nil)
     }
 
@@ -271,7 +271,7 @@ struct SimulatedCarrierTests {
         #expect(media.sendKey != carrierKey)
         #expect(call.state == .active && !call.trust.allowsPersonalData)
 
-        let verifier = try #require(PassphraseVerifier.make(phrase: "purple elephant seven rivers", salt: Data(repeating: 1, count: 16)))
+        let verifier = try #require(PassphraseVerifier.make(phrase: "purple elephant seven rivers", salt: Data(repeating: 1, count: 16), iterations: 10_000))
         #expect(call.verify(spoken: "purple elephant six rivers", with: verifier) == .tryAgain)
         #expect(call.verify(spoken: "Purple elephant, seven rivers.", with: verifier) == .verified)
         #expect(call.trust.allowsPersonalData)
@@ -289,7 +289,7 @@ struct SimulatedCarrierTests {
     @Test func threeWrongPassphrasesLockTheCall() throws {
         var call = try #require(SIPCall.incoming(carrier.invite(from: "14165550142"), config: config, local: local, busy: false).call)
         _ = call.answer()
-        let v = try #require(PassphraseVerifier.make(phrase: "purple elephant seven rivers", salt: Data(repeating: 1, count: 16)))
+        let v = try #require(PassphraseVerifier.make(phrase: "purple elephant seven rivers", salt: Data(repeating: 1, count: 16), iterations: 10_000))
         #expect(call.verify(spoken: "a", with: v) == .tryAgain)
         #expect(call.verify(spoken: "b", with: v) == .tryAgain)
         #expect(call.verify(spoken: "c", with: v) == .lockedOut)
