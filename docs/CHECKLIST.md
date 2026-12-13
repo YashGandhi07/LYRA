@@ -3,7 +3,9 @@
 ## Checkpoint (resume here)
 - Tests: 288 (255 general + 32 Sentinel + 1 expensive crypto), iOS and macOS builds, repo audit clean.
 - Latest work: System Health screen, safe settings loading, telephone sleep/wake/network recovery, call watchdog.
-- Not yet verified on a device: System Health screen layout; sleep/wake reconnection with a live carrier.
+- Verified in Sim: System Health renders; damaged settings kept + logged end to end (7bd80bf).
+- Not yet verified: System Health on the iPhone; sleep/wake reconnection with a live carrier.
+- Blocked: iPhone launch (profile untrusted, re-checked 13 Dec); carrier choice; Nicole download approval.
 - Blocker: the iPhone refuses to launch LYRA until the developer profile is trusted.
 - Next action: once trusted, run the device checklist below; otherwise wait for approvals listed at the end.
 
