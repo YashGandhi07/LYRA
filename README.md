@@ -416,6 +416,9 @@ Measured on a Mac (Apple M5, macOS 26.6), with small samples. These are not benc
 |---|---|
 | Full request pipeline with the on-device model | median 0.34 s, range 0.28–0.90 s (n = 11) |
 | Sentinel index load (vectors ship with the app) | 0.006–0.09 s |
+| Mac app idle, 10 s after launch (debug build, telephone line off) | 78–81 MB memory footprint, 0.0% CPU in three 3-second samples, 5 threads, no network connections (13 Dec 2026) |
+| LYRA call, speech render on the Mac (Apple voice, 16 kHz) | 3.9 s of speech rendered in 0.33 s; 8.3 s in 0.20 s (13 Dec 2026 call test) |
+| LYRA call, reply start after the caller stops speaking (Simulator ↔ Mac) | 1.4 s (schedule), 2.0–3.5 s (model replies) |
 
 Nothing has been measured on the iPhone yet. Launch time, memory, CPU, energy and battery need Instruments on the
 device, and they will be reported here as measured. LYRA does not claim zero battery impact.
