@@ -15,7 +15,7 @@ private struct CountingSource: PersonalDataSource {
 }
 
 private let utc: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
-private let noon = Date(timeIntervalSince1970: 1_767_268_800 + 12 * 3_600)   // 2026-01-01 12:00 UTC
+private let noon = Date(timeIntervalSince1970: 1_767_268_800 + 12 * 3_600)   // 2026-01-02 00:00 UTC
 
 @Suite("Live execution")
 struct LiveExecutionTests {
@@ -191,8 +191,9 @@ struct WeatherTests {
 struct ConversationPromptTests {
     @Test func promptCarriesDateAndBoundedHistory() {
         let history = (0..<20).map { Turn($0 % 2 == 0 ? .user : .lyra, "turn \($0)") }
-        let p = OnDeviceConversation.prompt(for: "What should I study first?", history: history, now: noon, locale: Locale(identifier: "en_US"))
-        #expect(p.hasPrefix("It is Thursday, January 1, 2026"))
+        let p = OnDeviceConversation.prompt(for: "What should I study first?", history: history, now: noon, locale: Locale(identifier: "en_US"),
+                                              timeZone: TimeZone(identifier: "America/Los_Angeles")!)
+        #expect(p.hasPrefix("It is Thursday, January 1, 2026 at 4:00"), "\(p.prefix(60))")
         #expect(p.contains("turn 19") && !p.contains("turn 11"))     // only the last 8 turns
         #expect(p.hasSuffix("User: <<<What should I study first?>>>"))
         #expect(OnDeviceConversation.prompt(for: "Hi", history: [], now: noon).contains("Earlier conversation") == false)

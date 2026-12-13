@@ -201,8 +201,9 @@ public struct OnDeviceConversation: ConversationResponder {
     public init(now: @escaping @Sendable () -> Date = { Date() }) { self.now = now }
 
     /// The prompt: today's date for context, the bounded recent conversation, then the new turn.
-    public static func prompt(for text: String, history: [Turn], now: Date, locale: Locale = .current) -> String {
-        let today = now.formatted(Date.FormatStyle(date: .complete, time: .shortened).locale(locale))
+    public static func prompt(for text: String, history: [Turn], now: Date, locale: Locale = .current,
+                              timeZone: TimeZone = .current) -> String {
+        let today = now.formatted(Date.FormatStyle(date: .complete, time: .shortened, locale: locale, timeZone: timeZone))
         let context = history.suffix(DialogueSession.memoryTurns)
             .map { "\($0.role == .user ? "User" : "LYRA"): \($0.text)" }.joined(separator: "\n")
         let head = "It is \(today)."
