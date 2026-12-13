@@ -62,8 +62,10 @@ public enum CallFrame: Sendable, Equatable {
     case audio(sequence: UInt32, pcm: Data)
     case caption(String)                 // what LYRA is saying, for the on-screen caption; never stored
     case control(Control)
+    /// Sent by the iPhone first when the user calls because LYRA asked them to; only the kind, never details.
+    case purpose(CallReason.Kind)
 
-    public static let protocolVersion: UInt8 = 1
+    public static let protocolVersion: UInt8 = 2
     public static let maxPayload = 16_384
     static let headerSize = 5
 
@@ -87,6 +89,9 @@ public enum CallFrame: Sendable, Equatable {
         case .control(let c):
             type = 4
             payload.append(c.rawValue)
+        case .purpose(let k):
+            type = 5
+            payload.append(Data(k.rawValue.utf8))
         }
         var out = Data([type])
         withUnsafeBytes(of: UInt32(payload.count).bigEndian) { out.append(contentsOf: $0) }
@@ -125,6 +130,9 @@ public enum CallFrame: Sendable, Equatable {
         case 4:
             guard p.count == 1, let c = Control(rawValue: p[p.startIndex]) else { throw .malformed }
             return .control(c)
+        case 5:
+            guard let raw = String(data: p, encoding: .utf8), let k = CallReason.Kind(rawValue: raw) else { throw .malformed }
+            return .purpose(k)
         default:
             throw .unknownType(type)
         }

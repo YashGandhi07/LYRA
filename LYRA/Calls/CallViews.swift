@@ -10,11 +10,9 @@ struct CallsSettingsView: View {
             #else
             PhoneCallSection()
             #endif
-            Section("Calls from LYRA") {
-                LabeledContent("LYRA calling you") { Badge(text: "Not available yet", tint: Theme.amber) }
-                Text("For LYRA to ring your iPhone when LYRA isn't open, Apple requires VoIP push (PushKit), which needs a paid Apple Developer Program membership. Until then, LYRA reaches you with notifications and alarms, which are labelled as such and never pretend to be calls.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
+            #if os(iOS)
+            ReachOutSection()
+            #endif
             Section("How calls work") {
                 Text("A LYRA call is a real, encrypted voice call over your home network between your iPhone and LYRA on your Mac. Your Mac hears you, thinks and speaks on the device; nothing goes to the internet. It isn't a phone number, so it can't be reached from other phones or outside your network. LYRA always introduces itself as an AI assistant, and calls aren't recorded.")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -22,6 +20,55 @@ struct CallsSettingsView: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+    }
+}
+
+/// LYRA reaching out: off by default, with the rules it follows, its history and an instant off switch.
+private struct ReachOutSection: View {
+    @State private var caller = ProactiveCaller.shared
+    var body: some View {
+        Section {
+            Toggle("Let LYRA ask me to call", isOn: Binding(get: { caller.settings.enabled }, set: { on in on ? caller.update { $0.enabled = true } : caller.stopAll() }))
+            if caller.settings.enabled {
+                Picker("Only for", selection: Binding(get: { caller.settings.minimumUrgency }, set: { u in caller.update { $0.minimumUrgency = u } })) {
+                    Text("Urgent news").tag(Urgency.high)
+                    Text("Important news").tag(Urgency.normal)
+                }
+                Stepper("Quiet from \(Self.hour(caller.settings.quietStartHour))", value: Binding(get: { caller.settings.quietStartHour }, set: { h in caller.update { $0.quietStartHour = h } }), in: 0...23)
+                Stepper("Quiet until \(Self.hour(caller.settings.quietEndHour))", value: Binding(get: { caller.settings.quietEndHour }, set: { h in caller.update { $0.quietEndHour = h } }), in: 0...23)
+                Stepper("At most \(caller.settings.maxCallsPerDay) a day", value: Binding(get: { caller.settings.maxCallsPerDay }, set: { n in caller.update { $0.maxCallsPerDay = n } }), in: 1...5)
+            }
+            if let why = caller.lastDecision { LabeledContent("Last decision") { Text(why).foregroundStyle(.secondary) } }
+        } header: { Text("LYRA reaching out") } footer: {
+            Text("When genuinely important news arrives, LYRA can send a notification asking you to call, with Call LYRA and Stop LYRA calls buttons. It never asks twice about the same thing, stays quiet in quiet hours, waits at least an hour between asks, and won't ask again the same day if you dismiss one. LYRA can't ring your iPhone like a phone call: that needs VoIP push (PushKit), which requires a paid Apple Developer Program membership.")
+        }
+        if !caller.ledger.entries.isEmpty {
+            Section {
+                ForEach(Array(caller.ledger.entries.suffix(10).reversed().enumerated()), id: \.offset) { _, e in
+                    LabeledContent(Self.label(e.reason.kind)) {
+                        Text("\(e.date.formatted(date: .abbreviated, time: .shortened)) · \(Self.outcome(e.outcome))").foregroundStyle(.secondary)
+                    }
+                }
+                Button("Clear history", role: .destructive) { caller.clearHistory() }
+            } header: { Text("Recent asks") } footer: { Text("Only the date, the kind of news and what happened, for 30 days. No message text.") }
+        }
+    }
+
+    static func hour(_ h: Int) -> String {
+        Calendar.current.date(bySettingHour: h, minute: 0, second: 0, of: Date())?.formatted(date: .omitted, time: .shortened) ?? "\(h):00"
+    }
+    static func label(_ k: CallReason.Kind) -> String {
+        switch k {
+        case .wakeUp: "Wake-up"; case .appointment: "Appointment"; case .deadline: "Deadline"
+        case .importantMessage: "Important message"; case .jobNews: "Job news"; case .scheduledConversation: "Scheduled talk"
+        }
+    }
+    static func outcome(_ o: CallEndReason?) -> String {
+        switch o {
+        case nil: "no answer yet"
+        case .declined?: "dismissed"
+        default: "you called"
+        }
     }
 }
 

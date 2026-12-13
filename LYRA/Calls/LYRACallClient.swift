@@ -61,9 +61,13 @@ final class LYRACallClient: NSObject {
 
     func forget() { CallKeychain.delete(); pairing = nil }
 
+    /// Why the user is calling, when LYRA asked them to (sent to the Mac as the first frame).
+    @ObservationIgnored private var purpose: CallReason.Kind?
+
     /// Starts a call through CallKit. The system then asks the delegate to perform it.
-    func call() {
+    func call(purpose: CallReason.Kind? = nil) {
         guard isPaired, callID == nil else { return }
+        self.purpose = purpose
         let id = UUID()
         callID = id
         state = CallMachine.next(.idle, .dial)
@@ -80,8 +84,9 @@ final class LYRACallClient: NSObject {
     #if DEBUG && targetEnvironment(simulator)
     /// Simulator only: CallKit is unavailable there, so this tests discovery, TLS, framing and LYRA's audio
     /// without CallKit and without a microphone. It is a transport test, not a phone-call test.
-    func debugTransportCall() {
+    func debugTransportCall(purpose: CallReason.Kind? = nil) {
         guard isPaired, callID == nil else { return }
+        self.purpose = purpose
         callID = UUID()
         usesCallKit = false
         state = CallMachine.next(.idle, .dial)
@@ -167,6 +172,7 @@ final class LYRACallClient: NSObject {
         state = CallMachine.next(state, .authenticated)
         timeout?.cancel()
         if usesCallKit { provider.reportOutgoingCall(with: id, connectedAt: Date()) }
+        if let purpose { link.send(.purpose(purpose)) }        // before hello, so the Mac knows it before greeting
         link.send(.hello(version: CallFrame.protocolVersion, role: .toLYRA, name: "iPhone"))
         receiver = Task { [weak self] in
             for await frame in link.frames {
@@ -220,7 +226,7 @@ final class LYRACallClient: NSObject {
         browser?.cancel(); browser = nil
         link?.close(); link = nil
         audio?.stop(); audio = nil
-        callID = nil; lyraSpeaking = false; caption = ""; usesCallKit = true
+        callID = nil; lyraSpeaking = false; caption = ""; usesCallKit = true; purpose = nil
     }
 }
 

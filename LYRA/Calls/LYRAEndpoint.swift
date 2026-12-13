@@ -280,10 +280,18 @@ final class LYRAEndpoint {
         input.onBargeIn = { Task { await conversation.interrupt() } }
 
         var callerName = "iPhone", hungUp = false
+        var purpose: CallReason.Kind?
+        // The greeting waits for the caller's hello (at most a second), so it can say why LYRA asked them to call.
+        let helloArrived = OnceFlag()
+        var helloWaiter: CheckedContinuation<Void, Never>?
         let receiver = Task {
             for await frame in link.frames {
                 switch frame {
-                case .hello(let v, _, let name): if v != CallFrame.protocolVersion { link.close() }; let n = UserName.normalized(name, limit: 30); callerName = n.isEmpty ? "iPhone" : n
+                case .purpose(let k): purpose = k
+                case .hello(let v, _, let name):
+                    if helloArrived.set() { helloWaiter?.resume(); helloWaiter = nil }
+                    if v != CallFrame.protocolVersion { link.close() }
+                    let n = UserName.normalized(name, limit: 30); callerName = n.isEmpty ? "iPhone" : n
                 case .audio(_, let pcm): input.deliver(pcm)
                 case .control(.hangUp): hungUp = true; input.close(); await output.stop(); link.close()
                 case .control(.bargeIn): await conversation.interrupt()
@@ -301,7 +309,12 @@ final class LYRAEndpoint {
             CallLog.log.info("endpoint call ended")
         }
 
-        let greeting = "Hi, it's LYRA, your AI assistant. What can I do for you?"
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            if helloArrived.isSet { c.resume(); return }
+            helloWaiter = c
+            Task { try? await Task.sleep(for: .seconds(1)); if helloArrived.set() { helloWaiter?.resume(); helloWaiter = nil } }
+        }
+        let greeting = purpose.map(CallReason.requestedCallGreeting) ?? "Hi, it's LYRA, your AI assistant. What can I do for you?"
         captions.append("LYRA: " + greeting)
         _ = await output.speak(greeting)
         let started = ContinuousClock.now
@@ -327,5 +340,6 @@ final class LYRAEndpoint {
 final class OnceFlag: @unchecked Sendable {
     private let lock = NSLock(); private var done = false
     func set() -> Bool { lock.withLock { if done { return false }; done = true; return true } }
+    var isSet: Bool { lock.withLock { done } }
 }
 #endif

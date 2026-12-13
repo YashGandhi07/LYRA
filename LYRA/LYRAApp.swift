@@ -10,6 +10,8 @@ struct LYRAApp: App {
     @State private var call = CallModel()
     @State private var feed = SentinelFeed.shared
 
+    init() { ProactiveCaller.shared.register() }
+
     var body: some Scene {
         WindowGroup {
             RootView(talk: talk, briefing: briefing, call: call)
@@ -97,7 +99,7 @@ struct RootView: View {
                         let docs = URL.documentsDirectory
                         LYRACallClient.shared.debugQueue(names.split(separator: ",").map { docs.appending(path: String($0)) })
                     }
-                    LYRACallClient.shared.debugTransportCall()
+                    LYRACallClient.shared.debugTransportCall(purpose: d.string(forKey: "debugCallPurpose").flatMap(CallReason.Kind.init(rawValue:)))
                     #else
                     LYRACallClient.shared.call()
                     #endif

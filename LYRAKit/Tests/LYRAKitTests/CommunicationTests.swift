@@ -228,3 +228,36 @@ struct HandshakeThrottleTests {
         #expect(t.allows(at: start + .seconds(6)))
     }
 }
+
+
+@Suite("Call purpose")
+struct CallPurposeTests {
+    @Test func purposeFramesRoundTripAndRejectUnknownKinds() throws {
+        for k in CallReason.Kind.allCases {
+            var buf = CallFrame.purpose(k).encoded()
+            #expect(try CallFrame.decode(from: &buf) == [.purpose(k)])
+        }
+        var bad = Data([5, 0, 0, 0, 7]) + Data("lottery".utf8)
+        #expect(throws: CallFrame.DecodeError.malformed) { try CallFrame.decode(from: &bad) }
+    }
+
+    @Test func outcomesUpdateTheLatestEntryOnly() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let r = CallReason(kind: .jobNews, urgency: .high, key: "k")
+        var l = CallLedger()
+        l.record(.init(date: now.addingTimeInterval(-90_000), reason: r, outcome: .localHangUp), now: now)
+        l.record(.init(date: now, reason: r, outcome: nil), now: now)
+        l.setOutcome(key: "k", .declined)
+        l.setOutcome(key: "unknown", .declined)
+        #expect(l.entries.map(\.outcome) == [.localHangUp, .declined])
+    }
+
+    @Test func requestTextIsGenericAndTheGreetingSaysItIsAnAI() {
+        for k in CallReason.Kind.allCases {
+            let r = CallReason(kind: k, urgency: .high, key: "secret-subject-123")
+            #expect(!r.requestBody.contains("secret") && !r.requestTitle.contains("secret"))
+            #expect(r.requestBody.contains("Call LYRA"))
+            #expect(CallReason.requestedCallGreeting(k).contains("your AI assistant"))
+        }
+    }
+}

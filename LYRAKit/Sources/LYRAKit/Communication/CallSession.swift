@@ -93,6 +93,24 @@ public struct CallReason: Codable, Sendable, Equatable {
 
     public init(kind: Kind, urgency: Urgency, key: String) { self.kind = kind; self.urgency = urgency; self.key = key }
 
+    /// Notification text when LYRA asks the user to call. Generic on purpose: it can show on a locked screen.
+    public var requestTitle: String { "LYRA would like to talk" }
+    public var requestBody: String {
+        switch kind {
+        case .wakeUp: "Your wake-up call. Tap Call LYRA when you're ready."
+        case .appointment: "About an appointment coming up. Tap Call LYRA to talk it through."
+        case .deadline: "About a deadline that's close. Tap Call LYRA to talk it through."
+        case .importantMessage: "A message arrived that looks important. Tap Call LYRA to hear about it."
+        case .jobNews: "There's news about a job application. Tap Call LYRA to hear about it."
+        case .scheduledConversation: "It's the time you set to talk. Tap Call LYRA."
+        }
+    }
+
+    /// What LYRA says first when the user calls because LYRA asked: an AI, and why it asked.
+    public static func requestedCallGreeting(_ kind: Kind) -> String {
+        "Hi, it's LYRA, your AI assistant. Thanks for calling. I wanted to talk because \(kind.spokenOpening)."
+    }
+
     /// LYRA always says first that it is an AI assistant, and why it called.
     public func introduction(name: String) -> String {
         let n = UserName.normalized(name)
@@ -126,6 +144,12 @@ public struct CallLedger: Codable, Sendable, Equatable {
         entries.append(e)
         entries.removeAll { now.timeIntervalSince($0.date) > Self.retention }
         if entries.count > Self.maxEntries { entries.removeFirst(entries.count - Self.maxEntries) }
+    }
+
+    /// Sets what happened to the most recent entry for this item. Unknown keys change nothing.
+    public mutating func setOutcome(key: String, _ outcome: CallEndReason) {
+        guard let i = entries.lastIndex(where: { $0.reason.key == key }) else { return }
+        entries[i].outcome = outcome
     }
 }
 

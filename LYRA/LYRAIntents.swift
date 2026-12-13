@@ -88,7 +88,14 @@ struct ClassifyJobMessageIntent: AppIntent {
         let r = await sentinel.process(message)
         guard let c = r.classification else { return .result(value: "duplicate", dialog: "Already seen.") }
         await MainActor.run { SentinelFeed.shared.add(message, r, isSample: false) }
-        if case .notifyNow(let n) = r.decision, AutomationsModel.jobAlertsOn, await SystemPermissions().state(of: .notifications) == .granted {
+        // Genuinely important news may ask the user to call LYRA (off by default; policy in ProactiveCallPolicy).
+        // Never for suspicious messages or ones that try to instruct LYRA.
+        var askedToCall = false
+        if c.category.isImportant, !c.containsInstructions {
+            let reason = CallReason(kind: .jobNews, urgency: r.urgency, key: ProactiveCaller.key(message.sender, message.subject))
+            askedToCall = await ProactiveCaller.shared.consider(reason)
+        }
+        if !askedToCall, case .notifyNow(let n) = r.decision, AutomationsModel.jobAlertsOn, await SystemPermissions().state(of: .notifications) == .granted {
             try? await UserNotificationScheduler().schedule(id: "sentinel.\(UUID().uuidString)", title: n.title, body: n.body,
                                                             at: Date().addingTimeInterval(1))
         }
