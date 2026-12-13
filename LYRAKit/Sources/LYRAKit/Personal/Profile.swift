@@ -21,10 +21,10 @@ public enum UserName {
     public static let maxLength = 40
 
     /// Trimmed, single-spaced, without control characters, at most 40 characters. Empty means "no name".
-    public static func normalized(_ raw: String) -> String {
+    public static func normalized(_ raw: String, limit: Int = maxLength) -> String {
         let cleaned = raw.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) && $0.properties.generalCategory != .format }
         let words = String(String.UnicodeScalarView(cleaned)).split(whereSeparator: \.isWhitespace)
-        return String(words.joined(separator: " ").prefix(maxLength)).trimmingCharacters(in: .whitespaces)
+        return String(words.joined(separator: " ").prefix(limit)).trimmingCharacters(in: .whitespaces)
     }
 }
 

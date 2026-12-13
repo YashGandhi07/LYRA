@@ -24,7 +24,8 @@ final class CallModel {
     /// Answer (from the alarm) or a practice call from the screen.
     func answer(_ purpose: CallPurpose) async {
         guard call == nil else { return }
-        let session = DialogueSession(responder: OnDeviceConversation(), pipeline: Pipeline.forApp(confirmer: NoConfirmation()))
+        let session = DialogueSession(responder: OnDeviceConversation(), pipeline: Pipeline.forApp(confirmer: NoConfirmation()),
+                                      executor: AppExecution.executor())
         let settings = AppSettings.shared
         let jobSummary = SentinelFeed.shared.latestImportantSummary(showSender: settings.showSenderInAlerts)
         let c = LYRACall(purpose: purpose, session: session, output: settings.makeSpeaker()) {

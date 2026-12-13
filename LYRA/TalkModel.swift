@@ -18,6 +18,7 @@ final class TalkModel {
         var kind: DialogueResponse.Kind?
         var updates: [SentinelFeed.Item] = []     // career-update cards attached to a local answer
         var card: ResponseCard?                    // a live schedule or task card under the reply
+        var link: URL?                             // an approved search: opened only when the user taps Open
         var time = Date()
     }
 
@@ -64,7 +65,7 @@ final class TalkModel {
             guard let self else { return .declined }
             return await self.presentConfirmation(action)
         })
-        let session = DialogueSession(responder: OnDeviceConversation(), pipeline: pipeline)
+        let session = DialogueSession(responder: OnDeviceConversation(), pipeline: pipeline, executor: AppExecution.executor())
         let inner = settings.makeSpeaker()
         inner.onWord = { [weak self] in self?.lastWord = Date() }
         let speaker = MutableSpeaker(inner: inner, muted: mute)
@@ -88,7 +89,7 @@ final class TalkModel {
         let r = await c.type(t)
         state = await c.state
         if let r { append(.init(role: r.kind == .refusal ? .notice : .lyra, text: r.text, kind: r.kind,
-                                card: r.kind == .refusal ? nil : ResponseCard.for(t))) }
+                                card: r.kind == .refusal ? nil : ResponseCard.for(t), link: r.link)) }
         else { append(.init(role: .notice, text: "I'm listening right now. Finish speaking, or tap the microphone to stop.")) }
     }
 
@@ -106,7 +107,7 @@ final class TalkModel {
         }
         append(.init(role: .user, text: heard))
         if let r { append(.init(role: r.kind == .refusal ? .notice : .lyra, text: r.text, kind: r.kind,
-                                card: r.kind == .refusal ? nil : ResponseCard.for(heard))) }
+                                card: r.kind == .refusal ? nil : ResponseCard.for(heard), link: r.link)) }
         return true
     }
 

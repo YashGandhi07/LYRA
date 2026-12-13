@@ -3,7 +3,7 @@ import LYRAKit
 
 /// "Ask LYRA": request → checks → On-Device model → plan builder → validator → confirmation (state-changing
 /// actions only, through the system's confirmation prompt) → dialog.
-/// Nothing is executed: the dialog only says what would happen.
+/// Approved actions run for real (see `AppExecution`); searches open in Safari only after the system prompt.
 struct AskLYRAIntent: AppIntent {
     static let title: LocalizedStringResource = "Ask LYRA"
     static let description = IntentDescription("Ask LYRA to search the web, check your schedule, or open Safari. Runs on device.")
@@ -17,17 +17,13 @@ struct AskLYRAIntent: AppIntent {
         let confirmer = ClosureConfirmation { action in
             do {
                 try await intent.requestConfirmation(actionName: action.kind == .clarification ? .search : .open,
-                                                     dialog: "\(action.prompt) (Simulated: nothing will actually happen.)")
+                                                     dialog: "\(action.prompt)")
                 return .confirmed
             } catch {
                 return .declined          // the user cancelled, or the prompt could not be shown
             }
         }
-        let outcome = await Pipeline.forApp(confirmer: confirmer).run(request)
-        if let approved = outcome.approvedAction {
-            return .result(dialog: "\(await SimulatedExecutor().execute(approved).message)")
-        }
-        return .result(dialog: "\(outcome.summary)")
+        return await intentResult(await Pipeline.forApp(confirmer: confirmer).run(request))
     }
 }
 

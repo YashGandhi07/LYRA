@@ -319,6 +319,9 @@ struct ScheduleView: View {
 /// Reminders card destination: open tasks in LYRA's priority order (read-only).
 struct TasksView: View {
     var briefing: BriefingModel
+    @State private var showNew = false
+    @State private var undo: RankedTask?
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -327,29 +330,102 @@ struct TasksView: View {
                     if briefing.ranked.isEmpty {
                         Text("Nothing pending. Nice.").font(.callout).foregroundStyle(.secondary)
                     } else {
-                        ForEach(briefing.ranked, id: \.item.title) { t in
-                            HStack(alignment: .top, spacing: 10) {
-                                Image(systemName: "circle").foregroundStyle(Theme.accentSoft).accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(t.item.title).font(.callout).foregroundStyle(Theme.ink)
-                                    if let due = t.item.due {
-                                        Text(due < Date() ? "Overdue · \(due.formatted(date: .abbreviated, time: .shortened))" : "Due \(due.formatted(date: .abbreviated, time: .shortened))")
-                                            .font(.caption).foregroundStyle(due < Date() ? Theme.urgent : .secondary)
-                                    }
-                                }
-                            }
-                            .accessibilityElement(children: .combine)
-                        }
+                        ForEach(Array(briefing.ranked.enumerated()), id: \.offset) { _, t in row(t) }
                     }
                 }
-                Text("Ticking tasks off happens in the Reminders app; LYRA reads them but never changes them.")
+                if let undo {
+                    HStack {
+                        Text("Marked “\(undo.item.title)” as done.").font(.callout).lineLimit(2)
+                        Spacer()
+                        Button("Undo") { Task { await briefing.setCompleted(undo, false); self.undo = nil } }.buttonStyle(.bordered)
+                    }
+                    .padding(12).surface()
+                }
+                if let e = briefing.changeError { Label(e, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Theme.amber) }
+                Text(briefing.isSimulated
+                     ? "These are samples. Allow Reminders in Settings → Privacy & Permissions to see and tick off your own."
+                     : "Tap a circle to mark a reminder done in the Reminders app. LYRA changes a reminder only when you tap.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .padding()
         }
         .screenBackground()
         .navigationTitle("Reminders")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { showNew = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("New reminder")
+                    .disabled(briefing.isSimulated)
+            }
+        }
+        .sheet(isPresented: $showNew) { NewReminderSheet(briefing: briefing) }
         .refreshable { await briefing.load() }
+    }
+
+    private func row(_ t: RankedTask) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Button {
+                Task { if await briefing.setCompleted(t, true) { undo = t } }
+            } label: {
+                Image(systemName: "circle").font(.title3).foregroundStyle(Theme.accentSoft)
+            }
+            .buttonStyle(.plain)
+            .disabled(t.item.identifier == nil)
+            .accessibilityLabel("Mark \(t.item.title) as done")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t.item.title).font(.callout).foregroundStyle(Theme.ink)
+                if let due = t.item.due {
+                    Text(due < Date() ? "Overdue · \(due.formatted(date: .abbreviated, time: .shortened))" : "Due \(due.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption).foregroundStyle(due < Date() ? Theme.urgent : .secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+/// Adds a reminder to the default Reminders list. Only what the user types here goes in.
+struct NewReminderSheet: View {
+    var briefing: BriefingModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var hasDue = false
+    @State private var due = Calendar.current.date(byAdding: .hour, value: 2, to: Date()) ?? Date()
+    @State private var priority: ReminderItem.Priority = .none
+    @State private var problem: String?
+    @State private var saving = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Title", text: $title)
+                Toggle("Due date", isOn: $hasDue)
+                if hasDue { DatePicker("Due", selection: $due, in: Date()...) }
+                Picker("Priority", selection: $priority) {
+                    Text("None").tag(ReminderItem.Priority.none)
+                    Text("Low").tag(ReminderItem.Priority.low)
+                    Text("Medium").tag(ReminderItem.Priority.medium)
+                    Text("High").tag(ReminderItem.Priority.high)
+                }
+                if let problem { Text(problem).foregroundStyle(Theme.urgent) }
+                Section { Text("Saved to your default list in the Reminders app.").font(.footnote).foregroundStyle(.secondary) }
+            }
+            .navigationTitle("New Reminder")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add") {
+                        saving = true
+                        Task {
+                            problem = await briefing.addReminder(ReminderDraft(title: title, due: hasDue ? due : nil, priority: priority))
+                            saving = false
+                            if problem == nil { dismiss() }
+                        }
+                    }
+                    .disabled(saving || UserName.normalized(title).isEmpty)
+                }
+            }
+        }
     }
 }
 

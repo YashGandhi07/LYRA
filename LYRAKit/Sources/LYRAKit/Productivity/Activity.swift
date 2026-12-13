@@ -70,7 +70,7 @@ public enum ActivityValidator {
         guard r.end <= now.addingTimeInterval(60) else { throw ActivityValidationError.inTheFuture }
         guard r.start >= now.addingTimeInterval(-maxAge) else { throw ActivityValidationError.tooOld }
         var clean = r
-        let t = UserName.normalized(r.title)   // same cleaning rules as a name: no control characters, single spaces
+        let t = UserName.normalized(r.title, limit: maxTitleLength)   // name rules: no control characters, single spaces
         clean.title = String((t.isEmpty ? r.kind.label : t).prefix(maxTitleLength))
         return clean
     }

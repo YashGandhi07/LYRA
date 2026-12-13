@@ -20,6 +20,7 @@ struct LYRAApp: App {
                 .preferredColorScheme(settings.colorScheme)
                 .tint(Theme.accentSoft)
                 .environment(ActivityStore.shared)
+                .environment(WeatherService.shared)
         }
     }
 }

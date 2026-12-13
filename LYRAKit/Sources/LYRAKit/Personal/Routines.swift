@@ -147,7 +147,7 @@ public struct CustomRoutine: Codable, Sendable, Equatable, Identifiable {
 
     public init(id: UUID = UUID(), title: String, hour: Int, minute: Int, isOn: Bool = true) {
         self.id = id
-        self.title = String(UserName.normalized(title).prefix(60))
+        self.title = UserName.normalized(title, limit: 60)
         self.hour = min(max(hour, 0), 23); self.minute = min(max(minute, 0), 59); self.isOn = isOn
     }
 

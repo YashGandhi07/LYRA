@@ -3,12 +3,15 @@ import SwiftUI
 
 /// The Daily Briefing: a landscape for the time of day, a playable spoken briefing, then weather, schedule,
 /// priorities, reminders, commute and the most important update. Opened from Home and by "Get my LYRA briefing".
-/// Weather and commute need services LYRA doesn't use, so they say so instead of showing invented values.
+/// Weather is real when the user has turned it on (Open-Meteo); commute needs a maps service LYRA doesn't use,
+/// so it says so instead of showing invented values.
 struct BriefingView: View {
     @Bindable var model: BriefingModel
     @Environment(AppSettings.self) private var settings
     @Environment(AppRouter.self) private var router
     @Environment(SentinelFeed.self) private var feed
+    @Environment(WeatherService.self) private var weather
+    @Environment(\.openURL) private var openURL
 
     private var phase: DayPhase { DayPhase.at(hour: AppClock.hour()) }
     private var importantUpdate: SentinelFeed.Item? {
@@ -31,7 +34,7 @@ struct BriefingView: View {
             VStack(alignment: .leading, spacing: 0) {
                 header
                 VStack(alignment: .leading, spacing: 12) {
-                    weather
+                    WeatherCard()
                     schedule
                     HStack(alignment: .top, spacing: 12) { priorities; reminders }
                     unavailable(symbol: "car", title: "Commute",
@@ -42,11 +45,14 @@ struct BriefingView: View {
                         ForEach(Array(model.lines.enumerated()), id: \.offset) { _, l in Text(l).font(.callout).foregroundStyle(Theme.ink) }
                     }
                     Card(title: "Start my day", symbol: "sunrise") {
-                        Text("A practice plan: checks your schedule and looks up the weather. Actions are simulated; LYRA has no network access, so there's no real weather.")
+                        Text("A two-step plan: reads your schedule, then prepares a weather search you can open in Safari. You approve the plan first.")
                             .font(.caption).foregroundStyle(.secondary)
                         Button("Run") { Task { await model.startMyDay() } }.buttonStyle(.bordered).tint(Theme.accent)
                         if let a = model.pendingConfirmation { ConfirmationCard(action: a, confirm: model.confirm, cancel: model.cancel) }
                         ForEach(Array(model.planMessages.enumerated()), id: \.offset) { _, m in Text(m).font(.callout) }
+                        ForEach(model.planLinks, id: \.self) { link in
+                            Button { openURL(link) } label: { Label("Open in Safari", systemImage: "safari") }.buttonStyle(.bordered)
+                        }
                     }
                 }
                 .padding(.horizontal)
@@ -70,8 +76,11 @@ struct BriefingView: View {
             }
         }
         .onChange(of: model.kind) { _, _ in Task { await model.load() } }
-        .refreshable { await model.load() }
-        .task { if model.loadedAt == nil { await model.load() } }
+        .refreshable { await weather.refresh(userAsked: true); await model.load() }
+        .task {
+            await weather.refresh()
+            if model.loadedAt == nil { await model.load() }
+        }
         .onDisappear { Task { await model.stopSpeaking() } }
     }
 
@@ -80,6 +89,7 @@ struct BriefingView: View {
     private var header: some View {
         ZStack(alignment: .bottomLeading) {
             LandscapeView(phase: phase).frame(height: 340).frame(maxWidth: .infinity)
+                .overlay(alignment: .top) { CloudLayer(cover: weather.current?.condition.cloudCover ?? 0).frame(height: 220) }
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Text(model.kind == .evening ? "Evening Review" : "Daily Briefing").font(.subheadline.weight(.semibold))
@@ -118,24 +128,6 @@ struct BriefingView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(model.isSpeaking ? "Stop briefing" : "Play briefing")
         .sensoryFeedback(.impact(flexibility: .soft), trigger: model.isSpeaking)
-    }
-
-    private var weather: some View {
-        HStack(spacing: 14) {
-            IconWell(symbol: "cloud.sun", size: 44, tint: Theme.silver)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text("Weather").font(.headline).foregroundStyle(Theme.ink)
-                    Badge(text: "Not connected")
-                }
-                Text("LYRA doesn't use a weather service yet, so it won't guess. Check the Weather app for now.")
-                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .surface()
-        .accessibilityElement(children: .combine)
     }
 
     private var schedule: some View {

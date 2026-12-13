@@ -10,6 +10,8 @@ public struct PlanRunResult: Sendable {
     public var status: Status
     public var outcomes: [Outcome]
     public var messages: [String]
+    /// Pages prepared by approved steps, for the user to open with a tap.
+    public var links: [URL] = []
 }
 
 public enum PlanRunner {
@@ -37,18 +39,20 @@ public enum PlanRunner {
         guard await approver.confirm(summary) == .confirmed else {
             return PlanRunResult(status: .declined, outcomes: [], messages: ["Okay, I won't run that plan. Nothing was done."])
         }
-        var outcomes: [Outcome] = [], messages: [String] = []
+        var outcomes: [Outcome] = [], messages: [String] = [], links: [URL] = []
         for step in steps {
             let o = await pipeline.run(step)
             outcomes.append(o)
             guard let approved = o.approvedAction else {
                 messages.append(o.summary)
                 messages.append("I stopped the plan here; later steps were not run.")
-                return PlanRunResult(status: .stopped, outcomes: outcomes, messages: messages)
+                return PlanRunResult(status: .stopped, outcomes: outcomes, messages: messages, links: links)
             }
-            messages.append(await executor.execute(approved).message)
+            let r = await executor.execute(approved)
+            messages.append(r.message)
+            if let link = r.link { links.append(link) }
         }
-        return PlanRunResult(status: .completed, outcomes: outcomes, messages: messages)
+        return PlanRunResult(status: .completed, outcomes: outcomes, messages: messages, links: links)
     }
 }
 

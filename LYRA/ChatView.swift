@@ -177,6 +177,7 @@ struct MessageBubble: View {
     var message: TalkModel.Message
     @Environment(AppRouter.self) private var router
     @Environment(SentinelFeed.self) private var feed
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         switch message.role {
@@ -192,12 +193,20 @@ struct MessageBubble: View {
             }
         case .lyra:
             VStack(alignment: .leading, spacing: 10) {
-                if message.kind == .action { Badge(text: "Simulated action", tint: Theme.accentSoft) }
+                if message.kind == .action { Badge(text: "Checked action", tint: Theme.teal) }
                 HStack(alignment: .top, spacing: 10) {
                     OrbMark(size: 22, glow: false)
                     Text(message.text).textSelection(.enabled)
                 }
                 if let card = message.card { ResponseCardView(card: card) }
+                if let link = message.link {
+                    // Opened only by this tap; the search runs in Safari, not in LYRA.
+                    Button { openURL(link) } label: {
+                        Label("Open in Safari", systemImage: "safari").font(.subheadline.weight(.semibold))
+                    }
+                    .buttonStyle(.borderedProminent).tint(Theme.accent)
+                    .accessibilityHint("Opens \(link.host() ?? "the page") in Safari")
+                }
                 if !message.updates.isEmpty {
                     VStack(spacing: 0) {
                         ForEach(Array(message.updates.enumerated()), id: \.element.id) { i, item in
@@ -227,7 +236,7 @@ struct ConfirmationCard: View {
     var body: some View {
         Card(title: action.kind == .clarification ? "Did you mean…" : "Confirm action", symbol: "hand.raised") {
             Text(action.prompt).font(.callout)
-            Text("Actions are simulated: nothing will really happen.").font(.caption).foregroundStyle(.secondary)
+            Text("Nothing happens until you confirm. Searches open in Safari when you tap Open.").font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button(action.kind == .clarification ? "No" : "Cancel", role: .cancel, action: cancel).buttonStyle(.bordered)
                 Button(action.kind == .clarification ? "Yes" : "Confirm", action: confirm).buttonStyle(.borderedProminent)

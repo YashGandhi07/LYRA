@@ -25,10 +25,12 @@ public struct ReminderItem: Sendable, Equatable {
     public var isCompleted: Bool
     public var completedAt: Date?
     public var estimatedMinutes: Int
+    /// The system's identifier for a real reminder (nil for sample data), so it can be marked as done.
+    public var identifier: String?
     public init(title: String, due: Date? = nil, priority: Priority = .none, isCompleted: Bool = false,
-                completedAt: Date? = nil, estimatedMinutes: Int = 30) {
+                completedAt: Date? = nil, estimatedMinutes: Int = 30, identifier: String? = nil) {
         self.title = title; self.due = due; self.priority = priority; self.isCompleted = isCompleted
-        self.completedAt = completedAt; self.estimatedMinutes = estimatedMinutes
+        self.completedAt = completedAt; self.estimatedMinutes = estimatedMinutes; self.identifier = identifier
     }
 }
 

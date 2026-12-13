@@ -9,6 +9,7 @@ struct SettingsView: View {
     @Bindable var talk: TalkModel
     @Bindable var call: CallModel
     @Environment(AppSettings.self) private var settings
+    @Environment(WeatherService.self) private var weather
     @State private var previewer = VoicePreviewer()
 
     /// The three best installed English voices for the inline list (the full list is one tap away).
@@ -117,6 +118,7 @@ struct SettingsView: View {
         section("Settings") {
             VStack(spacing: 0) {
                 row("person", "Personalisation", value: settings.displayName.isEmpty ? nil : settings.displayName) { PersonalizationView() }
+                row("cloud.sun", "Weather", value: weather.isEnabled ? "On" : "Off") { WeatherSettingsView() }
                 row("bell", "Notifications & Alerts") { AlertsSettingsView() }
                 row("mic.badge.plus", "Siri & Shortcuts") { IntegrationsView() }
                 row("checkmark.shield", "Privacy & Permissions") { PermissionsView(talk: talk, call: call) }
@@ -505,7 +507,7 @@ struct AboutView: View {
                 if let why = talk.availabilityMessage { Text(why).font(.caption).foregroundStyle(.secondary) }
             }
             Section {
-                Text("LYRA runs Apple’s on-device Foundation Models. Every action passes deterministic security checks, needs your yes if it changes anything, and is simulated in this version.")
+                Text("LYRA runs Apple’s on-device Foundation Models. Every action passes deterministic security checks and needs your yes if it changes anything. LYRA reads your schedule, adds and completes reminders when you tap to, and opens approved searches in Safari. Weather is the only network feature, and it is off unless you turn it on.")
                     .font(.callout).foregroundStyle(.secondary)
                 Link("Source code on GitHub", destination: URL(string: "https://github.com/YashGandhi07/LYRA")!)
             }
