@@ -133,7 +133,10 @@ private struct TelephoneLineSection: View {
             Text("Gives LYRA a real phone number through a SIP carrier. The Mac connects out over TLS, so no ports are opened, and call audio between the Mac and the carrier is encrypted with SRTP. Beyond the carrier, phone calls use the ordinary telephone network, which isn't encrypted. Only your approved number is answered or called.")
         }
         Section {
-            TextField("Carrier server (for example toronto1.voip.ms)", text: $registrar)
+            // Telnyx: TLS 1.3 with forward secrecy (handshake checked 13 Dec 2026). The SIP username and password come
+            // from a credential connection in the Telnyx portal, with SRTP turned on for that connection.
+            Button("Use Telnyx settings") { registrar = "sip.telnyx.com"; port = "5061" }
+            TextField("Carrier server (for example sip.telnyx.com)", text: $registrar)
             TextField("TLS port", text: $port)
             TextField("SIP username (sub-account)", text: $username)
             SecureField(TelephoneKeychain.password() == nil ? "SIP password" : "SIP password (saved; type to replace)", text: $password)

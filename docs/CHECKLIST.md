@@ -3,7 +3,10 @@
 ## Checkpoint (resume here)
 - Tests: 298 (265 general + 32 Sentinel + 1 expensive crypto), iOS and macOS builds, repo audit clean.
 - Membership/account/Wallet/legal/support built and Sim-checked (docs/ACCOUNT.md); Face ID, Wallet, card back need the iPhone.
-- Design refs: the Downloads video is NOT a card app (unrelated work recording); no Dior image in Downloads.
+- Design refs: none of the named reference files exist on the Mac (searched ~ 13 Dec). Card follows the written spec.
+- CI: flaky timing test root cause = blocked concurrency threads; fixed in e402b8a (async waits, RuntimeTests own process).
+- Auth evaluation: docs/AUTH_OPTIONS.md (Apple-first, then Supabase + SMTP; free projects pause after 1 week).
+- Carrier: user chose Telnyx; preset added; TLS 1.3/FS re-verified 13 Dec. Account/number purchase needs approval.
 - Latest work: System Health screen, safe settings loading, telephone sleep/wake/network recovery, call watchdog.
 - Verified in Sim: System Health renders; damaged settings kept + logged end to end (7bd80bf).
 - Not yet verified: System Health on the iPhone; sleep/wake reconnection with a live carrier.

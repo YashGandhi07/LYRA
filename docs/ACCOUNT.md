@@ -14,7 +14,7 @@ Face ID or the device passcode. This document explains what is built, what is si
 | Wallet signing (`scripts/wallet/sign-pass.sh`) | **Built**, tested with a throwaway certificate; Wallet itself needs a real Pass Type ID |
 | Add to Apple Wallet (Apple's button, signature check) | **Built**; needs a signed pass |
 | Pass updates pushed to Wallet | **Planned**: needs a web service |
-| Sign in with Apple, email sign-in, verification, recovery | **Planned**: needs a paid Apple Developer membership and an authentication service |
+| Sign in with Apple, email sign-in, verification, recovery | **Planned**: needs a paid Apple Developer membership and an authentication service ([options and costs](AUTH_OPTIONS.md)) |
 | Privacy & Legal centre, Help & Support centre | **Built**; legal texts are drafts for review |
 
 Diagram colours follow the rest of the docs: blue for the app, purple for LYRAKit logic, green for Apple system services,
