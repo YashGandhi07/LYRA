@@ -78,10 +78,9 @@ struct MembershipView: View {
         #if DEBUG
         .task {                                                     // screenshots only: -debugSheet limit|code|locked
             switch UserDefaults.standard.string(forKey: "debugSheet") {
-            case "limit": limitSheet = true
-            case "code": codeSheet = true
             case "locked": store.lock()
-            case "back": flipped = true
+            case "back": store.debugUnlock(); flipped = true
+            case "limit", "code", "none": store.debugUnlock(); if UserDefaults.standard.string(forKey: "debugSheet") == "limit" { limitSheet = true } else if UserDefaults.standard.string(forKey: "debugSheet") == "code" { codeSheet = true }
             default: break
             }
         }

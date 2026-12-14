@@ -59,6 +59,10 @@ final class MembershipStore {
 
     func lock() { locked = true; UserDefaults.standard.set(true, forKey: "membership.locked") }
 
+    #if DEBUG
+    func debugUnlock() { locked = false; UserDefaults.standard.set(false, forKey: "membership.locked") }   // screenshots only
+    #endif
+
     func unlock() async -> DeviceAuth.Outcome {
         let r = await DeviceAuth.confirm("Unlock your membership card")
         if r == .allowed { locked = false; UserDefaults.standard.set(false, forKey: "membership.locked") }
