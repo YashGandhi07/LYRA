@@ -94,7 +94,7 @@ struct StoredZipTests {
     @Test func crcMatchesStandardVector() { #expect(StoredZip.crc32(Data("123456789".utf8)) == 0xCBF4_3926) }
 
     /// The archive is checked by the system's own unzip, not only by this code.
-    @Test func systemUnzipAcceptsTheArchive() throws {
+    @Test func systemUnzipAcceptsTheArchive() async throws {
         let files = ["pass.json": Data("{\"a\":1}".utf8), "manifest.json": Data("{}".utf8), "thumbnail.png": Data(repeating: 7, count: 300)]
         let zip = StoredZip.archive(files)
         #expect(zip == StoredZip.archive(files))                              // deterministic
@@ -103,12 +103,19 @@ struct StoredZipTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent("t.pkpass")
         try zip.write(to: url)
-        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/unzip"); p.arguments = ["-tq", url.path]
-        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-        try p.run(); p.waitUntilExit()
-        #expect(p.terminationStatus == 0)
-        let x = Process(); x.executableURL = URL(fileURLWithPath: "/usr/bin/unzip"); x.arguments = ["-q", url.path, "-d", dir.appendingPathComponent("out").path]
-        try x.run(); x.waitUntilExit()
+        #expect(try await unzip(["-tq", url.path]) == 0)
+        #expect(try await unzip(["-q", url.path, "-d", dir.appendingPathComponent("out").path]) == 0)
         for (n, d) in files { #expect(try Data(contentsOf: dir.appendingPathComponent("out").appendingPathComponent(n)) == d) }
+    }
+}
+
+/// Runs unzip without blocking a Swift concurrency thread (a blocked thread on a 3-core CI runner delays the
+/// timing tests: the root cause of two CI failures).
+private func unzip(_ args: [String]) async throws -> Int32 {
+    try await withCheckedThrowingContinuation { (c: CheckedContinuation<Int32, Error>) in
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/unzip"); p.arguments = args
+        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        p.terminationHandler = { c.resume(returning: $0.terminationStatus) }
+        do { try p.run() } catch { c.resume(throwing: error) }
     }
 }

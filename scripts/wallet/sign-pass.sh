@@ -23,7 +23,7 @@ fi
 chmod 600 "$work/key.pem"
 
 # The certificate must be for the same Pass Type ID as the pass, or Wallet will reject it.
-want=$(/usr/bin/plutil -extract passTypeIdentifier raw "$src/pass.json")
+want=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["passTypeIdentifier"])' "$src/pass.json")
 have=$(openssl x509 -in "$work/cert.pem" -noout -subject -nameopt multiline | awk -F' = ' '/userId|UID/{print $2; exit}')
 [ "$want" = "$have" ] || { echo "Refusing: the certificate is for '$have' but the pass is for '$want'." >&2; exit 67; }
 if ! openssl x509 -in "$work/cert.pem" -noout -checkend 0 >/dev/null; then echo "Refusing: the certificate has expired." >&2; exit 68; fi

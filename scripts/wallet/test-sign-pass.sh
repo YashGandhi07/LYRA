@@ -10,7 +10,7 @@ mkdir pass; printf '{"passTypeIdentifier":"pass.app.lyra.test","serialNumber":"x
 LYRA_TEST_PEM=1 "$here/sign-pass.sh" pass signer.pem ca.pem out.pkpass >/dev/null
 mkdir x; (cd x && unzip -q ../out.pkpass)
 ls x | sort | tr '\n' ' ' | grep -q "icon.png manifest.json pass.json signature" || { echo "FAIL contents"; exit 1; }
-[ "$(/usr/bin/plutil -extract pass\\.json raw x/manifest.json)" = "$(shasum -a 1 x/pass.json | cut -d' ' -f1)" ] || { echo "FAIL manifest"; exit 1; }
+[ "$(python3 -c 'import json; print(json.load(open("x/manifest.json"))["pass.json"])')" = "$(shasum -a 1 x/pass.json | cut -d' ' -f1)" ] || { echo "FAIL manifest"; exit 1; }
 openssl smime -verify -binary -inform DER -in x/signature -content x/manifest.json -CAfile ca.pem -purpose any -out /dev/null 2>/dev/null || { echo "FAIL signature"; exit 1; }
 printf 'tampered' >> x/manifest.json
 if openssl smime -verify -binary -inform DER -in x/signature -content x/manifest.json -CAfile ca.pem -purpose any -out /dev/null 2>/dev/null; then echo "FAIL tamper accepted"; exit 1; fi

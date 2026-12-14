@@ -44,11 +44,13 @@ jobs:
         working-directory: LYRAKit
         shell: bash
         # pipefail: without it, `swift test | tee` reports success even when tests fail.
-        # All Sentinel suites (CPU-heavy: embedding index, evaluations) run in their own process so they can't distort the
-        # wall-clock assertions in the runtime tests on the small runner. Both runs must pass.
+        # Three processes, all must pass: (1) general tests, (2) the runtime wall-clock tests alone, so no other test can
+        # occupy the 3-core runner's concurrency threads while they measure, (3) CPU-heavy Sentinel and production-cost
+        # crypto. Tests must also never block a concurrency thread (use async process waits, not waitUntilExit).
         run: |
           set -euo pipefail
-          swift test --skip 'Sentinel|ExpensiveCrypto' 2>&1 | tee test-output.txt
+          swift test --skip 'Sentinel|ExpensiveCrypto|RuntimeTests' 2>&1 | tee test-output.txt
+          swift test --filter 'RuntimeTests' 2>&1 | tee -a test-output.txt
           swift test --filter 'Sentinel|ExpensiveCrypto' 2>&1 | tee -a test-output.txt
       - name: Summarise
         working-directory: LYRAKit
