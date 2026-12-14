@@ -53,9 +53,22 @@ final class MembershipStore {
         }
     }
 
+    /// Locking is instant and needs no check (anyone holding the phone may lock it); unlocking needs the owner.
+    /// While locked, details, the membership code and Wallet preparation are unavailable. Kept across restarts.
+    private(set) var locked = UserDefaults.standard.bool(forKey: "membership.locked")
+
+    func lock() { locked = true; UserDefaults.standard.set(true, forKey: "membership.locked") }
+
+    func unlock() async -> DeviceAuth.Outcome {
+        let r = await DeviceAuth.confirm("Unlock your membership card")
+        if r == .allowed { locked = false; UserDefaults.standard.set(false, forKey: "membership.locked") }
+        return r
+    }
+
     func delete() {
         try? FileManager.default.removeItem(at: url)
         membership = nil
+        locked = false; UserDefaults.standard.removeObject(forKey: "membership.locked")
     }
 
     private func save(_ m: Membership) throws {

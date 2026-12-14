@@ -404,7 +404,7 @@ LYRA works fully in local mode: no server and no online account. You → Account
 
 | Part | Status |
 |---|---|
-| Founder Edition membership card: original LYRA leather, monogram and metal artwork, 3D tilt, flip, haptics | Built; checked in the Simulator |
+| Founder Edition membership card in the approved cardholder style (black leather, stitched seam, LYRA jacquard, metal wordmark), 3D tilt, flip, haptics; reference-style screen with lock, details, daily call limit and hold-to-reveal sheets | Built; checked in the Simulator |
 | Membership number (50 random bits + check symbol), real creation date, one card per device | Built and tested |
 | Card details, export and deletion behind Face ID or the passcode | Built; Face ID needs the iPhone |
 | Apple Wallet: pass contents, signing script, Apple's Add to Apple Wallet button, signature check | Built and tested with a throwaway certificate; a real pass needs a paid Pass Type ID |

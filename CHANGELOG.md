@@ -5,6 +5,14 @@ There is no tagged release yet: the first release will be made after the app has
 
 ## [Unreleased]: 0.1.0 (prototype, Mac-verified)
 
+### Membership redesign from the approved references (13 Dec 2026)
+- Card redrawn as a two-tone cardholder: black leather with stitching and a seam over a woven tan jacquard with
+  LYRA's own star-and-L motif, embossed metal wordmark.
+- Membership screen modelled on the reference app: card stack with page dots, raised panel, Lock / Details / Calls /
+  Code actions, a real 7-day focus summary, a daily call-limit sheet, a hold-to-reveal membership-number sheet, and
+  a persistent locked state (instant lock, Face ID unlock).
+- Fixed: the "Locked" label was mirrored on the back of the card.
+
 ### Account, membership and Wallet (13 Dec 2026)
 - Founder Edition membership card: original LYRA artwork (leather grain, star-and-L jacquard monogram, stitching,
   champagne and bronze metal), 3D tilt with lighting, flip, haptics, entrance animation; static at rest; Reduce Motion

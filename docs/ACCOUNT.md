@@ -8,6 +8,7 @@ Face ID or the device passcode. This document explains what is built, what is si
 | Part | Status |
 |---|---|
 | Membership card (Founder Edition, 3D tilt, flip, Face ID details) | **Built**, checked in the iOS Simulator |
+| Card-management screen modelled on the approved reference: card stack with page dots, raised panel, four actions, summary card, slider sheet, hold-to-reveal sheet, locked state | **Built**, checked in the Simulator (all four states) |
 | Membership record (identifier, creation date, no duplicates, damaged-file recovery) | **Built**, tested |
 | Account hub: profile, security, export, deletion, LYRA lock | **Built**, checked in the Simulator (Face ID itself needs the iPhone) |
 | Wallet pass contents (`pass.json`, artwork, manifest) | **Built**, tested |
@@ -48,6 +49,20 @@ flowchart LR
     classDef slate fill:#E2E8F0,stroke:#475569,color:#0F172A,stroke-width:1.5px
     classDef planned fill:#F8FAFC,stroke:#64748B,color:#334155,stroke-dasharray:6 4
 ```
+
+### How the reference app's controls map to LYRA
+
+| Reference (banking) | LYRA (real function, no money) |
+|---|---|
+| Freeze / Unfreeze | **Lock / Unlock** the card: instant to lock, Face ID to unlock; hides details, the code and Wallet preparation; kept across restarts |
+| Details / Hide | Membership number and Wallet serial, after Face ID |
+| Monthly limit sheet (slider, preset chips, Save) | **Daily call limit**: the real maximum number of calls LYRA may place per day (1–5) |
+| PIN sheet (hold to reveal) | **Membership number**: Face ID, then hold to see it; VoiceOver can reveal it for 5 seconds |
+| Spent this month | **Focus, last 7 days**: real focus, study and deep-work minutes against your goal, with a breakdown; an empty state when nothing is recorded |
+
+The card follows the approved cardholder reference with original LYRA branding: smooth black leather with stitched
+edges and a seam over a woven tan jacquard carrying LYRA's own star-and-L motif in brown thread, and an embossed
+metal LYRA wordmark. No third-party logo or monogram is used.
 
 LYRA never sees biometric data or the device passcode: the system answers yes or no. With no passcode set, sensitive
 actions are refused rather than allowed. LYRA never asks for an Apple Account password.
@@ -101,6 +116,8 @@ flowchart LR
     Record -->|"atomic write"| File["membership.json<br/>Application Support"]:::slate
     File -->|"launch: decode"| Check{"readable and<br/>version ≤ 1?"}:::amber
     Check -->|"yes"| Card["Card on screen<br/>details hidden until Face ID"]:::blue
+    Card -->|"Lock: instant"| Locked["Locked<br/>no details, code or Wallet prep"]:::amber
+    Locked -->|"Unlock: Face ID"| Card
     Check -->|"no"| Aside["kept aside with a timestamp,<br/>System Health told"]:::red
     classDef blue fill:#DBEAFE,stroke:#2563EB,color:#0B254F,stroke-width:1.5px
     classDef purple fill:#EDE9FE,stroke:#7C3AED,color:#2E1065,stroke-width:1.5px
