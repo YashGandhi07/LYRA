@@ -35,6 +35,7 @@ struct RootView: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var phase
     @State private var inbox = CallInbox.shared
+    @State private var appLock = AppLock.shared
 
     var body: some View {
         @Bindable var router = router
@@ -86,6 +87,7 @@ struct RootView: View {
             // local career-updates question. No model call. Not in release builds.
             let d = UserDefaults.standard
             if d.bool(forKey: "debugSamples") { await SentinelFeed.shared.loadSamples() }
+            if let n = d.string(forKey: "debugMembershipName") { MembershipStore.shared.create(name: n) }   // Simulator only
             if d.bool(forKey: "debugInsights") { ActivityStore.shared.loadScreenshotSamples() }
             if d.bool(forKey: "debugChat") { await talk.send("What's on my schedule today?") }
             if d.bool(forKey: "debugCall") { await call.answer(.jobAlert) }   // practice call screen; no model call
@@ -113,6 +115,10 @@ struct RootView: View {
             }
         }
         #endif
+        .overlay { if appLock.locked { LockScreen(lock: appLock) } }
+        .onChange(of: phase) { _, p in
+            if p == .background { appLock.wentAway() } else if p == .active { appLock.cameBack() }
+        }
         .onChange(of: phase) { _, p in
             // Leaving the app stops the microphone and speech at once; nothing keeps running in the background.
             guard p == .background else { return }

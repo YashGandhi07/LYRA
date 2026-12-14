@@ -23,12 +23,13 @@ on-device intelligence, voice interaction, personal automation and productivity 
 12. [Local data persistence](#local-data-persistence)
 13. [Privacy and security](#privacy-and-security)
 14. [Communication architecture](#communication-architecture)
-15. [Performance and resource management](#performance-and-resource-management)
-16. [Getting started](#getting-started)
-17. [Testing and continuous integration](#testing-and-continuous-integration)
-18. [Current limitations](#current-limitations)
-19. [Roadmap](#roadmap)
-20. [Maintainer](#maintainer)
+15. [Account, membership and Apple Wallet](#account-membership-and-apple-wallet)
+16. [Performance and resource management](#performance-and-resource-management)
+17. [Getting started](#getting-started)
+18. [Testing and continuous integration](#testing-and-continuous-integration)
+19. [Current limitations](#current-limitations)
+20. [Roadmap](#roadmap)
+21. [Maintainer](#maintainer)
 
 ## Overview
 
@@ -42,7 +43,7 @@ Swift request, and a deterministic security layer decides whether anything may h
 speech all run on the device. The only internet request in the app is an optional weather forecast, which is off
 until you turn it on. Calls to LYRA stay on your home network. LYRA uses no servers, no external AI APIs and no third-party packages.
 
-> **Status:** working prototype, version 0.1. All logic is covered by 288 automated tests in CI. The app has been
+> **Status:** working prototype, version 0.1. All logic is covered by 298 automated tests in CI. The app has been
 > installed and run on an iPhone 18 Pro with free Personal Team signing. Device verification of the current
 > design, voice and Siri is still in progress (see [Features and implementation status](#features-and-implementation-status)).
 
@@ -396,6 +397,24 @@ What it is not, yet:
 
 Full design, test results, security audit, phone-number options with costs, and ten call diagrams: [docs/COMMUNICATION.md](docs/COMMUNICATION.md).
 
+## Account, membership and Apple Wallet
+
+LYRA works fully in local mode: no server and no online account. You → Account holds the owner profile, security
+(an optional Face ID lock), data export and deletion, and the Privacy & Legal and Help & Support centres.
+
+| Part | Status |
+|---|---|
+| Founder Edition membership card: original LYRA leather, monogram and metal artwork, 3D tilt, flip, haptics | Built; checked in the Simulator |
+| Membership number (50 random bits + check symbol), real creation date, one card per device | Built and tested |
+| Card details, export and deletion behind Face ID or the passcode | Built; Face ID needs the iPhone |
+| Apple Wallet: pass contents, signing script, Apple's Add to Apple Wallet button, signature check | Built and tested with a throwaway certificate; a real pass needs a paid Pass Type ID |
+| Sign in with Apple, email sign-in and recovery | Planned; needs a paid developer membership and an authentication service |
+| Privacy Policy, Terms, AI, telephone consent, retention, third parties, open source, security reporting | Drafts for review, in the app and in [`LYRA/Legal`](LYRA/Legal) |
+
+The card is drawn once and never animates at rest; Reduce Motion replaces 3D motion with a fade and Low Power Mode
+turns off the tilt lighting. Wallet uses Apple's poster generic layout (iOS 27 and later) with a generic fallback; it
+can't show the in-app animations. Eight diagrams and the App Store readiness review: [docs/ACCOUNT.md](docs/ACCOUNT.md).
+
 ## Performance and resource management
 
 LYRA does work only when you do something. LYRAKit has no background tasks, timers or polling loops, and a
@@ -431,7 +450,7 @@ don't.
 ```sh
 git clone https://github.com/YashGandhi07/LYRA.git
 cd LYRA/LYRAKit
-swift test                       # 288 tests, no model calls
+swift test                       # 298 tests, no model calls
 ```
 
 Run the app on a Mac: open `LYRA.xcodeproj`, choose the **LYRA** scheme and *My Mac*. Install it on an iPhone with
@@ -457,7 +476,7 @@ scripts/           install-iphone.sh, repo-audit.sh, make-artwork.swift (icon, o
 
 ## Testing and continuous integration
 
-288 tests in 49 suites, written with Swift Testing. CI runs them on every pull request in two processes: 255 general
+298 tests in 51 suites, written with Swift Testing. CI runs them on every pull request in two processes: 265 general
 tests (including every timing test), then the 32 Sentinel evaluation tests and the CPU-heavy production-cost
 passphrase test, kept apart so they can't slow the timing checks. The same run also does a privacy audit and unsigned builds for macOS
 and iOS ([diagram 11](docs/SYSTEM_DESIGN.md#11-deployment-and-cicd)).
@@ -487,6 +506,9 @@ Details: [docs/TESTING.md](docs/TESTING.md). Sentinel's evaluation method, with 
 - Calls work only on the same Wi-Fi, with LYRA open on the Mac. LYRA can't ring the iPhone, and there is no phone
   number (see [Communication architecture](#communication-architecture)).
 - Commute times and travel updates aren't built.
+- No online account yet: Sign in with Apple, email sign-in and pass updates pushed to Wallet need paid or external
+  services. A real Wallet pass needs a Pass Type ID certificate.
+- The legal documents are drafts and haven't been reviewed by a lawyer.
 - English only.
 - Sentinel was evaluated on synthetic messages written for the project. A set written by someone else is the real
   test.

@@ -5,6 +5,7 @@ import SwiftUI
 /// the completed flag together, so the welcome never returns unless the user resets LYRA. No permission is
 /// requested here: each is asked for when its feature is first used.
 struct OnboardingView: View {
+    @State private var legalDoc: String?
     @Environment(AppSettings.self) private var settings
     @State private var step = 0
     @State private var name = ""
@@ -24,6 +25,12 @@ struct OnboardingView: View {
             .padding(.bottom, 28)
         }
         .environment(\.colorScheme, .dark)
+        .sheet(item: Binding(get: { legalDoc.map(LegalSheetID.init) }, set: { legalDoc = $0?.id })) { d in
+            NavigationStack {
+                MarkdownDocView(name: d.id).screenBackground()
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { legalDoc = nil } } }
+            }
+        }
     }
 
     private var intro: some View {
@@ -40,6 +47,12 @@ struct OnboardingView: View {
             Text("Runs on this device. Nothing is sent to a server, and every action needs your yes.")
                 .font(.footnote).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center)
                 .padding(.top, 28)
+            HStack(spacing: 14) {
+                Button("Privacy Policy") { legalDoc = "legal-privacy" }
+                Button("Terms") { legalDoc = "legal-terms" }
+                Button("AI Disclosure") { legalDoc = "legal-ai" }
+            }
+            .font(.footnote).foregroundStyle(.white.opacity(0.75)).buttonStyle(.plain).padding(.top, 8)
             Spacer(minLength: 24)
             PrimaryButton(title: "Get Started") { withAnimation(.smooth) { step = 1 }; nameFocused = true }
                 .frame(maxWidth: 360)
@@ -88,3 +101,5 @@ struct OnboardingView: View {
         }
     }
 }
+
+private struct LegalSheetID: Identifiable { let id: String }

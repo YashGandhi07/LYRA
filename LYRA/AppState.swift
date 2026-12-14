@@ -39,11 +39,12 @@ final class AppRouter {
         case "chat": tab = .chat
         case "automations": tab = .automations
         case "insights": tab = .insights
-        case "settings", "you", "health": tab = .you
+        case "settings", "you", "health", "membership", "account", "legal", "support": tab = .you
         case "sentinel", "career": homePath = [.career]
         case "briefing": homePath = [.briefing]
         case "schedule": homePath = [.schedule]
         case "tasks": homePath = [.tasks]
+        case let t? where t.hasPrefix("doc:"): tab = .you
         default: break
         }
         voiceOpen = d.bool(forKey: "debugVoice")

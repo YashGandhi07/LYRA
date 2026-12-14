@@ -12,7 +12,9 @@ struct SettingsView: View {
     @Environment(WeatherService.self) private var weather
     @State private var previewer = VoicePreviewer()
     #if DEBUG
-    @State private var debugHealth = UserDefaults.standard.string(forKey: "debugTab") == "health"   // screenshots only
+    @State private var debugPage = ["health", "membership", "account", "legal", "support"].contains(UserDefaults.standard.string(forKey: "debugTab") ?? "")
+        || (UserDefaults.standard.string(forKey: "debugTab") ?? "").hasPrefix("doc:")
+    private let debugTarget = UserDefaults.standard.string(forKey: "debugTab") ?? ""                       // screenshots only
     #endif
 
     /// The three best installed English voices for the inline list (the full list is one tap away).
@@ -41,7 +43,16 @@ struct SettingsView: View {
         .toolbar(.hidden, for: .navigationBar)
         #endif
         #if DEBUG
-        .navigationDestination(isPresented: $debugHealth) { HealthView(talk: talk).screenBackground().navigationTitle("System Health") }
+        .navigationDestination(isPresented: $debugPage) {
+            switch debugTarget {
+            case "membership": MembershipView().navigationTitle("Membership")
+            case "account": AccountView().screenBackground().navigationTitle("Account")
+            case "legal": LegalCentreView().screenBackground().navigationTitle("Privacy & Legal")
+            case "support": SupportCentreView().screenBackground().navigationTitle("Help & Support")
+            case let t where t.hasPrefix("doc:"): MarkdownDocView(name: String(t.dropFirst(4))).screenBackground()
+            default: HealthView(talk: talk).screenBackground().navigationTitle("System Health")
+            }
+        }
         #endif
         .onChange(of: settings.speakingStyle) { _, _ in Task { await talk.settingsChanged() } }
         .onChange(of: settings.voiceIdentifier) { _, _ in Task { await talk.settingsChanged() } }
@@ -123,7 +134,9 @@ struct SettingsView: View {
     private var settingsSection: some View {
         section("Settings") {
             VStack(spacing: 0) {
-                row("person", "Personalisation", value: settings.displayName.isEmpty ? nil : settings.displayName) { PersonalizationView() }
+                row("person.crop.circle", "Account", value: settings.displayName.isEmpty ? nil : settings.displayName) { AccountView() }
+                row("wallet.pass", "Membership", value: MembershipStore.shared.membership?.tier.title) { MembershipView() }
+                row("person", "Personalisation") { PersonalizationView() }
                 row("cloud.sun", "Weather", value: weather.isEnabled ? "On" : "Off") { WeatherSettingsView() }
                 row("bell", "Notifications & Alerts") { AlertsSettingsView() }
                 row("phone", "Calls") { CallsSettingsView() }
@@ -132,6 +145,8 @@ struct SettingsView: View {
                 row("lock", "Your Data") { PrivacyView(talk: talk) }
                 row("bolt", "Battery & Performance") { BatteryView(talk: talk) }
                 row("stethoscope", "System Health") { HealthView(talk: talk) }
+                row("hand.raised", "Privacy & Legal") { LegalCentreView() }
+                row("questionmark.circle", "Help & Support") { SupportCentreView() }
                 row("info.circle", "About LYRA", last: true) { AboutView(talk: talk) }
             }
             .surface()

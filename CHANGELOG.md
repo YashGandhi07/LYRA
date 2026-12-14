@@ -5,6 +5,19 @@ There is no tagged release yet: the first release will be made after the app has
 
 ## [Unreleased]: 0.1.0 (prototype, Mac-verified)
 
+### Account, membership and Wallet (13 Dec 2026)
+- Founder Edition membership card: original LYRA artwork (leather grain, star-and-L jacquard monogram, stitching,
+  champagne and bronze metal), 3D tilt with lighting, flip, haptics, entrance animation; static at rest; Reduce Motion
+  and Low Power Mode respected; VoiceOver description and Flip action.
+- Membership record: random identifier with check symbol, real creation date, one per device, atomic protected file,
+  damaged or newer files kept aside.
+- Account hub: profile, LYRA lock (Face ID, off by default), Face ID-protected export (secrets filtered) and deletion.
+- Apple Wallet: poster generic + generic pass contents, artwork, manifest, signing script for the Mac (certificate never
+  in the app or repo), Apple's Add to Apple Wallet button with signature and serial checks.
+- Privacy & Legal centre (nine drafts) and Help & Support centre (eleven articles), also linked from onboarding.
+- Privacy manifest added; Face ID usage description added.
+- 298 tests in 51 suites; Wallet signing script test in CI.
+
 ### Reliability (13 Dec 2026)
 - **System Health** in Settings: model, voice, telephone line, Mac pairing, permissions, weather, scheduled alerts,
   activity history, saved settings, and the last 20 recoverable problems (fixed sentences, no personal information).

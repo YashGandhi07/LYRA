@@ -27,7 +27,7 @@ evaluations) run separately, because on the 3-core runner they slowed the runtim
 (a timeout answered in 0.63–1.17 s instead of under 0.5 s). The limits themselves were not changed. Both processes must pass, and the step uses `pipefail`. An early version
 piped `swift test` into `tee` without it, and one failing run showed as green; the log is what exposed it.
 
-Current result: **288 tests in 49 suites, 0 failures, 0 skipped** (255 + 33 across the two processes), about 15 seconds on an M5 Mac. Most of that time is Sentinel
+Current result: **298 tests in 51 suites, 0 failures, 0 skipped** (265 + 33 across the two processes), about 15 seconds on an M5 Mac. Most of that time is Sentinel
 evaluation, which runs on its own background queue (see [SENTINEL.md](SENTINEL.md)).
 
 ## Suites
@@ -75,8 +75,8 @@ evaluation, which runs on its own background queue (see [SENTINEL.md](SENTINEL.m
 
 ### Counting
 
-There are 288 tests in 49 suites in total, each counted once. CI runs them in two processes:
-- 255 tests in 43 suites with `swift test --skip 'Sentinel|ExpensiveCrypto'`, including every wall-clock timing test,
+There are 298 tests in 51 suites in total, each counted once. CI runs them in two processes:
+- 265 tests in 45 suites with `swift test --skip 'Sentinel|ExpensiveCrypto'`, including every wall-clock timing test,
 - the 32 Sentinel evaluation tests and the production-cost passphrase test (600,000 PBKDF2 iterations) with
   `swift test --filter 'Sentinel|ExpensiveCrypto'`.
 
@@ -94,7 +94,15 @@ failure responses (408, 480, 486, 487, 488, 500, 503, 603).
 preferences file; on the next launch LYRA kept the original bytes, saved a copy under `automation.custom.unreadable`,
 used defaults, and logged the problem for System Health. The System Health screen was opened and rendered.
 
-A plain `swift test` runs all 288 in one process. An earlier log showing "173 tests in 26 suites" was the first
+**Membership and Wallet** (`MembershipTests`, `StoredZipTests`): membership numbers round-trip and a one-symbol typo is
+caught by the check symbol (200 random identifiers); a second create returns the same card; invalid names refused;
+damaged and newer-version records refused; "member since" uses local time across New Year; pass contents (poster
+generic + generic, barcode holds only the number, no financial words, voided pass keeps its serial); manifest SHA-1 and
+path checks; export drops secret-looking keys; the ZIP archive is checked by the system's own `unzip`.
+`scripts/wallet/test-sign-pass.sh` (also in CI) signs with a throwaway certificate and checks the manifest, the CMS
+signature, tamper detection and refusal of a mismatched certificate.
+
+A plain `swift test` runs all 298 in one process. An earlier log showing "173 tests in 26 suites" was the first
 process alone; it was never added to a separate total.
 
 The date-formatting test pins its time zone and locale. It was also run with the whole general process under

@@ -24,5 +24,7 @@
 	<array>
 		<string>INStartCallIntent</string>
 	</array>
+	<key>NSFaceIDUsageDescription</key>
+	<string>LYRA uses Face ID to protect your membership details, data export and deletion, and the optional LYRA lock.</string>
 </dict>
 </plist>

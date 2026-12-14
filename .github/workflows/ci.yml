@@ -22,6 +22,8 @@ jobs:
         with:
           fetch-depth: 0
       - run: scripts/repo-audit.sh
+      - name: Wallet signing script (throwaway certificate)
+        run: scripts/wallet/test-sign-pass.sh
 
   test:
     name: LYRAKit tests (no model calls)
