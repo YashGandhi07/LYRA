@@ -127,7 +127,7 @@ sequenceDiagram
     M->>M: check Pass Type ID matches and certificate not expired
     M->>M: manifest.json (SHA-1 of each file), CMS signature with Apple WWDR chain, zip
     M->>P: LYRA.pkpass (AirDrop)
-    P->>P: PKPass checks the signature; serial must match this membership
+    P->>P: PKPass checks the signature, and the serial must match this membership
     P->>W: Add to Apple Wallet (Apple's button)
     Note over P,W: Same serial on every re-issue: Wallet replaces the pass. A voided pass shows as no longer valid.
     Note over M,W: Push updates via webServiceURL: PLANNED (needs a server)
