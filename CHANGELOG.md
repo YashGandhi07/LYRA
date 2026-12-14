@@ -5,6 +5,11 @@ There is no tagged release yet: the first release will be made after the app has
 
 ## [Unreleased]: 0.1.0 (prototype, Mac-verified)
 
+### Release safety and Nicole preparation (13 Dec 2026)
+- CI builds Release and fails if any debug-only launch argument or screenshot hook is in the binary (0 of 11 found).
+- Nicole groundwork without the model: text chunking to the model's limits, the Apple-voice fallback policy for
+  conversations, briefings and phone calls, and a 24 → 16 kHz resampler. 303 tests.
+
 ### Membership redesign from the approved references (13 Dec 2026)
 - Card redrawn as a two-tone cardholder: black leather with stitching and a seam over a woven tan jacquard with
   LYRA's own star-and-L motif, embossed metal wordmark.

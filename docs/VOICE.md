@@ -76,7 +76,11 @@ so **no espeak-ng (GPL) is needed**. Facts below come from the repository's file
 1. Download that exact revision to the Mac, outside the repository, and check file sizes against this table.
 2. Write `NeuralVoice` in the app: text → sentences → dictionary/G2P phonemes → token IDs → Core ML → 24 kHz audio,
    behind the existing `SpeechOutput` protocol so conversations, briefings, LYRA calls and phone calls all use it.
-3. Unit-test the text pipeline (tokenization, splitting, limits) in LYRAKit without the model.
+3. Unit-test the text pipeline (tokenization, splitting, limits) in LYRAKit without the model. **Done (13 Dec 2026):**
+   `SpeechChunker` (sentence → clause → word splitting to the 128-phoneme limit, never inside a word, nothing lost),
+   `NeuralVoicePolicy` (Apple's voice when not installed, hot, in Low Power Mode, under 300 MB free, after two failures in
+   10 minutes, or too slow: real-time factor above 1.0 for talk, above 0.5 or unmeasured for phone calls), and
+   `Resample24to16` (Nicole's 24 kHz to LYRA's 16 kHz with a 7 kHz low-pass, aliasing at least 40 dB down). 5 tests.
 4. Play samples on the Mac for your approval of the voice.
 5. Measure on the iPhone in short sessions: time to first audio, real-time factor, peak memory, energy, thermal state.
 6. Bundle only `af_nicole` and the required files (the model isn't committed to GitHub; it's fetched by a build

@@ -1,7 +1,8 @@
 # Development checklist
 
 ## Checkpoint (resume here)
-- Tests: 298 (265 general + 32 Sentinel + 1 expensive crypto), iOS and macOS builds, repo audit clean.
+- Tests: 303 (257 general + 13 runtime + 32 Sentinel + 1 expensive crypto), iOS/macOS builds, Release hook check, audit clean.
+- Nicole prep done in LYRAKit (chunker, fallback policy, resampler). Model wiring waits for download approval.
 - Membership/account/Wallet/legal/support built and Sim-checked (docs/ACCOUNT.md); Face ID, Wallet, card back need the iPhone.
 - Design refs: ~/Downloads/LYRA-wallet-video-reference.jpg + LYRA-cardholder-reference.jpg applied (Sim-checked, 4 states). Device check pending.
 - CI: flaky timing test root cause = blocked concurrency threads; fixed in e402b8a (async waits, RuntimeTests own process).

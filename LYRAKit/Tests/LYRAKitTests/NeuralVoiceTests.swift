@@ -1,0 +1,66 @@
+import Foundation
+import Testing
+@testable import LYRAKit
+
+@Suite("Neural voice preparation")
+struct NeuralVoiceTests {
+    let count = SpeechChunker.estimatedPhonemes
+
+    @Test func chunksRespectTheLimitAndKeepEveryWord() {
+        let text = "Good morning, Yash. You have three things today: a lecture at nine, a lab report due at noon, and a call with your co-op advisor at four. The weather is mild, about eight degrees, with light rain after three o'clock, so take an umbrella!"
+        let parts = SpeechChunker.chunks(text, maxUnits: 128, units: count)
+        #expect(parts.count >= 2)
+        #expect(parts.allSatisfy { count($0) <= 128 })
+        #expect(parts.joined(separator: " ").split(separator: " ") == text.split(separator: " "))   // nothing lost or reordered
+        #expect(parts.allSatisfy { !$0.hasPrefix(" ") && !$0.hasSuffix(" ") })
+    }
+
+    @Test func shortTextStaysWholeAndEmptyGivesNothing() {
+        #expect(SpeechChunker.chunks("Done.", maxUnits: 128, units: count) == ["Done."])
+        #expect(SpeechChunker.chunks("   \n ", maxUnits: 128, units: count).isEmpty)
+        #expect(SpeechChunker.chunks("x", maxUnits: 0, units: count).isEmpty)
+    }
+
+    @Test func longClauseWithoutPunctuationSplitsBetweenWords() {
+        let text = Array(repeating: "practice", count: 40).joined(separator: " ")
+        let parts = SpeechChunker.chunks(text, maxUnits: 50, units: count)
+        #expect(parts.allSatisfy { count($0) <= 50 } && parts.count > 1)
+        #expect(parts.joined(separator: " ") == text)
+        #expect(SpeechChunker.chunks("Supercalifragilisticexpialidociously", maxUnits: 5, units: count).count == 1)   // never splits a word
+    }
+
+    @Test func fallbackRules() {
+        let now = Date(), cool = EnergyState(thermal: .nominal, lowPowerMode: false)
+        var h = NeuralVoicePolicy.Health(installed: true, realTimeFactor: 0.3)
+        #expect(NeuralVoicePolicy.choose(.conversation, health: h, energy: cool, freeMemoryMB: 900, now: now) == .neural)
+        #expect(NeuralVoicePolicy.choose(.telephone, health: h, energy: cool, freeMemoryMB: 900, now: now) == .neural)
+        for (energy, mem) in [(EnergyState(thermal: .serious, lowPowerMode: false), 900), (EnergyState(thermal: .critical, lowPowerMode: false), 900),
+                              (EnergyState(thermal: .nominal, lowPowerMode: true), 900), (cool, 200)] {
+            guard case .apple = NeuralVoicePolicy.choose(.conversation, health: h, energy: energy, freeMemoryMB: mem, now: now) else { Issue.record("not apple: \(energy) \(mem)"); continue }
+        }
+        h.realTimeFactor = 0.7                                         // fine for talk, too slow for a call
+        #expect(NeuralVoicePolicy.choose(.briefing, health: h, energy: cool, freeMemoryMB: 900, now: now) == .neural)
+        guard case .apple = NeuralVoicePolicy.choose(.telephone, health: h, energy: cool, freeMemoryMB: 900, now: now) else { Issue.record("slow call"); return }
+        h.realTimeFactor = nil                                         // unmeasured: never on a call
+        guard case .apple = NeuralVoicePolicy.choose(.telephone, health: h, energy: cool, freeMemoryMB: 900, now: now) else { Issue.record("unmeasured call"); return }
+        var broken = NeuralVoicePolicy.Health(installed: true, realTimeFactor: 0.3)
+        broken.recordFailure(now: now - 30); broken.recordFailure(now: now)
+        guard case .apple = NeuralVoicePolicy.choose(.conversation, health: broken, energy: cool, freeMemoryMB: 900, now: now) else { Issue.record("after failures"); return }
+        #expect(NeuralVoicePolicy.choose(.conversation, health: broken, energy: cool, freeMemoryMB: 900, now: now + 601) == .neural)   // recovers
+        guard case .apple = NeuralVoicePolicy.choose(.conversation, health: .init(installed: false), energy: cool, freeMemoryMB: 900, now: now) else { Issue.record("not installed"); return }
+    }
+
+    func tone(_ hz: Double, rate: Double, seconds: Double) -> [Float] {
+        (0..<Int(rate * seconds)).map { Float(sin(2 * .pi * hz * Double($0) / rate)) }
+    }
+    func rms(_ x: [Float]) -> Double { let s = x.dropFirst(100).dropLast(100); return sqrt(s.reduce(0) { $0 + Double($1 * $1) } / Double(s.count)) }
+
+    @Test func resamplerKeepsSpeechBandAndRemovesAliasing() {
+        let speech = Resample24to16.convert(tone(1_000, rate: 24_000, seconds: 0.5))
+        #expect(speech.count == 8_000)                                  // 0.5 s at 16 kHz
+        #expect(abs(rms(speech) - 0.7071) < 0.03)                       // 1 kHz passes at unity gain
+        let high = Resample24to16.convert(tone(10_000, rate: 24_000, seconds: 0.5))   // would alias to 6 kHz
+        #expect(20 * log10(rms(high) / 0.7071) < -40)                  // at least 40 dB down
+        #expect(Resample24to16.convert([]).isEmpty)
+    }
+}

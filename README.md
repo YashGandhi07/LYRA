@@ -43,7 +43,7 @@ Swift request, and a deterministic security layer decides whether anything may h
 speech all run on the device. The only internet request in the app is an optional weather forecast, which is off
 until you turn it on. Calls to LYRA stay on your home network. LYRA uses no servers, no external AI APIs and no third-party packages.
 
-> **Status:** working prototype, version 0.1. All logic is covered by 298 automated tests in CI. The app has been
+> **Status:** working prototype, version 0.1. All logic is covered by 303 automated tests in CI. The app has been
 > installed and run on an iPhone 18 Pro with free Personal Team signing. Device verification of the current
 > design, voice and Siri is still in progress (see [Features and implementation status](#features-and-implementation-status)).
 
@@ -450,7 +450,7 @@ don't.
 ```sh
 git clone https://github.com/YashGandhi07/LYRA.git
 cd LYRA/LYRAKit
-swift test                       # 298 tests, no model calls
+swift test                       # 303 tests, no model calls
 ```
 
 Run the app on a Mac: open `LYRA.xcodeproj`, choose the **LYRA** scheme and *My Mac*. Install it on an iPhone with
@@ -476,10 +476,10 @@ scripts/           install-iphone.sh, repo-audit.sh, make-artwork.swift (icon, o
 
 ## Testing and continuous integration
 
-298 tests in 51 suites, written with Swift Testing. CI runs them on every pull request in two processes: 265 general
-tests (including every timing test), then the 32 Sentinel evaluation tests and the CPU-heavy production-cost
-passphrase test, kept apart so they can't slow the timing checks. The same run also does a privacy audit and unsigned builds for macOS
-and iOS ([diagram 11](docs/SYSTEM_DESIGN.md#11-deployment-and-cicd)).
+303 tests in 52 suites, written with Swift Testing. CI runs them on every pull request in three processes: 257 general
+tests, then the 13 runtime wall-clock tests on their own, then the 32 Sentinel evaluation tests and the CPU-heavy
+production-cost passphrase test, kept apart so nothing can slow the timing checks. The same run also does a privacy
+audit, unsigned builds for macOS and iOS, and a Release build checked for debug-only hooks ([diagram 11](docs/SYSTEM_DESIGN.md#11-deployment-and-cicd)).
 
 - **Security:** checked against a deliberately hostile fake model. Every input is combined with worst-case model
   answers, and the test counts "unauthorized ALLOWED" results: 0 of 336.

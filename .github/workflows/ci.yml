@@ -69,3 +69,7 @@ jobs:
         run: xcodebuild -project LYRA.xcodeproj -scheme LYRA -destination 'platform=macOS' -derivedDataPath build/mac CODE_SIGNING_ALLOWED=NO build
       - name: iOS (device, unsigned)
         run: xcodebuild -project LYRA.xcodeproj -scheme LYRA -destination 'generic/platform=iOS' -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO build
+      - name: iOS Release has no debug hooks
+        run: |
+          xcodebuild -project LYRA.xcodeproj -scheme LYRA -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/rel CODE_SIGNING_ALLOWED=NO build
+          scripts/check-release-hooks.sh build/rel/Build/Products/Release-iphoneos/LYRA.app/LYRA
