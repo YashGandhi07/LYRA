@@ -128,3 +128,31 @@ struct PronunciationTests {
         guard case .nicole = Pronouncer.plan("Good morning, Yash.", custom) else { Issue.record("custom name not used"); return }
     }
 }
+
+@Suite("English G2P port")
+struct G2PEnglishTests {
+    @Test func gruCellHandWorked() {
+        typealias M = G2PEnglish.Matrix
+        // Hidden size 1. Gates r, z = σ(0) = 0.5. n = tanh(1 + 0.5·2) = tanh 2 = 0.9640276; h' = 0.5·n + 0.5·1 = 0.9820138.
+        let g = G2PEnglish.GRU(wih: M(rows: 3, cols: 1, [0, 0, 0]), whh: M(rows: 3, cols: 1, [0, 0, 2]), bih: [0, 0, 1], bhh: [0, 0, 0])
+        #expect(abs(g.step([1], [1])[0] - 0.9820138) < 1e-6)
+        // From h = 0: n = tanh 1 = 0.7615942; h' = 0.5·0.7615942 = 0.3807971.
+        #expect(abs(g.step([1], [0])[0] - 0.3807971) < 1e-6)
+    }
+
+    @Test func readsNPY() throws {
+        let header = "{'descr': '<f4', 'fortran_order': False, 'shape': (2,), }"
+        var h = Array(header.utf8); while (10 + h.count + 1) % 64 != 0 { h.append(0x20) }; h.append(0x0A)
+        var d = Data([0x93] + Array("NUMPY".utf8) + [1, 0, UInt8(h.count & 0xFF), UInt8(h.count >> 8)] + h)
+        for f: Float in [1.5, -2] { var b = f.bitPattern.littleEndian; withUnsafeBytes(of: &b) { d.append(contentsOf: $0) } }
+        let (shape, v) = try G2PEnglish.npy(d)
+        #expect(shape == [2] && v == [1.5, -2])
+        #expect(throws: G2PEnglish.G2PError.self) { try G2PEnglish.npy(d.dropLast()) }
+    }
+
+    @Test func arpabetToNicoleNotation() {
+        #expect(G2PEnglish.misaki(["HH", "AH0", "L", "OW1"]) == "həlˈO")
+        #expect(G2PEnglish.misaki(["AE0", "D", "V", "ER1", "S", "AH0", "T", "IY0"]) == "ædvˈɜɹsəɾi")    // flap t
+        #expect(G2PEnglish.misaki(["T", "AA1", "P"]) == "tˈɑp")                                          // no flap at the start
+    }
+}

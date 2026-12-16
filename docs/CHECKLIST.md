@@ -1,7 +1,7 @@
 # Development checklist
 
 ## Checkpoint (resume here)
-- Tests: 374 (328 general + 13 runtime + 32 Sentinel + 1 expensive crypto), iOS/macOS builds, Release hook check, audit clean.
+- Tests: 377 (331 general + 13 runtime + 32 Sentinel + 1 expensive crypto), iOS/macOS builds, Release hook check, audit clean.
 - 16 Dec: owner's Final Master Specification received (44 sections). Health & Nutrition module added (docs/HEALTH.md):
   LYRAKit logic tested; screens Sim-checked. HealthKit entitlement added (LYRA/LYRA-iOS.entitlements); the free
   Personal Team signs it (profile includes healthkit, expires 23 Dec 20:57 UTC). Not yet run on the iPhone. Assistant answers, briefing line, Insights card, reminders and photo

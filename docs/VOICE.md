@@ -83,6 +83,11 @@ a whole reply when any word isn't covered, never a mix. Built:
   ordinary words, so every sound is from the dictionary). System Health shows her state.
 - Model files: `scripts/install-nicole.sh` copies the verified download into `LYRA/Nicole.bundle` (git-ignored,
   weights checked against the published SHA-256). Builds without it, including CI, use Apple's voice.
+- Playback now streams: the whole reply is planned first (so any unknown word still means Apple's voice for all of
+  it), the first piece is rendered and played, and the rest render while she speaks. A failing piece is retried
+  once; a second failure stops Nicole there (recorded), never a switch of voice mid-reply. Stop reports
+  "interrupted" before the player is stopped. Device measurement of first-audio time and interruption: pending
+  (phone locked when tried).
 - iPhone 18 Pro (16 Dec 2026, Debug build): with `computeUnits = .all` the GPU compiler **aborted the app**
   ("axes in perm tensor must be unique", a failed assertion), and the launch warm-up would have crashed every
   launch. Fixed before use: CPU + Neural Engine only. Then: preparation 6.1 s, real-time factor 0.129 (calls need
@@ -90,7 +95,20 @@ a whole reply when any word isn't covered, never a mix. Built:
   without), idle 0.01 s CPU in 20 s, thermal Nominal. Not yet measured: energy over a long conversation, heat during
   sustained use, a phone call with Nicole (needs a carrier).
 
-Not done: a better G2P model. Candidates need a new download approval and the same held-out check before use.
+#### Better G2P evaluated (16 Dec 2026, one approved download): did not pass, not used
+
+- Candidate: g2p_en (Kyubyong/g2p, Apache 2.0, commit c6439c2), a GRU encoder–decoder trained on CMUdict.
+  One file, `checkpoint20.npz`, 3,342,298 bytes, matched GitHub's blob hash; unpacked to plain float32 arrays.
+- Re-implemented in Swift on the CPU (`G2PEnglish`, Accelerate; no Core ML, so no GPU path). The port matched an
+  independent pure-Python transcription of the reference code on 15 words exactly. 3 unit tests with hand-worked
+  GRU values, .npy parsing and notation mapping.
+- Pass mark fixed **before** measuring: phoneme error rate ≤ 10 % on held-out dictionary words.
+- Result on 1,000 evenly spaced us_gold words (a–l, development): 18.5 % after one general notation rule (American
+  flap t). Sealed m–z half, run once: **17.7 % phoneme error rate, 44.6 % of words sounding the same, 36.8 % exact**.
+  These words probably overlap its training data, so real-world unknown words would do worse.
+- Decision: **fails, not used.** Nicole keeps dictionary + endings + names + whole-reply fallback. Examples of its
+  errors: "nicole" → nˈɪkəl, "srinivasan" → sɹˌɪnivˈæsəpən. It is far better than the bundled Kokoro G2P (44 %), and
+  0.17 ms per word, so it could later *suggest* a pronunciation for a custom name that you confirm by listening.
 
 ### G2P check (16 Dec 2026): not reliable enough to ship
 

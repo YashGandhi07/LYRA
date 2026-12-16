@@ -101,6 +101,15 @@ actor NicoleEngine {
         }
     }
 
+    /// One piece, retried once on failure. Nil after two failures (recorded for the voice policy).
+    func renderPiece(_ p: String, speed: Double) -> [Float]? {
+        for attempt in 0..<2 {
+            if let a = try? render(p, speed: speed), !a.isEmpty { return a }
+            if attempt == 1 { health.recordFailure(now: Date()); lastNote = "Nicole couldn't render part of a reply." }
+        }
+        return nil
+    }
+
     /// Every piece rendered before anything plays, so a failure can still hand the whole reply to Apple's voice.
     func renderAll(_ pieces: [String], speed: Double) -> [Float]? {
         var out: [Float] = []
@@ -174,8 +183,17 @@ actor NicoleEngine {
                      prep, rtf, pieces.count, Double(audio.count) / 24_000, render))
         let t2 = ContinuousClock.now
         _ = await speaker.speak(text)
-        print(String(format: "NICOLE spoke: nicole=%@ total %.2f s note=%@", speaker.lastUsedNicole ? "yes" : "no",
-                     (ContinuousClock.now - t2) / .seconds(1), speaker.lastNote ?? "-"))
+        print(String(format: "NICOLE spoke: nicole=%@ first audio %.3f s, total %.2f s note=%@", speaker.lastUsedNicole ? "yes" : "no",
+                     (speaker.firstAudio ?? .zero) / .seconds(1), (ContinuousClock.now - t2) / .seconds(1), speaker.lastNote ?? "-"))
+        // Interruption: start a long reply and stop it after 1 s.
+        let long = String(repeating: "This is a longer answer with several sentences, so it takes a while to say. ", count: 4)
+        let t3 = ContinuousClock.now
+        let task = Task { await speaker.speak(long) }
+        try? await Task.sleep(for: .seconds(1))
+        await speaker.stop()
+        let r = await task.value
+        print(String(format: "NICOLE interrupt: result=%@ after %.2f s, first audio %.3f s", r == .interrupted ? "interrupted" : "\(r)",
+                     (ContinuousClock.now - t3) / .seconds(1), (speaker.firstAudio ?? .zero) / .seconds(1)))
     }
     #endif
 
@@ -236,21 +254,24 @@ final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
 
     static let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!
 
+    /// Plans the whole reply first (any word Nicole can't say → Apple's voice for all of it), renders the first piece,
+    /// starts playing, and renders the rest while she speaks, so long replies start as quickly as short ones.
+    /// A piece that fails is retried once; if it fails again Nicole stops there (recorded in System Health) rather
+    /// than switching voices mid-reply.
     func speak(_ text: String) async -> SpeechEnd {
-        lock.withLock { stopped = false }
+        lock.withLock { stopped = false; pending = 0; allScheduled = false }
+        let t0 = ContinuousClock.now
         let pieces: [String]
         switch await NicoleEngine.shared.plan(text, use: use) {
-        case .success(let p): pieces = p
+        case .success(let p) where !p.isEmpty: pieces = p
+        case .success: return .finished
         case .failure(let e): lastUsedNicole = false; lastNote = e.note; return await apple.speak(text)
         }
-        guard let audio = await NicoleEngine.shared.renderAll(pieces, speed: speed), !audio.isEmpty,
-              let buf = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: AVAudioFrameCount(audio.count)) else {
+        guard let first = await NicoleEngine.shared.renderPiece(pieces[0], speed: speed) else {
             lastUsedNicole = false; lastNote = "Nicole couldn't render this reply."
-            return await apple.speak(text)
+            return await apple.speak(text)                      // nothing has played yet: whole reply in Apple's voice
         }
         if lock.withLock({ stopped }) { return .interrupted }
-        buf.frameLength = AVAudioFrameCount(audio.count)
-        audio.withUnsafeBufferPointer { buf.floatChannelData![0].update(from: $0.baseAddress!, count: audio.count) }
         do { if !engine.isRunning { try engine.start() } } catch {
             lastUsedNicole = false; lastNote = "Audio output wasn't available."
             return await apple.speak(text)
@@ -259,8 +280,38 @@ final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
         Task { @MainActor in self.onWord?() }
         return await withCheckedContinuation { c in
             lock.withLock { finish = c }
-            player.scheduleBuffer(buf, completionCallbackType: .dataPlayedBack) { [weak self] _ in self?.end(.finished) }
+            schedule(first)
             player.play()
+            firstAudio = ContinuousClock.now - t0
+            Task.detached { [self] in
+                for p in pieces.dropFirst() {
+                    if lock.withLock({ stopped }) { break }
+                    guard let a = await NicoleEngine.shared.renderPiece(p, speed: speed) else {
+                        lastNote = "Nicole stopped early: part of the reply couldn't be rendered."
+                        break
+                    }
+                    schedule(a)
+                }
+                let done = lock.withLock { allScheduled = true; return pending == 0 }
+                if done { end(.finished) }
+            }
+        }
+    }
+
+    private var pending = 0, allScheduled = false
+    /// Time from speak() to the first sound, for measurements.
+    private(set) var firstAudio: Duration?
+
+    private func schedule(_ samples: [Float]) {
+        let pad = samples + [Float](repeating: 0, count: 2_400)       // 0.1 s between pieces
+        guard let buf = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: AVAudioFrameCount(pad.count)) else { return }
+        buf.frameLength = AVAudioFrameCount(pad.count)
+        pad.withUnsafeBufferPointer { buf.floatChannelData![0].update(from: $0.baseAddress!, count: pad.count) }
+        lock.withLock { pending += 1 }
+        player.scheduleBuffer(buf, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            guard let self else { return }
+            let done = self.lock.withLock { self.pending -= 1; return self.pending == 0 && self.allScheduled }
+            if done { self.end(.finished) }
         }
     }
 
@@ -271,8 +322,8 @@ final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
 
     func stop() async {
         lock.withLock { stopped = true }
+        end(.interrupted)          // first: stopping the player fires buffer callbacks that would report "finished"
         player.stop()
-        end(.interrupted)
         await apple.stop()
     }
 }
