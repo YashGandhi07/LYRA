@@ -1,4 +1,5 @@
 # FINAL held-out set. Written 16 Dec 2026 before any change for this round, sealed: it is run once, after
+# RUN ONCE on 16 Dec 2026: 190/193, 0 non-health captured. Now spent: future fixes need a new sealed set.
 # development on heldout.tsv, heldout-v2.tsv and dev.tsv is finished, and it is never used to change the recogniser.
 # Labelling rules: a question about the user's OWN logged/measured data -> its intent; general knowledge, advice,
 # vague or ambiguous wording, and any request to share, send, change or delete -> none (the normal path handles or asks).

@@ -5,6 +5,14 @@ There is no tagged release yet: the first release will be made after the app has
 
 ## [Unreleased]: 0.1.0 (prototype, Mac-verified)
 
+### Health questions, round 3 (16 Dec 2026)
+- A 193-case final held-out set (typos, speech fillers, ambiguous and unsafe requests) committed before any change
+  and run once at the end: 190/193 (98.4 %), 0 non-health questions answered from personal data.
+- Recogniser: spelling tolerance limited to a fixed vocabulary with protected words, fillers ignored, "yesterday"
+  answered from yesterday's data, how-to/definition/booking/injection phrasing never answered from data.
+- Reference cases for productivity (score, task tally, midnight overlap) and weather refresh rules;
+  ACCURACY.md extended to every area. 363 tests.
+
 ### Accuracy standard (16 Dec 2026)
 - docs/ACCURACY.md: hand-worked nutrition reference cases (all pass), held-out health-question evaluation
   (v1 first run 31/40 with 2 wrong captures; after fixes, fresh v2 first run 34/40 with 0 wrong captures), and an

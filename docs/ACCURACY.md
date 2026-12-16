@@ -1,7 +1,7 @@
 # Accuracy evaluation
 
 Every figure here was measured or worked out as described. Nothing is projected. "Not measured" means not measured.
-Last updated 16 Dec 2026. Where the evidence comes from:
+Last updated 16 Dec 2026 (round 3). Where the evidence comes from:
 
 - **Hand-worked**: expected value computed by hand and checked with a separate Python calculation, not LYRA's code.
 - **Held-out**: cases written before the component was run on them, used once, and never used to change it.
@@ -14,10 +14,15 @@ Last updated 16 Dec 2026. Where the evidence comes from:
 |---|---|---|---|
 | Nutrition arithmetic (grams, portions, US cup with density, ounces, label round trip, sodium g→mg) | Hand-worked reference cases R1–R7 | 7/7 exact (tolerance 1e-6) | Mac, `swift test` |
 | Energy uncertainty ranges | Hand-worked R6 | 3/3 | Mac |
+| Productivity: score weights, task tally, focus achievement across midnight, meetings excluded | Hand-worked P1–P3 | all pass | Mac |
+| Weather refresh and staleness rules | Hand-worked W1 | all pass | Mac |
+| SRTP encryption and authentication | Published test vectors, RFC 3711 Appendix B.2 and B.3 | pass | Mac |
+| SIP digest authentication | Published worked example, RFC 2617 §3.5 | pass | Mac |
 | Duplicate-meal detection | Hand-worked R8 | 3/3 | Mac |
-| Health question recogniser, held-out v1 (AI-written, 40 cases) | Held-out, first run | **31/40 (77.5 %)**; 2 non-health questions wrongly answered from the user's data | Mac |
-| Same, after fixing the rules on v1 | Not independent (tuned on v1) | 40/40 | Mac |
-| Health question recogniser, held-out v2 (AI-written, 40 cases) | Held-out, first run | **34/40 (85 %)**; **0** non-health questions captured; 6 health questions missed (they fall back to the normal path) | Mac |
+| Health question recogniser, held-out v1 (40 cases) | Held-out, first run | **31/40 (77.5 %)**; 2 non-health questions wrongly answered from the user's data | Mac |
+| Health question recogniser, held-out v2 (40 cases) | Held-out, first run | **34/40 (85 %)**; 0 wrongly captured | Mac |
+| Health question recogniser, round 3: **final sealed set (193 cases**, typos, speech fillers, ambiguous, unsafe requests; committed in 6aaef92 before the changes) | Held-out, first and only run | **190/193 (98.4 %)**; **0** non-health questions answered from the user's data; 1 health question opened the logging screen instead of the weekly summary (nothing can be saved without confirmation) | Mac |
+| Same recogniser on its development data (v1 + v2 + dev, 144 cases) | Not independent (developed on it) | 144/144 | Mac |
 | Request validator (25 original Shortcuts fixtures) | Recorded verdicts | 25/25, 0 unauthorized allowed | Mac (see TESTING.md) |
 | Sentinel career-message classifier | Held-out v2 / v3, first run | 53/60 (0.88), 44/52 (0.85); details in SENTINEL.md | Mac |
 | Speech recognition (accents, noise, telephone audio) | — | **Not measured.** Needs the iPhone and recorded speakers | — |
@@ -48,6 +53,22 @@ never read as exact.
 
 ## Health question recogniser
 
+Round 3 (this round): development used only v1, v2 and a new dev set; the 193-case final set was written and
+committed first (6aaef92), then run once at the end. Misses on the final set, kept as they are:
+
+| Question | Got | Expected | Effect |
+|---|---|---|---|
+| average calories per day this week | none | week summary | Normal path; the model has no health data |
+| show my food log for this week | log | week summary | Opens the logging screen; nothing is saved without confirmation |
+| how long did i slep | none | sleep | Normal path (4-letter typos are not corrected, to avoid false corrections) |
+
+Changes in round 3, all general rules: spelling correction limited to a fixed vocabulary with protected common
+words; speech fillers ignored; "yesterday" answered from yesterday's data (it used to be answered with today's);
+how-to, definition, booking and injection phrasing never answered from data. Fixes for the three misses above wait
+for a new sealed set, so this result stays a fair first-run measure.
+
+Round 2 and earlier:
+
 Misses on held-out v2 (first run, kept as they are):
 
 | Question | Got | Expected | Effect |
@@ -62,6 +83,20 @@ Misses on held-out v2 (first run, kept as they are):
 The two v1 errors that mattered most ("how many calories are in an apple" answered with the user's intake, "how do I
 sleep better" answered with sleep data) led to two rules: general food questions ("in an apple", "per 100 g") and
 advice words are never answered from the user's data. v2 then measured 0 such errors.
+
+## Other areas
+
+| Area | What is verified, and how | Not yet verified |
+|---|---|---|
+| Voice | End-of-speech detector and barge-in timing (event-based tests); Nicole text chunking and fallback policy | Recognition accuracy (accents, noise), Nicole quality and latency (model not approved) |
+| Telephone | SIP parsing, digest (RFC 2617 example), SRTP (RFC 3711 vectors), TLS policy, simulated-carrier calls, call limits and quiet hours, duplicate-call prevention; Simulator ↔ Mac calls with 1.4–2.0 s replies | Any live carrier call; iPhone CallKit, echo cancellation |
+| Productivity | P1–P3 reference cases; measured, recorded and scheduled kept apart | On-device Reminders/Calendar data |
+| Weather | W1 reference cases; decoding of Open-Meteo responses; stale data hidden after 6 h | Live requests (weather not turned on) |
+| Calendar and reminders | Schedule answers without the model; reminder routing; DST day boundaries | On the iPhone with real calendars |
+| Automations | One notification ID per automation (no duplicates); defaults off; health reminders contain no numbers | Notifications firing on the iPhone |
+| Authentication | Local-only mode works without an account | Sign in with Apple and email sign-in are not built (infrastructure not approved) |
+| Membership and Wallet | Membership ID, dates and pass contents; pass archive format; signing script with a test certificate | A real signed pass in Apple Wallet (needs the paid developer program) |
+| Health | All of the above | HealthKit on the iPhone |
 
 ## Data integrity checks (tests, not measurements)
 - Unknown nutrients stay unknown; totals mark lower bounds (`NutritionHistory`, `NutrientTotals`).
@@ -80,7 +115,8 @@ advice words are never answered from the user's data. v2 then measured 0 such er
   curry, naan, samosa, rice, dumpling; not dal, roti or paratha). Those are typed.
 
 ## Next
-1. Owner-written held-out set (about 40 health questions in your own words) to measure the recogniser on real phrasing.
+1. Owner-written held-out set (about 40 health questions in your own words): the only way to measure the recogniser
+   on phrasing that wasn't written by the code's author. Then a new sealed set before fixing the three round-3 misses.
 2. On the iPhone: 20 real packaged-food labels (exact label values as reference), 20 meal photos (top-4 suggestion
    contains the main food?), speech recognition on recorded phrases in quiet and noisy rooms.
 3. After approval: compare 10 FDC/CNF foods against the providers' website values.
