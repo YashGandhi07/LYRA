@@ -458,6 +458,7 @@ Measured on a Mac (Apple M5, macOS 26.6), with small samples. These are not benc
 | iPhone 18 Pro, idle on Home for 28 s (Instruments Activity Monitor) | 0.0 % CPU (1.5 ms of CPU time), 50 MB memory footprint, 12 idle wake-ups, no disk writes, not keeping the phone awake |
 | Nicole on the Mac (M5) | 0.17 s per piece after warm-up; first call 8.6 s ([VOICE.md](docs/VOICE.md)) |
 | Nicole on the iPhone (CPU + Neural Engine) | preparation 6.1 s once after launch; real-time factor 0.129; an 11.6 s reply rendered in 0.97 s before playback |
+| Nicole on the iPhone, streaming | first audio 0.35 s; 11.60 s reply played in 11.61 s; interrupt honoured at once |
 | iPhone with Nicole loaded, idle (Activity Monitor, 20 s) | 67 MB footprint (50 MB without Nicole), 0.01 s CPU in 20 s, thermal state Nominal |
 
 iPhone measurements so far (16 Dec 2026) are a Debug build at rest on Home. Not measured yet: energy and battery over

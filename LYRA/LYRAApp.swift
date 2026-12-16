@@ -104,6 +104,18 @@ struct RootView: View {
             let d = UserDefaults.standard
             if d.bool(forKey: "debugSamples") { await SentinelFeed.shared.loadSamples() }
             if d.bool(forKey: "debugNicole") { await NicoleEngine.debugMeasure(speaker: settings.makeSpeaker()) }
+            if d.integer(forKey: "debugNicoleMinutes") > 0 {   // sustained-speech energy test (Debug only)
+                let s = settings.makeSpeaker(), end = Date().addingTimeInterval(Double(min(d.integer(forKey: "debugNicoleMinutes"), 10)) * 60)
+                var n = 0, peak: UInt64 = 0, thermal = Set<String>()
+                let cpu0 = DebugUsage.cpuSeconds(), t0 = Date()
+                while Date() < end {
+                    _ = await s.speak("Here is your afternoon. You have two meetings, the first at three thirty. It will stay cloudy, with a high of four degrees, and you have walked six thousand steps so far.")
+                    n += 1; peak = max(peak, DebugUsage.footprint()); thermal.insert("\(ProcessInfo.processInfo.thermalState.rawValue)")
+                }
+                let wall = Date().timeIntervalSince(t0), cpu = DebugUsage.cpuSeconds() - cpu0
+                print(String(format: "NICOLE loop: %d replies in %.0f s, nicole=%@, CPU %.1f s (%.1f %% of one core), peak footprint %.0f MB, thermal states %@ (0 nominal, 1 fair, 2 serious, 3 critical)",
+                             n, wall, s.lastUsedNicole ? "yes" : "no", cpu, 100 * cpu / wall, Double(peak) / 1_048_576, thermal.sorted().joined(separator: ",")))
+            }
             if let n = d.string(forKey: "debugMembershipName") { MembershipStore.shared.create(name: n) }   // Simulator only
             if d.bool(forKey: "debugInsights") { ActivityStore.shared.loadScreenshotSamples() }
             if d.bool(forKey: "debugChat") { await talk.send("What's on my schedule today?") }
@@ -190,3 +202,18 @@ private struct TabLabel: View {
         Label { Text(title) } icon: { Image(systemName: symbol).environment(\.symbolVariants, .none) }
     }
 }
+
+#if DEBUG
+/// Debug measurements only: this process's CPU time and memory footprint.
+enum DebugUsage {
+    static func cpuSeconds() -> Double {
+        var u = rusage(); getrusage(RUSAGE_SELF, &u)
+        return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1_000_000
+    }
+    static func footprint() -> UInt64 {
+        var info = task_vm_info_data_t(); var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let r = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
+        return r == KERN_SUCCESS ? info.phys_footprint : 0
+    }
+}
+#endif

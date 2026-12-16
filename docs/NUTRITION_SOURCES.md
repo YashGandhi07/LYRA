@@ -5,6 +5,16 @@ In the app each is still **off until the user turns it on** (Health settings →
 in code (`FoodSourceConsent`) otherwise. CNF and Open Food Facts mappings were checked against one live response each
 ([ACCURACY.md](ACCURACY.md)); USDA waits for the owner's key.
 
+Indian food composition (investigated 16 Dec 2026; nothing downloaded):
+- **IFCT 2017** (Longvah et al., National Institute of Nutrition, ICMR, Hyderabad) is the authoritative source. FAO's
+  catalogue lists it as free access, as a PDF (nin.res.in/ebooks/IFCT2017.pdf) and a mobile app, with **no reuse
+  licence stated**. Community repackagings (nodef/ifct2017: AGPL-3.0 code; @ifct2017/compositions: MIT) license
+  their code, not NIN's values. So LYRA must not bundle or redistribute IFCT values without NIN's written permission.
+- Usable now without new permission: USDA FDC's survey foods (FNDDS) include many South Asian dishes (CC0, already
+  approved; needs your key), Open Food Facts for packaged Indian products, CNF for ingredients via the aliases, and
+  values you read from IFCT yourself and type in (stored as your own entry, source "manual").
+- Option for the owner: ask NIN for permission to include IFCT 2017 values; only then a download would be requested.
+
 How the app uses them (`LYRA/Nutrition/FoodLookup.swift`):
 - **CNF**: the food list (about 5,700 foods, 470 KB) is downloaded once, refreshed after 90 days, and searched on the
   device (`FoodSources.searchCNF`), so search words never leave the phone. Only the chosen food's code is sent.

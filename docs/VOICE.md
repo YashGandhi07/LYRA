@@ -86,8 +86,10 @@ a whole reply when any word isn't covered, never a mix. Built:
 - Playback now streams: the whole reply is planned first (so any unknown word still means Apple's voice for all of
   it), the first piece is rendered and played, and the rest render while she speaks. A failing piece is retried
   once; a second failure stops Nicole there (recorded), never a switch of voice mid-reply. Stop reports
-  "interrupted" before the player is stopped. Device measurement of first-audio time and interruption: pending
-  (phone locked when tried).
+  "interrupted" before the player is stopped. iPhone (16 Dec, Debug): **first audio 0.35 s** (was 0.97 s with
+  render-all), an 11.60 s reply played in 11.61 s (no gaps between pieces), stop after 1 s returned "interrupted".
+  Sustained 3-minute speech test (CPU, memory, thermal): not completed; Power Profiler trace came back malformed,
+  then Instruments lost the device and the phone auto-locked. `-debugNicoleMinutes N` (Debug only) runs it.
 - iPhone 18 Pro (16 Dec 2026, Debug build): with `computeUnits = .all` the GPU compiler **aborted the app**
   ("axes in perm tensor must be unique", a failed assertion), and the launch warm-up would have crashed every
   launch. Fixed before use: CPU + Neural Engine only. Then: preparation 6.1 s, real-time factor 0.129 (calls need
