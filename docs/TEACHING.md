@@ -237,6 +237,42 @@ rules. Scores are measured on held-out synthetic sets ([SENTINEL.md](SENTINEL.md
 
 ---
 
+## 7a. Health & Nutrition, and how accuracy is measured
+
+**The data model** (`LYRAKit/Health/Nutrition.swift`). A food stores values *per 100 g* with its source. A logged
+food freezes those values plus the grams eaten, so editing a database later never rewrites history. Unknown is
+`nil`, not 0; `NutrientTotals` remembers which nutrients were missing so the screen can say "≥ 42 g".
+
+**Worked example: "two rotis, dal and rice".**
+1. `MealText.parse` (no model) splits it: roti ×2, dal (no amount), rice (no amount), and asks how much dal and
+   rice, plus whether oil or ghee was used (dal is usually cooked in fat).
+2. Each food needs values from a real source: a saved food, a scanned label (`LabelReader`), a database entry (once
+   approved), or numbers the user types. LYRA has no built-in nutrition numbers.
+3. Arithmetic: grams × value per 100 g ÷ 100. A roti of 40 g at 297 kcal/100 g gives 2 × 40 × 2.97 = 237.6 kcal.
+4. If an amount was guessed, `EnergyRange` adds ±25 % for that item, so the confirmation says "about 650 kcal,
+   520–780" rather than a falsely exact number.
+5. `FoodValidator` rejects impossible values (e.g. energy far from 4·protein + 4·carbs + 9·fat, the usual sign of
+   kJ typed as kcal). `possibleDuplicate` warns if the same meal was saved in the last 30 minutes.
+
+**Apple Health.** Statistics queries already merge iPhone and Watch samples, so steps aren't double-counted. Sleep
+intervals are merged as a union. LYRA's own written samples carry a sync identifier, so they are excluded when
+reading other apps' logs and replaced (not duplicated) when a meal is edited.
+
+**Answering health questions.** `HealthQuestion.classify` is deterministic and runs *before* the model. A match is
+answered from local data by `HealthAnswers`; the model never sees health data. General questions ("calories in an
+apple"), advice ("how do I sleep better"), actions ("send my steps") and injections are rejected on purpose:
+answering them from the user's own numbers would be wrong. Calls never get this answerer at all.
+
+**How accuracy is measured** ([ACCURACY.md](ACCURACY.md)). Three kinds of evidence, never mixed:
+- *Hand-worked reference cases*: expected values computed by hand and with a separate Python script.
+- *Published vectors*: SRTP from RFC 3711, digest from RFC 2617.
+- *Held-out sets*: written and committed before the code is run on them, used once, then retired. Round 3 sealed
+  193 questions in commit 6aaef92, developed only on other sets, then ran it once: 190/193. The three misses are
+  recorded, not fixed against that set; fixing them needs a new sealed set.
+
+Check yourself: why is "how many calories in a banana" rejected while "how many calories did I eat" is answered?
+(The first is about a food, not the user; answering with the user's total would be a confident wrong answer.)
+
 ## 8. How to check it yourself (on the Mac)
 
 ```sh
@@ -332,6 +368,13 @@ xcodebuild -project LYRA.xcodeproj -scheme LYRA -destination 'generic/platform=i
     once approved, then a carrier number or PushKit once approved.
 
 ---
+
+15. **How do you know your intent recogniser is accurate?** A sealed held-out set committed before development,
+    run once (190/193), with misses recorded rather than tuned away; development used separate sets.
+16. **Why doesn't the language model do the nutrition arithmetic?** Numbers must be exact and reproducible;
+    deterministic code is tested against hand-worked cases, and a model can produce plausible but wrong sums.
+17. **Why does LYRA stop opening after a week?** Free Apple Account signing gives a 7-day provisioning profile.
+    LYRA reads its own profile's expiry and warns a day ahead; the paid program gives a year.
 
 ## 13. A–Z glossary
 

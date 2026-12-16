@@ -36,3 +36,7 @@ xcrun devicectl device install app --device "$DEVICE" "$APP" >/dev/null
 xcrun devicectl device process launch --device "$DEVICE" app.lyra.prototype.k7q2 >/dev/null \
   && echo "LYRA installed and launched." \
   || echo "LYRA installed. If it won't open: Settings → General → VPN & Device Management → trust your developer certificate."
+# Free Apple Account builds stop opening 7 days after signing. Say when, so it's never a surprise.
+EXP=$(security cms -D -i "$APP/embedded.mobileprovision" 2>/dev/null | plutil -extract ExpirationDate raw -o - - 2>/dev/null || true)
+[ -n "$EXP" ] && echo "This build opens until $EXP (UTC). Run this script again before then."
+exit 0

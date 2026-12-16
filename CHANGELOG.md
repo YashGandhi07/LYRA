@@ -5,6 +5,11 @@ There is no tagged release yet: the first release will be made after the app has
 
 ## [Unreleased]: 0.1.0 (prototype, Mac-verified)
 
+### Device launch reliability (16 Dec 2026)
+- System Health shows when a free-account build stops opening; a reminder fires 24 h before (only if
+  notifications are already allowed). The install script prints the expiry. A–Z walkthrough gains a Health and
+  accuracy chapter. 365 tests.
+
 ### Health questions, round 3 (16 Dec 2026)
 - A 193-case final held-out set (typos, speech fillers, ambiguous and unsafe requests) committed before any change
   and run once at the end: 190/193 (98.4 %), 0 non-health questions answered from personal data.

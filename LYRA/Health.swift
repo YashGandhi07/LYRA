@@ -112,6 +112,7 @@ struct HealthView: View {
                 row("Saved settings", damaged.isEmpty ? "Readable" : "\(damaged.count) damaged copy kept", ok: damaged.isEmpty,
                     detail: damaged.isEmpty ? nil : "Defaults are in use for those settings; the damaged data was kept, not deleted.")
                 row("Sync", "Not used", ok: true, detail: "LYRA keeps your data on this device. Nothing is synced or uploaded.")
+                signingRow
             }
             Section {
                 if entries.isEmpty { Text("No problems recorded.").foregroundStyle(.secondary) }
@@ -151,6 +152,22 @@ struct HealthView: View {
         if case .failed(let why) = weather.status { return ("Unavailable", false, why) }
         guard let s = weather.snapshot else { return ("No data yet", true, nil) }
         return ("Updated \(s.fetchedAt.formatted(date: .omitted, time: .shortened))", true, nil)
+    }
+
+    /// Free-account builds stop launching 7 days after signing; this says when, so it never comes as a surprise.
+    @ViewBuilder private var signingRow: some View {
+        let e = AppSigning.expires
+        switch SigningExpiry.state(expires: e, now: Date()) {
+        case .notApplicable: EmptyView()
+        case .valid(let days):
+            row("App signing", "\(days) day\(days == 1 ? "" : "s") left", ok: true,
+                detail: "This build stops opening on \(e!.formatted(date: .abbreviated, time: .shortened)). Reinstall from the Mac before then (scripts/install-iphone.sh).")
+        case .expiringSoon(let h):
+            row("App signing", "Expires in \(h) h", ok: false,
+                detail: "Reinstall from the Mac (scripts/install-iphone.sh) before \(e!.formatted(date: .omitted, time: .shortened)), or iOS will refuse to open LYRA.")
+        case .expired:
+            row("App signing", "Expired", ok: false, detail: "Reinstall from the Mac.")
+        }
     }
 
     private func row(_ title: String, _ value: String, ok: Bool, detail: String?) -> some View {
@@ -203,5 +220,28 @@ private extension PermissionState {
         case .restricted: "Restricted"
         case .unavailable: "Unavailable"
         }
+    }
+}
+
+/// The expiry of this build's provisioning profile (free Apple Account builds only; nil elsewhere).
+enum AppSigning {
+    static let expires: Date? = {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return SigningExpiry.expirationDate(provisioningProfile: data)
+    }()
+
+    /// A reminder 24 hours before LYRA stops opening. Only if notifications are already allowed: this never asks.
+    static func scheduleReminder() async {
+        guard let e = expires, let when = SigningExpiry.reminderDate(expires: e, now: Date()) else { return }
+        let center = UNUserNotificationCenter.current()
+        guard await center.notificationSettings().authorizationStatus == .authorized else { return }
+        let c = UNMutableNotificationContent()
+        c.title = "Reinstall LYRA from your Mac"
+        c.body = "This build stops opening tomorrow. Run the install script on your Mac to keep using LYRA."
+        let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: when)
+        let r = UNNotificationRequest(identifier: "lyra.signingExpiry", content: c,
+                                      trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
+        try? await center.add(r)   // same identifier: replaces, never duplicates
     }
 }

@@ -88,6 +88,8 @@ struct RootView: View {
         }
         #if os(macOS)
         .task { TelephoneService.shared.restoreAfterLaunch() }
+        #else
+        .task { await AppSigning.scheduleReminder() }
         #endif
         #if DEBUG
         .task {

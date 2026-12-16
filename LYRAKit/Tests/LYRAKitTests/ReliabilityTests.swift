@@ -60,3 +60,33 @@ struct ReliabilityTests {
         }
     }
 }
+
+@Suite("Signing expiry")
+struct SigningExpiryTests {
+    // A profile-shaped blob: binary bytes around an XML plist, as in embedded.mobileprovision.
+    static func profile(_ iso: String) -> Data {
+        var d = Data([0x30, 0x82, 0x01, 0x00])
+        d.append(Data("""
+        <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict><key>ExpirationDate</key><date>\(iso)</date><key>Name</key><string>x</string></dict></plist>
+        """.utf8))
+        d.append(Data([0x00, 0xA0, 0xFF]))
+        return d
+    }
+
+    @Test func readsTheExpiry() throws {
+        let e = try #require(SigningExpiry.expirationDate(provisioningProfile: Self.profile("2026-12-20T17:25:23Z")))
+        #expect(e == ISO8601DateFormatter().date(from: "2026-12-20T17:25:23Z"))
+        #expect(SigningExpiry.expirationDate(provisioningProfile: Data("not a profile".utf8)) == nil)
+    }
+
+    @Test func statesAndReminder() {
+        let e = ISO8601DateFormatter().date(from: "2026-12-20T17:25:23Z")!
+        #expect(SigningExpiry.state(expires: nil, now: e) == .notApplicable)
+        #expect(SigningExpiry.state(expires: e, now: e.addingTimeInterval(-4 * 86_400)) == .valid(days: 4))
+        #expect(SigningExpiry.state(expires: e, now: e.addingTimeInterval(-10 * 3600)) == .expiringSoon(hours: 10))
+        #expect(SigningExpiry.state(expires: e, now: e.addingTimeInterval(1)) == .expired)
+        #expect(SigningExpiry.reminderDate(expires: e, now: e.addingTimeInterval(-3 * 86_400)) == e.addingTimeInterval(-86_400))
+        #expect(SigningExpiry.reminderDate(expires: e, now: e.addingTimeInterval(-3600)) == nil)
+    }
+}
