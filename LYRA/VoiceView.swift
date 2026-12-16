@@ -32,6 +32,7 @@ struct VoiceView: View {
                 Spacer(minLength: 0)
                 VoiceOrb(state: orbState, level: model.level, size: 230)
                 Text(status).font(.title3).foregroundStyle(.primary.opacity(0.9))
+                LYRAWave(width: 240).opacity(0.85).padding(.top, 4)
                 if model.state == .listening {
                     Label("Microphone on", systemImage: "mic.fill").font(.caption.weight(.semibold)).foregroundStyle(Theme.urgent)
                 }
@@ -108,7 +109,8 @@ struct VoiceView: View {
                 .padding(.horizontal, 36)
                 .padding(.bottom, 16)
             }
-            .screenBackground()
+            .scrollContentBackground(.hidden)
+            .background { NightBackground().ignoresSafeArea() }
             .lyraHeader()
             .toolbar {
                 ToolbarItem(placement: .navigation) {
@@ -125,6 +127,8 @@ struct VoiceView: View {
                 }
             }
         }
+        // The design's voice screen is always night plum, in light and dark mode alike.
+        .environment(\.colorScheme, .dark)
         .task {
             model.voiceScreenOpen = true
             permissionsOK = await model.voicePermissionsGranted()

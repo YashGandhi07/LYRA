@@ -17,3 +17,23 @@ public enum LocalQueries {
         return !set.isDisjoint(with: topic) && !set.isDisjoint(with: asking) && set.isDisjoint(with: actions)
     }
 }
+
+/// A live card the app attaches under LYRA's reply: today's schedule or the prioritised task list. A card only
+/// shows data; it never performs anything, so it is offered for questions, not for requests to change things.
+public enum ResponseCard: String, Sendable, Equatable {
+    case schedule, tasks
+
+    static let scheduleWords: Set<String> = ["schedule", "calendar", "agenda", "meeting", "meetings", "event", "events", "busy", "free"]
+    static let taskWords: Set<String> = ["task", "tasks", "reminder", "reminders", "todo", "priorities", "priority", "overdue", "due", "first"]
+    static let changes: Set<String> = ["add", "create", "book", "set", "delete", "remove", "cancel", "move", "send", "reply", "email",
+                                       "call", "text", "open", "search", "write"]
+
+    /// The card for a question, or nil. "What's on my schedule?" → schedule. "What should I focus on first?" → tasks.
+    public static func `for`(_ text: String) -> ResponseCard? {
+        let words = Set(text.lowercased().split { !$0.isLetter }.map(String.init))
+        guard words.count <= 16, words.isDisjoint(with: changes) else { return nil }
+        if !words.isDisjoint(with: scheduleWords) { return .schedule }
+        if !words.isDisjoint(with: taskWords) { return .tasks }
+        return nil
+    }
+}

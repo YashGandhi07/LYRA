@@ -17,8 +17,15 @@ final class TalkModel {
         var text: String
         var kind: DialogueResponse.Kind?
         var updates: [SentinelFeed.Item] = []     // career-update cards attached to a local answer
+        var card: ResponseCard?                    // a live schedule or task card under the reply
+        var link: URL?                             // an approved search: opened only when the user taps Open
         var time = Date()
     }
+
+    /// Set when the user asked to log a meal; the root view (or the voice screen) opens the logging sheet with it.
+    /// Nothing is saved until the user confirms there.
+    struct MealLogRequest: Identifiable, Equatable { let id = UUID(); var text: String }
+    var mealToLog: MealLogRequest?
 
     /// When the conversation started (shown at the top of Chat).
     private(set) var startedAt: Date?
@@ -27,6 +34,8 @@ final class TalkModel {
     private(set) var state: DialogueState = .idle
     private(set) var pendingConfirmation: PendingAction?
     private(set) var level: Float = 0
+    /// When LYRA last started a spoken word (drives the orb while she speaks).
+    private(set) var lastWord: Date?
     private(set) var handsFreeRunning = false
     var typed = ""
     var isMuted = false {
@@ -61,13 +70,20 @@ final class TalkModel {
             guard let self else { return .declined }
             return await self.presentConfirmation(action)
         })
-        let session = DialogueSession(responder: OnDeviceConversation(), pipeline: pipeline)
-        let voice = settings.resolvedVoice().identifier
-        let speaker = MutableSpeaker(inner: SystemSpeaker(voiceIdentifier: voice, rateScale: settings.speechRate), muted: mute)
+        let session = DialogueSession(responder: OnDeviceConversation(), pipeline: pipeline, executor: AppExecution.executor())
+        let inner = settings.makeSpeaker()
+        inner.onWord = { [weak self] in self?.lastWord = Date() }
+        let speaker = MutableSpeaker(inner: inner, muted: mute)
         let listener = OnDeviceListener(permissions: SystemPermissions(), endpointer: SilenceEndpointer()) { [weak self] level in
             Task { @MainActor in self?.level = level }
         }
         let c = VoiceConversation(session: session, input: listener, output: speaker)
+        // Health questions are answered here from the user's own data; the model never sees them.
+        Task { await c.setLocalAnswer { [weak self] heard in
+            guard let q = HealthQuestion.classify(heard) else { return nil }
+            await HealthKitService.shared.refreshIfStale()
+            return await self?.healthAnswer(q)
+        } }
         conversation = c
         return c
     }
@@ -79,11 +95,16 @@ final class TalkModel {
         if text == nil { typed = "" }
         append(.init(role: .user, text: t))
         if LocalQueries.isCareerUpdatesQuestion(t) { answerCareerUpdates(); return }
+        if let q = HealthQuestion.classify(t) {
+            await HealthKitService.shared.refreshIfStale()
+            append(.init(role: .lyra, text: healthAnswer(q), kind: .reply)); return
+        }
         let c = current()
         state = .thinking
         let r = await c.type(t)
         state = await c.state
-        if let r { append(.init(role: r.kind == .refusal ? .notice : .lyra, text: r.text, kind: r.kind)) }
+        if let r { append(.init(role: r.kind == .refusal ? .notice : .lyra, text: r.text, kind: r.kind,
+                                card: r.kind == .refusal ? nil : ResponseCard.for(t), link: r.link)) }
         else { append(.init(role: .notice, text: "I'm listening right now. Finish speaking, or tap the microphone to stop.")) }
     }
 
@@ -100,7 +121,8 @@ final class TalkModel {
             return false
         }
         append(.init(role: .user, text: heard))
-        if let r { append(.init(role: r.kind == .refusal ? .notice : .lyra, text: r.text, kind: r.kind)) }
+        if let r { append(.init(role: r.kind == .refusal ? .notice : .lyra, text: r.text, kind: r.kind,
+                                card: r.kind == .refusal ? nil : ResponseCard.for(heard), link: r.link)) }
         return true
     }
 
@@ -158,6 +180,13 @@ final class TalkModel {
     func settingsChanged() async { await end() }
 
     /// Answered from Sentinel's in-memory list: no model call, no action.
+    /// Answers from NutritionStore and Apple Health (already read when a health screen was opened). Logging opens
+    /// the logging sheet; it never saves by itself.
+    func healthAnswer(_ q: HealthQuestion) -> String {
+        if case .logMeal(let text) = q { mealToLog = MealLogRequest(text: text) }
+        return HealthAnswers.answer(q, HealthSnapshot.current())
+    }
+
     private func answerCareerUpdates() {
         let feed = SentinelFeed.shared
         let items = Array(feed.items.filter { $0.category != .notJobRelated }.prefix(4))
@@ -232,7 +261,7 @@ final class MuteFlag: Sendable {
 
 /// Speech output with a mute switch: while muted, replies are shown but not spoken.
 struct MutableSpeaker: SpeechOutput {
-    let inner: SystemSpeaker
+    let inner: NicoleSpeaker
     let muted: MuteFlag
     func speak(_ text: String) async -> SpeechEnd {
         if muted.isOn { return .finished }

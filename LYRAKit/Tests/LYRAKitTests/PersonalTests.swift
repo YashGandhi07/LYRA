@@ -11,7 +11,7 @@ struct PersonalTests {
 
     @Test func prioritization() async throws {
         let ranked = Planner.prioritize(try await Self.sample.reminders(), now: Self.at(8), calendar: Self.cal)
-        #expect(ranked.map(\.item.title) == ["Submit expense report", "Reply to recruiter email", "Buy groceries", "Book flights", "Read chapter 3"])
+        #expect(ranked.map(\.item.title) == ["Submit expense report", "Reply to Alex's email", "Buy groceries", "Book flights", "Read chapter 3"])
         #expect(ranked[0].reason.contains("overdue") && ranked[1].reason.contains("due today") && ranked[1].reason.contains("high priority"))
         #expect(!ranked.contains { $0.item.isCompleted })
     }
@@ -32,7 +32,7 @@ struct PersonalTests {
         #expect(b.lines[0] == "Good morning. It's Thursday, December 3.")
         #expect(b.text.contains("You have 5 events today.") && b.text.contains("First up: “Team stand-up” at 9:30 AM (“Video call”)."))
         #expect(b.text.contains("1 task is overdue, starting with “Submit expense report”."))
-        #expect(b.text.contains("Top priority: “Reply to recruiter email” (due today, high priority, quick)."))
+        #expect(b.text.contains("Top priority: “Reply to Alex's email” (due today, high priority, quick)."))
         #expect(b.text.contains("longest free stretch is 7:30 AM to 9:30 AM") == false)       // 7 PM–10 PM is longer
         #expect(b.text.contains("longest free stretch is 7:00 PM to 10:00 PM"))
         #expect(b.isSimulated && b.text.hasSuffix("(Sample data: calendar and reminders access hasn't been granted.)"))
@@ -41,7 +41,7 @@ struct PersonalTests {
     @Test func eveningAndDailySummaries() async throws {
         let e = try await BriefingBuilder.build(.evening, source: Self.sample, now: Self.at(21), calendar: Self.cal)
         #expect(e.text.contains("You finished 1 task: “Call the bank”."))
-        #expect(e.text.contains("Still open from today: 3, including “Reply to recruiter email”."))
+        #expect(e.text.contains("Still open from today: 3, including “Reply to Alex's email”."))
         #expect(e.text.contains("Tomorrow starts with “Dentist” at 8:30 AM."))
         let d = try await BriefingBuilder.build(.daily, source: Self.sample, now: Self.at(16, 30), calendar: Self.cal)
         #expect(d.text.contains("You have 1 event today.") && d.text.contains("“Gym” at 6:00 PM") && !d.text.contains("Good morning"))

@@ -1,0 +1,43 @@
+# Held-out health questions. Written 16 Dec 2026 BEFORE running the classifier on them, and never used to change it.
+# Format: text<TAB>expected (eatenToday | nutrient:<name> | nutritionWeek | steps | workout | sleep | trends | log | none)
+# Limitation: written by the same AI that wrote the classifier; owner-written cases should be added (see ACCURACY.md).
+what's my calorie count so far today	eatenToday
+total calories today?	eatenToday
+how many kcal did i have	eatenToday
+have i hit my calorie goal	eatenToday
+calories consumed today	eatenToday
+how much fat did i eat	nutrient:fat
+how much sugar have i had today	nutrient:sugar
+what's my sodium intake	nutrient:sodium
+did i get enough fibre today	nutrient:fibre
+how many carbs today	nutrient:carbohydrate
+how much protein so far	nutrient:protein
+how much water did i drink	nutrient:water
+show me this week's calories	nutritionWeek
+weekly nutrition summary	nutritionWeek
+how did i eat over the last 7 days	nutritionWeek
+step count today	steps
+how far did i walk today	steps
+how many steps have i done	steps
+what was my last workout	workout
+how long did i exercise	workout
+did i train today	workout
+how long did i sleep	sleep
+how many hours did i sleep last night	sleep
+what time did i fall asleep	sleep
+how's my health this week	trends
+show my activity trends	trends
+log breakfast: oatmeal and a banana	log
+log a snack	log
+add my dinner, chicken curry and rice	log
+i ate a samosa, log it	log
+what's on my calendar	none
+remind me to drink water at 3	none
+is ghee healthier than butter	none
+how many calories are in an apple	none
+what's the weather	none
+send my workout to my coach	none
+delete today's meals	none
+set a timer for 10 minutes	none
+tell me about protein in lentils	none
+how do i sleep better	none

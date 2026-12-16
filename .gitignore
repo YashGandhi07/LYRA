@@ -5,6 +5,7 @@ LYRAKit/.build/
 LYRAKit/.swiftpm/
 *.xcresult
 *.ipa
+*.xcarchive
 *.dSYM
 *.dSYM.zip
 
@@ -34,3 +35,7 @@ scratch/
 
 # macOS
 .DS_Store
+
+# Nicole model files (third-party, never committed; see scripts/install-nicole.sh)
+LYRA/Nicole.bundle/
+*.mlmodelc/

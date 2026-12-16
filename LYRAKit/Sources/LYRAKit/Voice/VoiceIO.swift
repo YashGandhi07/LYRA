@@ -53,6 +53,7 @@ public struct SilenceEndpointer: Sendable, Equatable {
     public var noSpeechTimeout: Double = 7
     public private(set) var heardSpeech = false
     private var noiseFloor: Float?
+    private var openingLevel: Float?
     private var silence = 0.0, elapsed = 0.0
 
     public init(trailingSilence: Double = 1.2, noSpeechTimeout: Double = 7) {
@@ -62,6 +63,7 @@ public struct SilenceEndpointer: Sendable, Equatable {
     public mutating func feed(rms: Float, seconds: Double) -> Decision {
         guard rms.isFinite, seconds > 0 else { return .keepListening }
         elapsed += seconds
+        if openingLevel == nil { openingLevel = rms }
         let floor = noiseFloor ?? rms
         let isSpeech = rms > max(minimumSpeechLevel, floor * speechToNoiseRatio)
         if isSpeech {
@@ -69,6 +71,11 @@ public struct SilenceEndpointer: Sendable, Equatable {
         } else {
             noiseFloor = floor * 0.9 + rms * 0.1          // adapt only on non-speech audio
             silence += seconds
+            // Talking from the very first frame makes the voice the initial "floor". If the level then falls far
+            // below that opening level, the opening was speech, not noise. Steady noise (a fan) never falls.
+            if !heardSpeech, let opening = openingLevel, opening > minimumSpeechLevel, rms * speechToNoiseRatio < opening {
+                heardSpeech = true; noiseFloor = rms; silence = seconds
+            }
         }
         if heardSpeech, silence + 1e-9 >= trailingSilence { return .endOfSpeech }   // tolerate summed rounding
         if !heardSpeech, elapsed + 1e-9 >= noSpeechTimeout { return .noSpeech }

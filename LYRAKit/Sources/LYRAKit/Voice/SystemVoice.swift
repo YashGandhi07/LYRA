@@ -32,10 +32,16 @@ public final class SystemSpeaker: SpeechOutput {
     private let proxy = SpeakerDelegate()
     private var pending: CheckedContinuation<SpeechEnd, Never>?
     private let rate: Float
+    private let sentencePause: Double
+    fileprivate var lastUtterance: AVSpeechUtterance?
+    /// Called on the main actor as each word starts, so the UI can move with the real speech.
+    public var onWord: (@MainActor () -> Void)?
 
     /// `rateScale` multiplies Apple's default speaking rate (1 = default); it is clamped to 0.75…1.25.
-    public init(voiceIdentifier: String?, rateScale: Double = 1) {
+    /// With `sentencePause` above zero, text is spoken one sentence at a time with that pause after each.
+    public init(voiceIdentifier: String?, rateScale: Double = 1, sentencePause: Double = 0) {
         self.voiceIdentifier = voiceIdentifier
+        self.sentencePause = min(max(sentencePause, 0), 1)
         let r = AVSpeechUtteranceDefaultSpeechRate * Float(min(max(rateScale, 0.75), 1.25))
         rate = min(max(r, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
         proxy.owner = self
@@ -45,14 +51,20 @@ public final class SystemSpeaker: SpeechOutput {
     public func speak(_ text: String) async -> SpeechEnd {
         finish(.interrupted)                                  // never two utterances at once
         guard !Task.isCancelled else { return .interrupted }  // barge-in arrived before speech started
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.rate = rate
-        utterance.postUtteranceDelay = 0.1
-        if let voiceIdentifier { utterance.voice = AVSpeechSynthesisVoice(identifier: voiceIdentifier) }
+        let parts = sentencePause > 0 ? SpeechPhrasing.sentences(text) : [text]
+        let voice = voiceIdentifier.flatMap { AVSpeechSynthesisVoice(identifier: $0) }
+        let utterances = (parts.isEmpty ? [text] : parts).map { part -> AVSpeechUtterance in
+            let u = AVSpeechUtterance(string: part)
+            u.rate = rate
+            u.postUtteranceDelay = sentencePause > 0 ? sentencePause : 0.1
+            if let voice { u.voice = voice }
+            return u
+        }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { c in
                 pending = c
-                synthesizer.speak(utterance)
+                lastUtterance = utterances.last
+                for u in utterances { synthesizer.speak(u) }
             }
         } onCancel: {
             // Runs after the continuation above is registered (both on the main actor), so stop() finds it.
@@ -68,6 +80,7 @@ public final class SystemSpeaker: SpeechOutput {
     fileprivate func finish(_ end: SpeechEnd) {
         pending?.resume(returning: end)
         pending = nil
+        lastUtterance = nil
     }
 }
 
@@ -75,7 +88,15 @@ public final class SystemSpeaker: SpeechOutput {
 private final class SpeakerDelegate: NSObject, AVSpeechSynthesizerDelegate {
     weak var owner: SystemSpeaker?
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
-        Task { @MainActor in self.owner?.finish(.finished) }
+        let id = ObjectIdentifier(u)
+        Task { @MainActor in
+            // Several sentences are queued: the reply has finished only when the last one has.
+            guard let owner = self.owner, let last = owner.lastUtterance, ObjectIdentifier(last) == id else { return }
+            owner.finish(.finished)
+        }
+    }
+    nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, willSpeakRangeOfSpeechString r: NSRange, utterance u: AVSpeechUtterance) {
+        Task { @MainActor in self.owner?.onWord?() }
     }
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) {
         Task { @MainActor in self.owner?.finish(.interrupted) }

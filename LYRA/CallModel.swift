@@ -24,11 +24,11 @@ final class CallModel {
     /// Answer (from the alarm) or a practice call from the screen.
     func answer(_ purpose: CallPurpose) async {
         guard call == nil else { return }
-        let session = DialogueSession(responder: OnDeviceConversation(), pipeline: Pipeline.forApp(confirmer: NoConfirmation()))
+        let session = DialogueSession(responder: OnDeviceConversation(), pipeline: Pipeline.forApp(confirmer: NoConfirmation()),
+                                      executor: AppExecution.executor())
         let settings = AppSettings.shared
-        let voice = settings.resolvedVoice().identifier
         let jobSummary = SentinelFeed.shared.latestImportantSummary(showSender: settings.showSenderInAlerts)
-        let c = LYRACall(purpose: purpose, session: session, output: SystemSpeaker(voiceIdentifier: voice, rateScale: settings.speechRate)) {
+        let c = LYRACall(purpose: purpose, session: session, output: settings.makeSpeaker()) {
             let now = Date()
             let source = await PersonalSources.choose(using: SystemPermissions(), now: now)
             switch purpose {

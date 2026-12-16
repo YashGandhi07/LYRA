@@ -22,7 +22,8 @@ if git grep -nIE '/Users/[A-Za-z0-9._-]+/' -- . ':!scripts/repo-audit.sh'; then 
 
 # 4. Email addresses other than reserved example domains and GitHub noreply
 emails=$(git grep -hIoE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' -- . ':!scripts/repo-audit.sh' \
-  | grep -vE '@([A-Za-z0-9-]+\.)*example(\.(com|org|net))?$|@users\.noreply\.github\.com$' | sort -u)
+  | grep -vE '@([A-Za-z0-9-]+\.)*example(\.(com|org|net))?$|@([A-Za-z0-9-]+\.)*(test|invalid)$|@users\.noreply\.github\.com$' \
+  | grep -vxF 'testrealm@host.com' | sort -u)      # reserved test domains (RFC 2606) and the RFC 2617 digest test vector's realm
 [ -n "$emails" ] && { echo "$emails"; report "non-example email address in tracked files"; }
 
 # 5. Hard-coded development team

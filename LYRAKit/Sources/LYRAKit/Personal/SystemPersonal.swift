@@ -7,7 +7,7 @@ import UserNotifications
 
 public enum PersonalDataError: Error, Equatable, Sendable { case notAuthorized }
 
-/// Calendar and reminders through EventKit (read-only).
+/// Calendar and reminders through EventKit (reads). Changes go through `ReminderWriter`, one confirmed tap at a time.
 public final class EventKitSource: PersonalDataSource, @unchecked Sendable {
     // EKEventStore is documented as safe to use from multiple threads for fetching.
     private let store = EKEventStore()
@@ -35,7 +35,8 @@ public final class EventKitSource: PersonalDataSource, @unchecked Sendable {
                     default: .none
                     }
                     return ReminderItem(title: r.title ?? "Untitled", due: r.dueDateComponents?.date, priority: p,
-                                        isCompleted: r.isCompleted, completedAt: r.completionDate)
+                                        isCompleted: r.isCompleted, completedAt: r.completionDate,
+                                        identifier: r.calendarItemIdentifier)
                 }
                 c.resume(returning: mapped)
             }

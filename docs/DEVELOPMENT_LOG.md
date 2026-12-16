@@ -1,4 +1,8 @@
-# LYRA-App prototype notes
+# Development log
+
+Dated engineering notes written during development: decisions, failures, fixes and every live model call.
+They are kept as written. Where they disagree with the current docs, the current docs are right.
+
 
 Native SwiftUI app (iOS + macOS) replacing the failing Shortcuts Core → Validate hand-off.
 The Shortcuts project in `../LYRA` is unchanged and kept as is.
