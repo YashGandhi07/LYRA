@@ -1,7 +1,12 @@
 # Development checklist
 
 ## Checkpoint (resume here)
-- Tests: 303 (257 general + 13 runtime + 32 Sentinel + 1 expensive crypto), iOS/macOS builds, Release hook check, audit clean.
+- Tests: 331 (285 general + 13 runtime + 32 Sentinel + 1 expensive crypto), iOS/macOS builds, Release hook check, audit clean.
+- 16 Dec: owner's Final Master Specification received (44 sections). Health & Nutrition module added (docs/HEALTH.md):
+  LYRAKit logic tested; screens Sim-checked. HealthKit entitlement NOT yet added: must first confirm the free
+  Personal Team can sign it, on the iPhone. Next in this area: assistant nutrition questions, briefing/Insights
+  sections, meal/hydration reminders, 'health on calls' setting, database lookup (needs approval).
+- 16 Dec: iPhone listed as paired but `devicectl` launch failed ("disconnected immediately"): needs cable/unlock.
 - Nicole prep done in LYRAKit (chunker, fallback policy, resampler). Model wiring waits for download approval.
 - Membership/account/Wallet/legal/support built and Sim-checked (docs/ACCOUNT.md); Face ID, Wallet, card back need the iPhone.
 - Design refs: ~/Downloads/LYRA-wallet-video-reference.jpg + LYRA-cardholder-reference.jpg applied (Sim-checked, 4 states). Device check pending.
@@ -53,6 +58,7 @@ Lets work resume accurately after an interruption. An item is ticked only when i
 - [x] Carrier TLS probed: voip.ms certificate valid but no forward secrecy; Telnyx TLS 1.3
 - [x] Nicole model selected (aufklarer/Kokoro-82M-CoreML-INT8 @ 4ef656f555, 92 MB); approval request in VOICE.md
 - [ ] First live call over the carrier (needs account approval); relay path on devices; Nicole integration (needs download approval)
+- [ ] Health & Nutrition on the iPhone: HealthKit signing, permissions, reads, meal write/edit/delete, label and barcode scans
 - [ ] Release v0.1.0 (requirements below)
 
 ## v0.1.0 release requirements
@@ -74,5 +80,6 @@ SRTP) and the natural neural voice are outstanding; they are planned for later v
 - [ ] Phone number for LYRA: approve a provider and decide on forward secrecy (voip.ms lacks it; Telnyx has it). See COMMUNICATION.md
 - [ ] Kokoro af_nicole: approve a specific conversion and phonemizer (see VOICE.md)
 - [ ] Weather: approve turning Open-Meteo on
+- [ ] Nutrition database: approve USDA FoodData Central and/or Canadian Nutrient File (licences and API terms still to be verified before asking)
 - [ ] Device screenshots: approve publication after privacy check
 - [ ] Live model calls: 25 approved on 2026-12-04; 2 used on 2026-12-13 (call tests)

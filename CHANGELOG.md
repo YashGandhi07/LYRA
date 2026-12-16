@@ -5,6 +5,18 @@ There is no tagged release yet: the first release will be made after the app has
 
 ## [Unreleased]: 0.1.0 (prototype, Mac-verified)
 
+### Health & Nutrition (16 Dec 2026)
+- LYRAKit: nutrients with unknown kept distinct from zero, mass/volume/portion conversions, food and meal validation
+  (including a 4/4/9 energy check that catches kJ typed as kcal), optional user goals, a versioned 400-day archive,
+  per-day history in local calendar days (DST-safe), averages per logged day.
+- Meal text reader ("two rotis, dal and rice" → foods and the amounts to ask for) and a Nutrition Facts reader for
+  Canadian bilingual and US labels; neither uses the model.
+- Apple Health rules: LYRA's own samples dropped when reading other apps' logs, iPhone/Watch sleep overlap merged,
+  health never spoken on calls without a separate permission.
+- App: Health & Nutrition screen (You and Home), meal logging with label and barcode scanning (VisionKit, on device),
+  Apple Health reads and opt-in meal writes, nutrition export and deletion, a Health and Nutrition data policy draft.
+- 28 new tests, 331 in total. Simulator-checked; not yet on the iPhone.
+
 ### Release safety and Nicole preparation (13 Dec 2026)
 - CI builds Release and fails if any debug-only launch argument or screenshot hook is in the binary (0 of 11 found).
 - Nicole groundwork without the model: text chunking to the model's limits, the Apple-voice fallback policy for

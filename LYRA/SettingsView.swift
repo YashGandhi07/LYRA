@@ -135,6 +135,7 @@ struct SettingsView: View {
         section("Settings") {
             VStack(spacing: 0) {
                 row("person.crop.circle", "Account", value: settings.displayName.isEmpty ? nil : settings.displayName) { AccountView() }
+                row("heart.text.square", "Health & Nutrition") { NutritionView() }
                 row("wallet.pass", "Membership", value: MembershipStore.shared.membership?.tier.title) { MembershipView() }
                 row("person", "Personalisation") { PersonalizationView() }
                 row("cloud.sun", "Weather", value: weather.isEnabled ? "On" : "Off") { WeatherSettingsView() }
@@ -430,15 +431,20 @@ struct PrivacyView: View {
     @Environment(SentinelFeed.self) private var feed
     @State private var confirmReset = false
     @State private var confirmActivity = false
+    @State private var confirmNutrition = false
     var body: some View {
         Form {
             Section {
                 Button("End conversation and forget it") { Task { await talk.end() } }
                 Button("Clear Sentinel messages") { feed.clear() }
                 Button("Delete activity history", role: .destructive) { confirmActivity = true }
+                if NutritionStore.shared.hasData, let data = try? NutritionStore.shared.exportData() {
+                    ShareLink("Export nutrition", item: NutritionExport(data: data), preview: SharePreview("LYRA nutrition.json"))
+                }
+                Button("Delete nutrition history", role: .destructive) { confirmNutrition = true }
                 Button("Reset all preferences", role: .destructive) { confirmReset = true }
             } footer: {
-                Text("The AI runs on this device. Conversations, messages and briefings are kept in memory only and are gone when LYRA closes. Saved on this device and never synced: your preferences, and your Insights activity history (kept for 400 days).")
+                Text("The AI runs on this device. Conversations, messages and briefings are kept in memory only and are gone when LYRA closes. Saved on this device and never synced: your preferences, your Insights activity history and your nutrition log (each kept for 400 days).")
             }
         }
         .formStyle(.grouped)
@@ -449,6 +455,17 @@ struct PrivacyView: View {
         .confirmationDialog("Delete activity history?", isPresented: $confirmActivity) {
             Button("Delete", role: .destructive) { ActivityStore.shared.deleteAll() }
         } message: { Text("Every focus, study and recorded session is removed from Insights. This can't be undone.") }
+        .confirmationDialog("Delete nutrition history?", isPresented: $confirmNutrition) {
+            Button("Delete", role: .destructive) { NutritionStore.shared.deleteAll() }
+        } message: { Text("Every meal, saved food and goal is removed from LYRA. Meals already saved to Apple Health stay there; remove them in the Health app.") }
+    }
+}
+
+/// The nutrition log as a JSON file for the share sheet (the same format LYRA stores).
+struct NutritionExport: Transferable {
+    var data: Data
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .json) { $0.data }.suggestedFileName("LYRA nutrition.json")
     }
 }
 

@@ -19,6 +19,7 @@ on-device intelligence, voice interaction, personal automation and productivity 
 8. [Request processing pipeline](#request-processing-pipeline)
 9. [Voice architecture](#voice-architecture)
 10. [Productivity tracking](#productivity-tracking)
+    - [Health and nutrition](#health-and-nutrition)
 11. [Automation architecture](#automation-architecture)
 12. [Local data persistence](#local-data-persistence)
 13. [Privacy and security](#privacy-and-security)
@@ -43,7 +44,7 @@ Swift request, and a deterministic security layer decides whether anything may h
 speech all run on the device. The only internet request in the app is an optional weather forecast, which is off
 until you turn it on. Calls to LYRA stay on your home network. LYRA uses no servers, no external AI APIs and no third-party packages.
 
-> **Status:** working prototype, version 0.1. All logic is covered by 303 automated tests in CI. The app has been
+> **Status:** working prototype, version 0.1. All logic is covered by 331 automated tests in CI. The app has been
 > installed and run on an iPhone 18 Pro with free Personal Team signing. Device verification of the current
 > design, voice and Siri is still in progress (see [Features and implementation status](#features-and-implementation-status)).
 
@@ -85,6 +86,11 @@ Each feature has one of four statuses:
 | Insights | Today / 7D / 30D / 90D, score, task completion, focus, study, deep work, goals, comparisons | Tested |
 | | Bar, donut and ring charts (Swift Charts) | Built |
 | | Measured, recorded and scheduled time kept apart | Tested |
+| Health & Nutrition | Meal log (breakfast to drinks), saved foods, favourites, goals you set, Today / 7D / 30D / 90D | Tested (logic); built (screens) |
+| | Typed or dictated meals ("two rotis, dal and rice") split into foods, with the missing amounts asked for | Tested |
+| | Nutrition Facts label scan (Canadian bilingual and US) and barcode scan, on the device | Reader tested; camera path needs the iPhone |
+| | Apple Health: steps, energy burned, workouts, sleep, weight; meals written once, never double-counted | Built; needs the HealthKit capability and the iPhone |
+| | Food database search (USDA FoodData Central, Canadian Nutrient File), online barcode lookup | Planned: needs approval |
 | Automations | Morning briefing, smart reminders, follow-ups, study routine, plan tomorrow (local notifications) | Built |
 | | Focus and study sessions saved to Insights, including ones that finish while LYRA is closed | Built |
 | | Custom routines (up to 10) | Tested |
@@ -312,6 +318,13 @@ weights: [docs/PRODUCTIVITY.md](docs/PRODUCTIVITY.md).
 
 LYRA can't see Screen Time, other apps, Messages or calls, and Insights never suggests that it can.
 
+## Health and nutrition
+
+Meals are logged in LYRA and kept on the device. Each value says where it came from (a package label, your own
+entry, or a named database), estimates are marked, and a nutrient no source gave is shown as unknown, never as 0.
+LYRA ships no nutrition numbers of its own. Calories eaten (from your log) and calories burned (from Apple Health)
+stay in separate cards. Goals are optional and yours. Details, formulas and diagrams: [docs/HEALTH.md](docs/HEALTH.md).
+
 ## Automation architecture
 
 Every switch does one real thing, and the screen says what that is:
@@ -450,7 +463,7 @@ don't.
 ```sh
 git clone https://github.com/YashGandhi07/LYRA.git
 cd LYRA/LYRAKit
-swift test                       # 303 tests, no model calls
+swift test                       # 331 tests, no model calls
 ```
 
 Run the app on a Mac: open `LYRA.xcodeproj`, choose the **LYRA** scheme and *My Mac*. Install it on an iPhone with
@@ -476,7 +489,7 @@ scripts/           install-iphone.sh, repo-audit.sh, make-artwork.swift (icon, o
 
 ## Testing and continuous integration
 
-303 tests in 52 suites, written with Swift Testing. CI runs them on every pull request in three processes: 257 general
+331 tests in 59 suites, written with Swift Testing. CI runs them on every pull request in three processes: 285 general
 tests, then the 13 runtime wall-clock tests on their own, then the 32 Sentinel evaluation tests and the CPU-heavy
 production-cost passphrase test, kept apart so nothing can slow the timing checks. The same run also does a privacy
 audit, unsigned builds for macOS and iOS, and a Release build checked for debug-only hooks ([diagram 11](docs/SYSTEM_DESIGN.md#11-deployment-and-cicd)).

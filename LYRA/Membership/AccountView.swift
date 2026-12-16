@@ -95,7 +95,8 @@ struct AccountView: View {
         }
         do {
             let activity = try String(decoding: ActivityStore.shared.archive.encoded(), as: UTF8.self)
-            let e = LYRAExport(exportedAt: Date(), membership: store.membership, preferences: prefs, activityJSON: activity)
+            let nutrition = try String(decoding: NutritionStore.shared.exportData(), as: UTF8.self)
+            let e = LYRAExport(exportedAt: Date(), membership: store.membership, preferences: prefs, activityJSON: activity, nutritionJSON: nutrition)
             export = ExportFile(data: try e.encoded()); exportError = nil
         } catch { exportError = "The export couldn't be prepared. Nothing was shared." }
     }
@@ -104,8 +105,9 @@ struct AccountView: View {
         guard await DeviceAuth.confirm("Delete your LYRA data") == .allowed else { return }
         store.delete()
         ActivityStore.shared.deleteAll()
+        NutritionStore.shared.deleteAll()
         HealthLog.shared.clear()
-        for k in ["wallet.passTypeIdentifier", "wallet.teamIdentifier", "automation.custom", "telephone.lineOn"] { UserDefaults.standard.removeObject(forKey: k) }
+        for k in ["wallet.passTypeIdentifier", "wallet.teamIdentifier", "automation.custom", "telephone.lineOn", "healthkit.enabled", "healthkit.writeMeals"] { UserDefaults.standard.removeObject(forKey: k) }
         for k in SafeDefaults.unreadableKeys { UserDefaults.standard.removeObject(forKey: k) }
         #if os(macOS)
         TelephoneService.shared.forgetEverything()

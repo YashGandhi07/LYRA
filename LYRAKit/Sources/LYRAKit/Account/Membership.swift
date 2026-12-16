@@ -189,8 +189,10 @@ public struct LYRAExport: Codable, Sendable {
     public let membership: Membership?
     public let preferences: [String: String]
     public let activityJSON: String?
-    public init(exportedAt: Date, membership: Membership?, preferences: [String: String], activityJSON: String?) {
-        self.exportedAt = exportedAt; self.membership = membership; self.activityJSON = activityJSON
+    /// Meals, saved foods and goals. Optional so exports made before nutrition existed still read.
+    public var nutritionJSON: String?
+    public init(exportedAt: Date, membership: Membership?, preferences: [String: String], activityJSON: String?, nutritionJSON: String? = nil) {
+        self.exportedAt = exportedAt; self.membership = membership; self.activityJSON = activityJSON; self.nutritionJSON = nutritionJSON
         // Defence in depth: drop anything that looks like a secret even if a caller passes it in.
         self.preferences = preferences.filter { k, _ in
             let l = k.lowercased()

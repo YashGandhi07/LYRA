@@ -37,6 +37,7 @@ struct HomeView: View {
                         }
                         grid
                         careerCard
+                        nutritionCard
                         briefingCard
                         TodayPlanCard(briefing: briefing) { router.homePath = [.schedule] }
                         if briefing.isSimulated {
@@ -63,6 +64,7 @@ struct HomeView: View {
                 case .schedule: ScheduleView(briefing: briefing)
                 case .tasks: TasksView(briefing: briefing)
                 case .career: SentinelView()
+                case .nutrition: NutritionView().screenBackground().navigationTitle("Health & Nutrition")
                 }
             }
         }
@@ -150,6 +152,34 @@ struct HomeView: View {
             .surface()
         }
         .buttonStyle(.plain)
+    }
+
+    /// Calories eaten today (from LYRA's log) and steps (from Apple Health, if connected). Never combined.
+    private var nutritionCard: some View {
+        let today = NutritionStore.shared.today()
+        let kcal = today?.totals.amounts[.energy]
+        let steps = HealthKitService.shared.today.steps
+        let goal = NutritionStore.shared.goals.energy
+        var parts: [String] = []
+        if let kcal { parts.append("\((today?.totals.isLowerBound(.energy) ?? false) ? "≥ " : "")\(Int(kcal.rounded())) kcal eaten" + (goal.map { " of \(Int($0))" } ?? "")) }
+        if let steps { parts.append("\(Int(steps).formatted()) steps") }
+        return Button { router.homePath = [.nutrition] } label: {
+            HStack(spacing: 12) {
+                IconWell(symbol: "heart.text.square", size: 36, tint: Theme.teal)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Health & Nutrition").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                    Text(parts.isEmpty ? "Nothing logged today" : parts.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if today?.hasEstimates == true { Badge(text: "Estimate", tint: Theme.amber) }
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(12)
+            .surface()
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens Health & Nutrition")
     }
 
     private var briefingCard: some View {

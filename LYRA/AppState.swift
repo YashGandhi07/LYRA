@@ -11,7 +11,7 @@ final class AppRouter {
     /// The five tabs: Home, Assistant, Automations, Insights and You (voice and settings).
     enum Destination: Hashable { case home, chat, automations, insights, you }
     /// Pages pushed on Home. Every Home card opens one of these.
-    enum HomeRoute: Hashable { case briefing, schedule, tasks, career }
+    enum HomeRoute: Hashable { case briefing, schedule, tasks, career, nutrition }
     var tab: Destination = .home
     var homePath: [HomeRoute] = []
     /// True while the full-screen voice conversation is showing.
@@ -44,6 +44,7 @@ final class AppRouter {
         case "briefing": homePath = [.briefing]
         case "schedule": homePath = [.schedule]
         case "tasks": homePath = [.tasks]
+        case "nutrition": homePath = [.nutrition]
         case let t? where t.hasPrefix("doc:"): tab = .you
         default: break
         }

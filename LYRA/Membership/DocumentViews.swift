@@ -88,6 +88,7 @@ struct LegalCentreView: View {
         DocLink(id: "legal-acceptable-use", title: "Acceptable Use", symbol: "checkmark.shield"),
         DocLink(id: "legal-ai", title: "AI Disclosure", symbol: "sparkles"),
         DocLink(id: "legal-telephone", title: "Telephone Calls and Consent", symbol: "phone"),
+        DocLink(id: "legal-health", title: "Health and Nutrition Data", symbol: "heart.text.square"),
         DocLink(id: "legal-retention", title: "Data Retention and Deletion", symbol: "trash"),
         DocLink(id: "legal-third-party", title: "Third-party Services", symbol: "network"),
         DocLink(id: "legal-open-source", title: "Open-source Acknowledgements", symbol: "chevron.left.forwardslash.chevron.right"),
