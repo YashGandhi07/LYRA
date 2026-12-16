@@ -180,7 +180,8 @@ private func food(_ id: String, kcal: Double? = 300, p: Double? = 10, c: Double?
         #expect(p.items == [MealTextItem(name: "roti", quantity: 2, unit: nil),
                             MealTextItem(name: "dal", quantity: nil, unit: nil),
                             MealTextItem(name: "rice", quantity: nil, unit: nil)])
-        #expect(p.questions == ["How much dal did you have?", "How much rice did you have?"])
+        #expect(p.questions == ["How much dal did you have?", "How much rice did you have?",
+                                "Was it cooked with oil, ghee or butter? If so, add it as a food."])   // dal is usually cooked in fat
     }
 
     @Test func unitsAndFractions() {
@@ -452,5 +453,109 @@ private func food(_ id: String, kcal: Double? = 300, p: Double? = 10, c: Double?
         #expect(f.per100g[.energy] == 116 && f.per100g[.protein] == 9 && f.per100g.values.count == 2)
         #expect(f.source == .database(name: "Canadian Nutrient File", id: "3333"))
         #expect(FoodSourceID.canadianNutrientFile.attribution.contains("Open Government Licence – Canada"))
+    }
+}
+
+/// Reference cases from docs/ACCURACY.md. Expected values were worked out by hand and re-computed with a separate
+/// Python calculation, not with LYRA's code. Do not change an expected value to make a test pass.
+@Suite struct NutritionReferenceCases {
+    private func f(_ kcal: Double, p: Double? = nil, portions: [Portion] = [], density: Double? = nil,
+                   source: NutritionSource = .database(name: "Ref", id: "1")) -> Food {
+        var a = NutrientAmounts(); a[.energy] = kcal; a[.protein] = p
+        return Food(id: "ref", name: "ref", per100g: a, portions: portions, gramsPerMillilitre: density, source: source)
+    }
+    private func close(_ a: Double?, _ b: Double, _ tol: Double = 1e-6) -> Bool { a.map { abs($0 - b) <= tol } ?? false }
+
+    @Test func r1_gramsScaleLinearly() throws {
+        let i = try LoggedFood(food: f(130, p: 2.7), amount: .mass(150, .gram), portionIsEstimated: false)
+        #expect(close(i.nutrients[.energy], 195.0) && close(i.nutrients[.protein], 4.05))
+    }
+    @Test func r2_namedPortions() throws {
+        let i = try LoggedFood(food: f(297, portions: [Portion(name: "roti", grams: 40)]), amount: .portions(2, name: "roti"), portionIsEstimated: true)
+        #expect(close(i.nutrients[.energy], 237.6))
+    }
+    @Test func r3_usCupWithDensity() throws {
+        let i = try LoggedFood(food: f(42, density: 1.03), amount: .volume(1, .usCup), portionIsEstimated: false)
+        #expect(close(i.grams, 243.685883595) && close(i.nutrients[.energy], 102.3480711099))
+    }
+    @Test func r4_ounces() throws {
+        let i = try LoggedFood(food: f(250), amount: .mass(5, .ounce), portionIsEstimated: false)
+        #expect(close(i.grams, 141.747615625) && close(i.nutrients[.energy], 354.3690390625))
+    }
+    @Test func r5_labelServingRoundTrip() throws {
+        let r = LabelReader.read(["Serving size 1 bar (55g)", "Calories 230"])
+        let per100 = try #require(r.per100g())
+        #expect(close(per100[.energy], 418.1818181818182))
+        let food = Food(id: "l", name: "bar", per100g: per100, portions: [Portion(name: "bar", grams: 55)], source: .label)
+        let i = try LoggedFood(food: food, amount: .portions(1, name: "bar"), portionIsEstimated: false)
+        #expect(close(i.nutrients[.energy], 230.0, 1e-9))                 // exactly the label's number back
+    }
+    @Test func r6_ranges() throws {
+        let guessed = try LoggedFood(food: f(100), amount: .mass(200, .gram), portionIsEstimated: true)     // 200 kcal ±25 %
+        let weighed = try LoggedFood(food: f(100), amount: .mass(100, .gram), portionIsEstimated: false)    // 100 kcal exact
+        let r = try #require(EnergyRange.of([guessed, weighed]))
+        #expect(close(r.low, 250) && close(r.central, 300) && close(r.high, 350))
+        let both = try LoggedFood(food: f(100, source: .estimate(basis: "recipe")), amount: .mass(300, .gram), portionIsEstimated: true)
+        let r2 = try #require(EnergyRange.of([both]))
+        #expect(close(r2.low, 180) && close(r2.high, 420))
+        #expect(try #require(EnergyRange.of([weighed])).isExact)
+    }
+    @Test func r7_openFoodFactsSodium() throws {
+        let json = #"{"status":1,"product":{"code":"12345678","product_name":"x","serving_quantity":40,"nutriments":{"energy-kcal_100g":100,"sodium_100g":0.2}}}"#
+        let food = try FoodSources.parseOFFProduct(Data(json.utf8))
+        let i = try LoggedFood(food: food, amount: .portions(1, name: "serving"), portionIsEstimated: false)
+        #expect(close(food.per100g[.sodium], 200) && close(i.nutrients[.sodium], 80))
+    }
+    @Test func r8_duplicateWarning() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let item = try LoggedFood(food: f(130), amount: .mass(150, .gram), portionIsEstimated: false)
+        var a = NutritionArchive()
+        try a.upsert(Meal(type: .lunch, eatenAt: now.addingTimeInterval(-600), items: [item]), now: now)
+        #expect(a.possibleDuplicate(of: Meal(type: .lunch, eatenAt: now, items: [item])) != nil)
+        #expect(a.possibleDuplicate(of: Meal(type: .lunch, eatenAt: now.addingTimeInterval(3600 * 3), items: [item])) == nil)
+        let more = try LoggedFood(food: f(130), amount: .mass(200, .gram), portionIsEstimated: false)
+        #expect(a.possibleDuplicate(of: Meal(type: .lunch, eatenAt: now, items: [more])) == nil)
+    }
+    @Test func savedFoodsWithoutStateStillLoad() throws {
+        // A food saved before `state` existed has no "state" key; it must load as unknown, not fail.
+        let old = #"{"id":"user:1","name":"roti","per100g":{"energy":297},"portions":[],"source":{"manual":{}}}"#
+        let food = try JSONDecoder().decode(Food.self, from: Data(old.utf8))
+        #expect(food.state == nil && food.per100g[.energy] == 297)
+    }
+}
+
+/// Held-out evaluation of HealthQuestion (Fixtures/health-intents/heldout.tsv). Reports the measured accuracy and
+/// every miss; it deliberately does not fail on misses, so the cases can't be bent to pass. Accuracy is in ACCURACY.md.
+@Suite struct HealthIntentEvaluation {
+    static func label(_ q: HealthQuestion?) -> String {
+        switch q {
+        case nil: "none"
+        case .eatenToday: "eatenToday"
+        case .nutrientToday(let n): "nutrient:\(n.rawValue)"
+        case .nutritionWeek: "nutritionWeek"
+        case .steps: "steps"
+        case .workout: "workout"
+        case .sleep: "sleep"
+        case .trends: "trends"
+        case .logMeal: "log"
+        }
+    }
+
+    @Test(arguments: ["heldout.tsv", "heldout-v2.tsv"]) func heldOutAccuracy(file: String) throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/health-intents/\(file)")
+        let rows = try String(contentsOf: url, encoding: .utf8).split(separator: "\n")
+            .filter { !$0.hasPrefix("#") }.map { $0.split(separator: "\t").map(String.init) }.filter { $0.count == 2 }
+        #expect(rows.count == 40)
+        var correct = 0, falseLocal = 0
+        var misses: [String] = []
+        for r in rows {
+            let got = Self.label(HealthQuestion.classify(r[0]))
+            if got == r[1] { correct += 1 } else {
+                misses.append("\(r[0]) → \(got) (expected \(r[1]))")
+                if r[1] == "none" { falseLocal += 1 }
+            }
+        }
+        print("HEALTH_INTENT_EVAL \(file) correct=\(correct)/\(rows.count) wrongly_captured_non_health=\(falseLocal)")
+        for m in misses { print("HEALTH_INTENT_MISS \(m)") }
     }
 }

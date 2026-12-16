@@ -15,8 +15,15 @@ public struct MealTextItem: Sendable, Equatable {
 public struct MealTextParse: Sendable, Equatable {
     public var items: [MealTextItem]
     public var mealType: MealType?
-    /// Questions to ask before the meal can be saved, one per food without a portion.
-    public var questions: [String] { items.filter(\.needsPortion).map { "How much \($0.name) did you have?" } }
+    /// Questions to ask before the meal can be saved, one per food without a portion, plus one about cooking fat
+    /// for dishes that are usually cooked in it (oil or ghee can add 100+ kcal and is easy to forget).
+    public var questions: [String] {
+        var q = items.filter(\.needsPortion).map { "How much \($0.name) did you have?" }
+        if items.contains(where: { MealText.usuallyCookedInFat($0.name) }) && !items.contains(where: { MealText.isFat($0.name) }) {
+            q.append("Was it cooked with oil, ghee or butter? If so, add it as a food.")
+        }
+        return q
+    }
 }
 
 public enum MealText {
@@ -85,6 +92,12 @@ public enum MealText {
         }
         return MealTextParse(items: items, mealType: meal)
     }
+
+    static let fatWords = ["oil", "ghee", "butter", "lard"]
+    static let cookedInFat = ["dal", "daal", "curry", "sabzi", "sabji", "paratha", "stir fry", "fried", "tadka", "biryani",
+                              "pulao", "masala", "omelette", "omelet", "fries", "samosa", "pakora", "bhaji", "poutine", "korma"]
+    static func isFat(_ n: String) -> Bool { fatWords.contains { n.contains($0) } }
+    static func usuallyCookedInFat(_ n: String) -> Bool { cookedInFat.contains { n.contains($0) } }
 
     /// "2", "1.5", "1/2", "200g", "250ml".
     static func number(_ s: String) -> (Double, String?)? {

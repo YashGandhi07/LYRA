@@ -41,7 +41,7 @@ been tried with the free Personal Team yet (see the checklist).
 | Saved foods, favourites, manual entry, editing, deletion | Built |
 | Food database search (USDA FoodData Central, Canadian Nutrient File) | Requests and parsers tested offline; **network off until approved** ([NUTRITION_SOURCES.md](NUTRITION_SOURCES.md)) |
 | Online barcode lookup (Open Food Facts) | Same: tested offline, off until approved |
-| Photo meal identification | Built: Apple's on-device classifier suggests food names (allow-list of 134 food labels checked against Vision's taxonomy); amounts always asked. Not yet tried on real meal photos |
+| Photo meal identification | Built: Apple's on-device classifier suggests food names (allow-list of 150 food labels checked against Vision's taxonomy); amounts always asked. Not yet tried on real meal photos |
 
 ## Diagrams
 

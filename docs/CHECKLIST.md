@@ -1,12 +1,14 @@
 # Development checklist
 
 ## Checkpoint (resume here)
-- Tests: 346 (300 general + 13 runtime + 32 Sentinel + 1 expensive crypto), iOS/macOS builds, Release hook check, audit clean.
+- Tests: 356 (310 general + 13 runtime + 32 Sentinel + 1 expensive crypto), iOS/macOS builds, Release hook check, audit clean.
 - 16 Dec: owner's Final Master Specification received (44 sections). Health & Nutrition module added (docs/HEALTH.md):
   LYRAKit logic tested; screens Sim-checked. HealthKit entitlement NOT yet added: must first confirm the free
   Personal Team can sign it, on the iPhone. Assistant answers, briefing line, Insights card, reminders and photo
   suggestions done. Food sources: parsers tested offline, requests gated by FoodSourceConsent; the app-side lookup
   UI and Keychain FDC key are to be built after approval (docs/NUTRITION_SOURCES.md).
+- 16 Dec: accuracy standard applied; docs/ACCURACY.md is the record. Next accuracy work needs the owner (own
+  phrasing set) or the iPhone (labels, photos, speech). CI green on 3d90e54 (451d168 was superseded, not failed).
 - 16 Dec: iPhone listed as paired but `devicectl` launch failed ("disconnected immediately"): needs cable/unlock.
 - Nicole prep done in LYRAKit (chunker, fallback policy, resampler). Model wiring waits for download approval.
 - Membership/account/Wallet/legal/support built and Sim-checked (docs/ACCOUNT.md); Face ID, Wallet, card back need the iPhone.

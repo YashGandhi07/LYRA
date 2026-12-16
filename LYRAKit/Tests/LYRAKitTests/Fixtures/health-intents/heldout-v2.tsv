@@ -1,0 +1,42 @@
+# Held-out set v2. Written 16 Dec 2026 after v1 was used to fix the rules and BEFORE running the classifier on it.
+# Same format and the same limitation as heldout.tsv (AI-written).
+calories so far	eatenToday
+how many calories did i eat yesterday	eatenToday
+am i over my calories	eatenToday
+kcal today	eatenToday
+how much protein did i get	nutrient:protein
+what's my fat intake today	nutrient:fat
+water so far today	nutrient:water
+sodium today	nutrient:sodium
+sugar intake this morning	nutrient:sugar
+my nutrition over the past week	nutritionWeek
+what did my eating look like this week	nutritionWeek
+how many steps yesterday	steps
+did i walk much today	steps
+my steps	steps
+how was my sleep	sleep
+when did i wake up	sleep
+my run this morning	workout
+how long was my workout	workout
+did i exercise this week	workout
+health trends	trends
+log lunch	log
+log 2 eggs and toast for breakfast	log
+please log my dinner	log
+how many calories in a banana	none
+is rice fattening	none
+what should i eat for dinner	none
+how much protein per day do adults need	none
+explain carbs vs fibre	none
+book a gym class	none
+text mom i ate already	none
+what's my next meeting	none
+how do i improve my sleep	none
+remind me to log dinner	none
+what's 20 percent of 2000 calories	none
+open the health app	none
+share my steps with sam	none
+who invented the calorie	none
+how long should i walk	none
+any new job updates	none
+what's sodium	none

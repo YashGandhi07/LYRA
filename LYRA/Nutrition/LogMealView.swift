@@ -146,9 +146,24 @@ struct LogMealView: View {
 
     private var summary: String {
         var t = NutrientTotals(); for i in items { t.add(i.nutrients) }
-        let kcal = t.amounts[.energy].map { "\(Int($0.rounded())) kcal" } ?? "calories unknown"
-        let est = items.contains(where: \.isEstimate) ? " (estimate)" : ""
-        return "\(items.count) food\(items.count == 1 ? "" : "s"), \(kcal)\(est)\(water > 0 ? ", \(Int(water)) ml water" : "")."
+        let range = EnergyRange.of(items)
+        let kcal: String = {
+            guard let e = t.amounts[.energy] else { return "calories unknown" }
+            if let r = range, !r.isExact { return "about \(Int(e.rounded())) kcal (estimate, \(Int(r.low.rounded()))–\(Int(r.high.rounded())))" }
+            return "\(Int(e.rounded())) kcal"
+        }()
+        var text = "\(items.count) food\(items.count == 1 ? "" : "s"), \(kcal)\(water > 0 ? ", \(Int(water)) ml water" : "")."
+        if let dup = duplicate {
+            text = "A meal with the same foods and amounts was logged at \(dup.eatenAt.formatted(date: .omitted, time: .shortened)). Save it again only if you had it twice.\n\n" + text
+        }
+        return text
+    }
+
+    /// The same meal logged twice within 30 minutes (LYRAKit `possibleDuplicate`).
+    private var duplicate: Meal? {
+        var m = existing ?? Meal(type: type, eatenAt: time, items: [])
+        m.eatenAt = time; m.items = items; m.waterMillilitres = water > 0 ? water : nil
+        return NutritionStore.shared.archive.possibleDuplicate(of: m)
     }
 
     private var totalsView: some View {
@@ -156,6 +171,10 @@ struct LogMealView: View {
         return VStack(alignment: .leading, spacing: 4) {
             ForEach([Nutrient.energy, .protein, .carbohydrate, .fat]) { n in
                 LabeledContent(n.label, value: t.amounts[n].map { "\(t.isLowerBound(n) ? "≥ " : "")\(NutritionView.format($0)) \(n.unit)" } ?? "—")
+            }
+            if let r = EnergyRange.of(items), !r.isExact {
+                LabeledContent("Likely range", value: "\(Int(r.low.rounded()))–\(Int(r.high.rounded())) kcal")
+                Text("Estimated amounts or values: the real number is probably in this range.").font(.caption).foregroundStyle(.secondary)
             }
             if items.contains(where: \.isEstimate) { Badge(text: "Estimate", tint: Theme.amber) }
         }
@@ -240,6 +259,7 @@ struct FoodEntryView: View {
     @State private var servingName = "serving"
     @State private var values: [Nutrient: Double] = [:]
     @State private var fromLabel = false
+    @State private var state: FoodState?
     @State private var barcode: String?
     @State private var saveToMyFoods = true
     @State private var scanning: ScanKind?
@@ -271,7 +291,7 @@ struct FoodEntryView: View {
                             Button { onDone(f, f.portions.isEmpty ? 100 : 1); dismiss() } label: {
                                 VStack(alignment: .leading) {
                                     Text(f.name).foregroundStyle(Theme.ink)
-                                    Text(f.source.label).font(.caption).foregroundStyle(.secondary)
+                                    Text([f.source.label, f.state?.label].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
                                 }
                             }.buttonStyle(.plain)
                             Spacer()
@@ -300,6 +320,10 @@ struct FoodEntryView: View {
                     numberField(n.label, unit: n.unit, value: Binding(get: { values[n] }, set: { values[n] = $0 }))
                 }
                 Toggle("These numbers are from the package label", isOn: $fromLabel)
+                Picker("Values are for the food", selection: $state) {
+                    Text("Not stated").tag(FoodState?.none)
+                    ForEach(FoodState.allCases, id: \.self) { Text($0.label).tag(FoodState?.some($0)) }
+                }
             } header: { Text("Per serving") } footer: { Text("Leave a field empty if you don't know it; LYRA shows it as unknown rather than zero.") }
             Section { Toggle("Save to your foods", isOn: $saveToMyFoods) }
             if let error { Text(error).foregroundStyle(Theme.urgent) }
@@ -341,6 +365,7 @@ struct FoodEntryView: View {
         if let g = r.servingGrams { servingGrams = g }
         if let d = r.servingDescription { servingName = d.replacingOccurrences(of: "per ", with: "").replacingOccurrences(of: "serving size ", with: "") }
         fromLabel = true
+        state = .asSold
         note = r.servingGrams == nil && r.servingMillilitres != nil
             ? "Read from the label. The serving is in ml: enter its weight in grams (for most drinks, about the same number). Please check every value."
             : "Read from the label. Please check every value before using it."
@@ -362,7 +387,7 @@ struct FoodEntryView: View {
         let id = "user:\(UUID().uuidString.lowercased())"
         let food = Food(id: id, name: name.trimmingCharacters(in: .whitespaces), per100g: per100,
                         portions: [Portion(name: servingName.trimmingCharacters(in: .whitespaces).ifEmpty("serving"), grams: g)],
-                        source: fromLabel ? .label : .manual, barcode: barcode)
+                        source: fromLabel ? .label : .manual, barcode: barcode, state: state)
         do {
             try FoodValidator.check(food)
             if saveToMyFoods { try NutritionStore.shared.save(food: food) }

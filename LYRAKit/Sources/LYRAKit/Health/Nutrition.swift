@@ -187,6 +187,13 @@ public enum ServingAmount: Codable, Sendable, Equatable {
 
 // MARK: - Foods and meals
 
+/// Whether values are for the food raw, cooked, dry (e.g. uncooked lentils or rice) or as sold. Cooking changes
+/// weight (rice roughly triples, meat loses water), so 100 g of cooked rice and 100 g of dry rice are different foods.
+public enum FoodState: String, Codable, Sendable, CaseIterable {
+    case raw, cooked, dry, asSold
+    public var label: String { self == .asSold ? "as sold" : rawValue }
+}
+
 /// A food with values per 100 g, as published by its source.
 public struct Food: Codable, Sendable, Equatable, Identifiable {
     public var id: String          // source-specific, e.g. "fdc:2345678"; user foods use "user:<uuid>"
@@ -196,11 +203,13 @@ public struct Food: Codable, Sendable, Equatable, Identifiable {
     public var gramsPerMillilitre: Double?
     public var source: NutritionSource
     public var barcode: String?
+    /// nil when the source doesn't say (older saved foods too).
+    public var state: FoodState?
 
     public init(id: String, name: String, per100g: NutrientAmounts, portions: [Portion] = [],
-                gramsPerMillilitre: Double? = nil, source: NutritionSource, barcode: String? = nil) {
+                gramsPerMillilitre: Double? = nil, source: NutritionSource, barcode: String? = nil, state: FoodState? = nil) {
         self.id = id; self.name = name; self.per100g = per100g; self.portions = portions
-        self.gramsPerMillilitre = gramsPerMillilitre; self.source = source; self.barcode = barcode
+        self.gramsPerMillilitre = gramsPerMillilitre; self.source = source; self.barcode = barcode; self.state = state
     }
 
     /// Nutrients for `grams` of this food.
@@ -266,6 +275,38 @@ public struct Meal: Codable, Sendable, Equatable, Identifiable {
         return t
     }
     public var isEstimate: Bool { items.contains { $0.isEstimate } }
+
+    /// Energy as a range, from each item's uncertainty (EnergyRange). nil when no item has an energy value.
+    public var energyRange: EnergyRange? { EnergyRange.of(items) }
+}
+
+/// A stated uncertainty for energy, shown with estimates ("about 650 kcal, 520–780"). This is a convention, not a
+/// statistical interval: weighed or label amounts from a label or database add nothing; a guessed portion adds ±25 %
+/// of that item (portion guesses commonly miss by a quarter or more); an estimated food value (e.g. a homemade
+/// recipe) adds ±20 %; both together ±40 %. Documented in docs/ACCURACY.md.
+public struct EnergyRange: Sendable, Equatable {
+    public var low: Double
+    public var central: Double
+    public var high: Double
+    public var isExact: Bool { low == high }
+
+    public static let portionGuess = 0.25
+    public static let estimatedValues = 0.20
+
+    public static func uncertainty(_ i: LoggedFood) -> Double {
+        (i.portionIsEstimated ? portionGuess : 0) + (i.food.source.isEstimate ? estimatedValues : 0) - (i.portionIsEstimated && i.food.source.isEstimate ? 0.05 : 0)
+    }
+
+    public static func of(_ items: [LoggedFood]) -> EnergyRange? {
+        var lo = 0.0, mid = 0.0, hi = 0.0, any = false
+        for i in items {
+            guard let e = i.nutrients[.energy] else { continue }
+            any = true
+            let u = uncertainty(i)
+            lo += e * (1 - u); mid += e; hi += e * (1 + u)
+        }
+        return any ? EnergyRange(low: lo, central: mid, high: hi) : nil
+    }
 }
 
 // MARK: - Validation
@@ -381,6 +422,17 @@ public struct NutritionArchive: Codable, Sendable, Equatable {
     }
 
     public mutating func remove(meal id: UUID) { meals.removeAll { $0.id == id } }
+
+    /// A meal already stored that looks like the same one logged twice: within 30 minutes, with the same foods
+    /// and amounts (to the gram). Saving is then confirmed again instead of silently creating a duplicate.
+    public func possibleDuplicate(of m: Meal) -> Meal? {
+        func signature(_ x: Meal) -> [String] { x.items.map { "\($0.food.id)|\(Int($0.grams.rounded()))" }.sorted() }
+        let sig = signature(m)
+        return meals.first { other in
+            other.id != m.id && abs(other.eatenAt.timeIntervalSince(m.eatenAt)) <= 30 * 60 && signature(other) == sig
+                && (other.waterMillilitres ?? 0) == (m.waterMillilitres ?? 0)
+        }
+    }
 
     public mutating func markSynced(_ id: UUID, version: Int) {
         if let i = meals.firstIndex(where: { $0.id == id }) { meals[i].healthKitSyncVersion = version }

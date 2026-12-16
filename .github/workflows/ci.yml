@@ -55,7 +55,7 @@ jobs:
       - name: Summarise
         working-directory: LYRAKit
         if: always()
-        run: grep -E "Test run with|VALIDATOR|ADVERSARIAL|FALSE_POSITIVES|SENTINEL" test-output.txt >> "$GITHUB_STEP_SUMMARY" || true
+        run: grep -E "Test run with|VALIDATOR|ADVERSARIAL|FALSE_POSITIVES|SENTINEL|HEALTH_INTENT_EVAL" test-output.txt >> "$GITHUB_STEP_SUMMARY" || true
 
   build-apps:
     name: Build app (macOS + iOS, unsigned)

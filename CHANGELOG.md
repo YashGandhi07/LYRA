@@ -5,12 +5,20 @@ There is no tagged release yet: the first release will be made after the app has
 
 ## [Unreleased]: 0.1.0 (prototype, Mac-verified)
 
+### Accuracy standard (16 Dec 2026)
+- docs/ACCURACY.md: hand-worked nutrition reference cases (all pass), held-out health-question evaluation
+  (v1 first run 31/40 with 2 wrong captures; after fixes, fresh v2 first run 34/40 with 0 wrong captures), and an
+  explicit list of what is not measured yet.
+- Energy ranges for estimates, raw/cooked/dry/as-sold food state, a cooking-fat question for dishes usually cooked
+  in it, and a warning before saving the same meal twice within 30 minutes. General food questions ("calories in an
+  apple") and advice questions are no longer answered from the user's own data. 356 tests.
+
 ### Health in the assistant, briefing, Insights and automations (16 Dec 2026)
 - Health questions (calories, nutrients, steps, sleep, workouts, weekly trends) answered from local data, typed or
   spoken, without the model; "log my lunch" opens logging with the foods filled in.
 - Opt-in health line in the Daily Briefing; Health & Nutrition card in Insights; Meal Logging, Hydration and
   Activity Summary reminders (off by default, no numbers on the lock screen).
-- Meal photo suggestions with Apple's on-device classifier (134 food labels checked against Vision's taxonomy).
+- Meal photo suggestions with Apple's on-device classifier (150 food labels checked against Vision's taxonomy).
 - USDA FoodData Central, Canadian Nutrient File and Open Food Facts: licences checked (docs/NUTRITION_SOURCES.md),
   requests and parsers built and tested offline, every request refused until approved. 346 tests.
 

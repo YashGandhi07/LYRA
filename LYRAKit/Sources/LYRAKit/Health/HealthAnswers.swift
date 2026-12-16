@@ -15,6 +15,7 @@ public enum HealthQuestion: Equatable, Sendable {
     case trends                     // "show my weekly health and activity trends"
     case logMeal(String)            // "log my lunch: two rotis and dal" → opens logging, never saves by itself
 
+    static let advice: Set<String> = ["better", "should", "healthy", "healthier", "improve", "tips", "why", "recommend", "good", "bad", "best", "lose", "gain"]
     static let changes: Set<String> = ["delete", "remove", "send", "share", "email", "text", "call", "post", "upload", "export", "remind", "reminder", "reminders"]
     static let nutrientWords: [(Nutrient, Set<String>)] = [
         (.protein, ["protein"]), (.carbohydrate, ["carbs", "carb", "carbohydrate", "carbohydrates"]), (.fat, ["fat", "fats"]),
@@ -35,16 +36,28 @@ public enum HealthQuestion: Equatable, Sendable {
             if let c = raw.firstIndex(of: ":") { rest = String(raw[raw.index(after: c)...]) }
             return .logMeal(String(rest.trimmingCharacters(in: .whitespaces).prefix(MealText.maxLength)))
         }
-        let asking = !set.isDisjoint(with: ["how", "what", "show", "much", "many", "did", "my", "summary", "summarize", "summarise", "total"])
-        guard asking else { return nil }
-        if set.contains("steps") || set.contains("walked") || (set.contains("walk") && set.contains("far")) { return .steps }
-        if set.contains("sleep") || set.contains("slept") { return .sleep }
-        if set.contains("workout") || set.contains("workouts") || set.contains("exercise") || set.contains("training") { return .workout }
+        // General knowledge ("calories in an apple") and advice ("how do I sleep better") are not about the user's
+        // own records: they keep the usual path. Answering them from the log would be a wrong answer.
+        if !set.isDisjoint(with: advice) { return nil }
+        // "in lentils", "per 100 g", "in an apple": about a food, not the user's log ("in my lunch", "in the last week" are).
+        if let r = text.range(of: #"\b(in|per)\s+([a-z0-9]+)"#, options: .regularExpression) {
+            let next = text[r].split(separator: " ").last.map(String.init) ?? ""
+            if !["my", "total", "last", "past", "this", "the"].contains(next) || text.range(of: #"\bin the (last|past)\b"#, options: .regularExpression) == nil && next == "the" {
+                if !set.contains("my") { return nil }
+            }
+        }
+        let personal = !set.isDisjoint(with: ["i", "i've", "me", "my", "today", "tonight", "yesterday", "week", "weekly", "so", "last"])
+        let asking = personal || !set.isDisjoint(with: ["how", "what", "show", "much", "many", "did", "summary", "summarize", "summarise", "total", "count"])
+        guard asking, personal || set.contains("today") else { return nil }
+        if !set.isDisjoint(with: ["steps", "step", "walked"]) || (set.contains("walk") && set.contains("far")) { return .steps }
+        if !set.isDisjoint(with: ["sleep", "slept", "asleep"]) { return .sleep }
+        if !set.isDisjoint(with: ["workout", "workouts", "exercise", "exercised", "training", "train", "trained"]) { return .workout }
         if set.contains("trends") || (set.contains("health") && !set.isDisjoint(with: ["weekly", "week", "activity"])) { return .trends }
         let food = !set.isDisjoint(with: ["eaten", "eat", "ate", "consumed", "had", "intake", "nutrition", "calories", "calorie", "kcal", "drunk", "drank", "drink"])
-        if (set.contains("nutrition") || set.contains("calories")) && !set.isDisjoint(with: ["week", "weekly", "days"]) { return .nutritionWeek }
-        if !set.isDisjoint(with: ["calories", "calorie", "kcal"]) && food { return .eatenToday }
-        for (n, ws) in nutrientWords where !set.isDisjoint(with: ws) && (food || set.contains("much")) { return .nutrientToday(n) }
+        let period = !set.isDisjoint(with: ["week", "weekly", "days", "fortnight"])
+        if period && (food || set.contains("nutrition")) { return .nutritionWeek }
+        if !set.isDisjoint(with: ["calories", "calorie", "kcal"]) { return .eatenToday }
+        for (n, ws) in nutrientWords where !set.isDisjoint(with: ws) { return .nutrientToday(n) }
         return nil
     }
 }

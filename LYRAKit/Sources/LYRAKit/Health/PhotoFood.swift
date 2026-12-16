@@ -32,6 +32,7 @@ public enum PhotoFood {
         raspberry red_wine rice salad salmon samosa sandwich sausage scrambled_eggs shellfish_prepared smoothie soup
         sparkling_wine spinach starfruit steak strawberry sushi taco tapioca_pearls tea_drink tomato tuna waffle watermelon
         wedding_cake white_bread white_wine wine yogurt zucchini
+        bacon biryani crepe honey hotdog jelly paella pudding quesadilla quinoa ramen risotto scone shawarma spaghetti tempura
         """
         var map: [String: String] = [:]
         for id in ids.split(whereSeparator: \.isWhitespace).map(String.init) { map[id] = displayName(id) }
@@ -49,6 +50,7 @@ public enum PhotoFood {
         case "shellfish_prepared": "shellfish"
         case "oranges": "orange"
         case "chocolate_chip": "chocolate chip cookie"
+        case "hotdog": "hot dog"
         default: id.replacingOccurrences(of: "_", with: " ")
         }
     }
