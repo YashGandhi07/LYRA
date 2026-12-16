@@ -44,7 +44,7 @@ Swift request, and a deterministic security layer decides whether anything may h
 speech all run on the device. The only internet request in the app is an optional weather forecast, which is off
 until you turn it on. Calls to LYRA stay on your home network. LYRA uses no servers, no external AI APIs and no third-party packages.
 
-> **Status:** working prototype, version 0.1. All logic is covered by 373 automated tests in CI. The app has been
+> **Status:** working prototype, version 0.1. All logic is covered by 374 automated tests in CI. The app has been
 > installed and run on an iPhone 18 Pro with free Personal Team signing. Device verification of the current
 > design, voice and Siri is still in progress (see [Features and implementation status](#features-and-implementation-status)).
 
@@ -457,6 +457,8 @@ Measured on a Mac (Apple M5, macOS 26.6), with small samples. These are not benc
 | iPhone 18 Pro, launch to first frame (Debug build, Instruments App Launch, 3 runs) | 146–149 ms |
 | iPhone 18 Pro, idle on Home for 28 s (Instruments Activity Monitor) | 0.0 % CPU (1.5 ms of CPU time), 50 MB memory footprint, 12 idle wake-ups, no disk writes, not keeping the phone awake |
 | Nicole on the Mac (M5) | 0.17 s per piece after warm-up; first call 8.6 s ([VOICE.md](docs/VOICE.md)) |
+| Nicole on the iPhone (CPU + Neural Engine) | preparation 6.1 s once after launch; real-time factor 0.129; an 11.6 s reply rendered in 0.97 s before playback |
+| iPhone with Nicole loaded, idle (Activity Monitor, 20 s) | 67 MB footprint (50 MB without Nicole), 0.01 s CPU in 20 s, thermal state Nominal |
 
 iPhone measurements so far (16 Dec 2026) are a Debug build at rest on Home. Not measured yet: energy and battery over
 normal use, memory and CPU during voice conversations, calls and Health screens, Nicole on the iPhone, and heat.
@@ -470,7 +472,7 @@ don't.
 ```sh
 git clone https://github.com/YashGandhi07/LYRA.git
 cd LYRA/LYRAKit
-swift test                       # 373 tests, no model calls
+swift test                       # 374 tests, no model calls
 ```
 
 Run the app on a Mac: open `LYRA.xcodeproj`, choose the **LYRA** scheme and *My Mac*. Install it on an iPhone with
@@ -496,7 +498,7 @@ scripts/           install-iphone.sh, repo-audit.sh, make-artwork.swift (icon, o
 
 ## Testing and continuous integration
 
-373 tests in 73 suites, written with Swift Testing. CI runs them on every pull request in three processes: 327 general
+374 tests in 73 suites, written with Swift Testing. CI runs them on every pull request in three processes: 328 general
 tests, then the 13 runtime wall-clock tests on their own, then the 32 Sentinel evaluation tests and the CPU-heavy
 production-cost passphrase test, kept apart so nothing can slow the timing checks. The same run also does a privacy
 audit, unsigned builds for macOS and iOS, and a Release build checked for debug-only hooks ([diagram 11](docs/SYSTEM_DESIGN.md#11-deployment-and-cicd)).

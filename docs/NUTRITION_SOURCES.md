@@ -8,7 +8,10 @@ in code (`FoodSourceConsent`) otherwise. CNF and Open Food Facts mappings were c
 How the app uses them (`LYRA/Nutrition/FoodLookup.swift`):
 - **CNF**: the food list (about 5,700 foods, 470 KB) is downloaded once, refreshed after 90 days, and searched on the
   device (`FoodSources.searchCNF`), so search words never leave the phone. Only the chosen food's code is sent.
-  Gap found on the real list: CNF has no "dal" entry; such foods still need a label, a saved food or typed values.
+  Gap found on the real list: CNF has no "dal" entry. The search now suggests the database's own word for 27 common
+  South Asian names ("dal" → "lentils", "roti" → "chapati", "dahi" → "yogourt"), each checked against the real list;
+  poha and lassi have no CNF entry and get no alias. Suggestions are search words only: no values are borrowed, and a
+  cooked dish's oil or ghee is still asked about separately.
 - **USDA FDC**: searched when the user submits, with their own key from the Keychain (this device only).
 - **Open Food Facts**: a scanned barcode not in the user's foods is looked up; the product is saved to their foods.
 - Turning a source off deletes its cached data; Delete all data removes the choices, the list and the key.

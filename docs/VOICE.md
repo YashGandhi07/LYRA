@@ -83,7 +83,12 @@ a whole reply when any word isn't covered, never a mix. Built:
   ordinary words, so every sound is from the dictionary). System Health shows her state.
 - Model files: `scripts/install-nicole.sh` copies the verified download into `LYRA/Nicole.bundle` (git-ignored,
   weights checked against the published SHA-256). Builds without it, including CI, use Apple's voice.
-- Not yet measured on the iPhone: preparation time, real-time factor, memory, heat (needs the phone unlocked).
+- iPhone 18 Pro (16 Dec 2026, Debug build): with `computeUnits = .all` the GPU compiler **aborted the app**
+  ("axes in perm tensor must be unique", a failed assertion), and the launch warm-up would have crashed every
+  launch. Fixed before use: CPU + Neural Engine only. Then: preparation 6.1 s, real-time factor 0.129 (calls need
+  ≤ 0.5), 11.6 s of speech rendered in 0.97 s, spoke with Nicole; 67 MB footprint with Nicole loaded (50 MB
+  without), idle 0.01 s CPU in 20 s, thermal Nominal. Not yet measured: energy over a long conversation, heat during
+  sustained use, a phone call with Nicole (needs a carrier).
 
 Not done: a better G2P model. Candidates need a new download approval and the same held-out check before use.
 

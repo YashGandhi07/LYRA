@@ -1,12 +1,14 @@
 # Development checklist
 
 ## Checkpoint (resume here)
-- Tests: 373 (327 general + 13 runtime + 32 Sentinel + 1 expensive crypto), iOS/macOS builds, Release hook check, audit clean.
+- Tests: 374 (328 general + 13 runtime + 32 Sentinel + 1 expensive crypto), iOS/macOS builds, Release hook check, audit clean.
 - 16 Dec: owner's Final Master Specification received (44 sections). Health & Nutrition module added (docs/HEALTH.md):
   LYRAKit logic tested; screens Sim-checked. HealthKit entitlement added (LYRA/LYRA-iOS.entitlements); the free
   Personal Team signs it (profile includes healthkit, expires 23 Dec 20:57 UTC). Not yet run on the iPhone. Assistant answers, briefing line, Insights card, reminders and photo
   suggestions done. Food sources: parsers tested offline, requests gated by FoodSourceConsent; the app-side lookup
   UI and Keychain FDC key are to be built after approval (docs/NUTRITION_SOURCES.md).
+- 16 Dec: Nicole runs on the iPhone (GPU path aborted the app → CPU + Neural Engine only; RTF 0.129, 67 MB).
+  South Asian search aliases (27, checked on real CNF list). Still to tap through on device: HealthKit, food search.
 - 16 Dec: Nicole integrated (dictionary + names + endings, whole-reply fallback); ending rules 84.1 % on held-out m–z;
   installed on iPhone with model; device measurement blocked by locked phone. CI green on a1915fd.
 - 16 Dec: Nicole G2P measured unusable (1/300 exact, PER 44 %); integration waits for owner choice (VOICE.md).

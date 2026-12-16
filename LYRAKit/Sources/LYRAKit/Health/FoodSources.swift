@@ -137,6 +137,27 @@ public enum FoodSources {
         }.prefix(limit).map(\.0)
     }
 
+    /// Checked against the real CNF list on 16 Dec 2026 (Canadian spelling: "yogourt"). Poha and lassi have no CNF
+    /// entry, so they have no alias rather than a wrong one.
+    /// Common South Asian names → the words databases use, offered as a suggestion when a search finds nothing.
+    /// Only search words: the user still picks the database entry, so no values are borrowed or invented. A dish
+    /// like dal also contains oil or ghee, which LYRA asks about separately.
+    public static let searchAliases: [String: String] = [
+        "dal": "lentils", "daal": "lentils", "dhal": "lentils", "chana": "chickpeas", "chole": "chickpeas",
+        "rajma": "kidney beans", "roti": "chapati", "phulka": "chapati", "dahi": "yogourt", "curd": "yogourt",
+        "atta": "wheat flour whole", "besan": "chickpea flour", "ghee": "butter oil", "aloo": "potato",
+        "palak": "spinach", "bhindi": "okra", "baingan": "eggplant", "gobi": "cauliflower", "methi": "fenugreek",
+        "chawal": "rice", "sooji": "semolina", "rava": "semolina", "moong": "mung beans",
+        "masoor": "lentils", "toor": "pigeon peas", "chai": "tea",
+    ]
+
+    /// The alias query for a search with no results ("dal" → "lentils"), or nil.
+    public static func aliasQuery(_ query: String) -> String? {
+        let words = query.lowercased().split { !$0.isLetter }.map(String.init)
+        guard words.contains(where: { searchAliases[$0] != nil }) else { return nil }
+        return words.map { searchAliases[$0] ?? $0 }.joined(separator: " ")
+    }
+
     // MARK: Responses
 
     /// FDC nutrient numbers → LYRA nutrients. Energy may be reported as 1008 (kcal), or for Foundation foods as

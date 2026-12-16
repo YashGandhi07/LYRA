@@ -186,7 +186,9 @@ actor NicoleEngine {
             guard let v = (try json("vocab_index.json") as? [String: Any])?["vocab"] as? [String: Int],
                   let gold = try json("us_gold.json") as? [String: Any], let silver = try json("us_silver.json") as? [String: Any],
                   let e = (try json("af_nicole.json") as? [String: Any])?["embedding"] as? [Double], e.count == 256 else { throw NicoleError.badOutput }
-            let cfg = MLModelConfiguration(); cfg.computeUnits = .all
+            // Never the GPU: on iPhone 18 Pro (iOS 27.2.1) the GPU compiler aborts the process on this model
+            // ("axes in perm tensor must be unique", a failed assertion that can't be caught). CPU + Neural Engine only.
+            let cfg = MLModelConfiguration(); cfg.computeUnits = .cpuAndNeuralEngine
             model = try MLModel(contentsOf: dir.appending(path: "kokoro_5s.mlmodelc"), configuration: cfg)
             dictionary = PronunciationDictionary(gold: gold, silver: silver)
             vocab = v; style = e.map(Float.init)

@@ -613,6 +613,12 @@ private func food(_ id: String, kcal: Double? = 300, p: Double? = 10, c: Double?
         #expect(FoodSources.searchCNF(list, query: "beef").isEmpty && FoodSources.searchCNF(list, query: " ").isEmpty)
     }
 
+    @Test func aliasesAreSearchWordsOnly() {
+        #expect(FoodSources.aliasQuery("Dal") == "lentils")
+        #expect(FoodSources.aliasQuery("aloo gobi") == "potato cauliflower")
+        #expect(FoodSources.aliasQuery("pizza") == nil)
+    }
+
     @Test func listNeedsConsent() {
         #expect(throws: FoodSourceError.notApproved) { try FoodSources.cnfFoodList(consent: FoodSourceConsent()) }
         let r = try? FoodSources.cnfFoodList(consent: FoodSourceConsent(approved: [.canadianNutrientFile]))

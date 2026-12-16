@@ -169,6 +169,9 @@ struct FoodSearchView: View {
             if lookup.consent.allows(.canadianNutrientFile), !query.isEmpty {
                 Section {
                     if cnfHits.isEmpty { Text(lookup.cnfList.isEmpty ? "Downloading the food list…" : "No match.").foregroundStyle(.secondary) }
+                    if let alias = FoodSources.aliasQuery(query), alias != query.lowercased() {
+                        Button("Also try \u{201C}\(alias)\u{201D}") { query = alias }.font(.footnote)
+                    }
                     ForEach(cnfHits) { e in
                         Button(e.name) { Task { await pick { try await lookup.cnfFood(e) } } }
                     }
