@@ -3,13 +3,16 @@
 ## Checkpoint (resume here)
 - Tests: 365 (319 general + 13 runtime + 32 Sentinel + 1 expensive crypto), iOS/macOS builds, Release hook check, audit clean.
 - 16 Dec: owner's Final Master Specification received (44 sections). Health & Nutrition module added (docs/HEALTH.md):
-  LYRAKit logic tested; screens Sim-checked. HealthKit entitlement NOT yet added: must first confirm the free
-  Personal Team can sign it, on the iPhone. Assistant answers, briefing line, Insights card, reminders and photo
+  LYRAKit logic tested; screens Sim-checked. HealthKit entitlement added (LYRA/LYRA-iOS.entitlements); the free
+  Personal Team signs it (profile includes healthkit, expires 23 Dec 20:57 UTC). Not yet run on the iPhone. Assistant answers, briefing line, Insights card, reminders and photo
   suggestions done. Food sources: parsers tested offline, requests gated by FoodSourceConsent; the app-side lookup
   UI and Keychain FDC key are to be built after approval (docs/NUTRITION_SOURCES.md).
-- 16 Dec iPhone launch diagnosis: profile valid to 20 Dec 17:25 UTC, Developer Mode on, paired, no LYRA crash
-  logs; device tunnel 'disconnected' over local network and developer disk image not mounted → Mac can't reach
-  the phone (not signing). Needs USB + unlocked phone. Added signing-expiry row/reminder + install-script expiry.
+- 16 Dec iPhone launch diagnosis (corrected): with the cable in, launch fails "invalid code signature, inadequate
+  entitlements or profile not trusted". Cause 1, found and fixed: the Control Center extension's profile had been
+  refreshed without re-signing it (strict check of the .appex: "file modified"; a --deep check of the app missed
+  it). install-iphone.sh now verifies every bundle and rebuilds clean on failure. After a fresh, verified build the
+  launch is still refused: remaining cause is the developer certificate not trusted on the iPhone (owner action:
+  Settings → General → VPN & Device Management). Earlier "not signing" note was wrong.
 - 16 Dec round 3: final sealed health-question set 190/193 (spent); next recogniser change needs a new sealed set,
   ideally owner-written. CI green on 89538c4.
 - 16 Dec: accuracy standard applied; docs/ACCURACY.md is the record. Next accuracy work needs the owner (own

@@ -84,6 +84,17 @@ The two v1 errors that mattered most ("how many calories are in an apple" answer
 sleep better" answered with sleep data) led to two rules: general food questions ("in an apple", "per 100 g") and
 advice words are never answered from the user's data. v2 then measured 0 such errors.
 
+## Live data sources (16 Dec 2026, one request each, approved)
+
+The real responses were parsed by LYRA's own code and the same fields read independently with a Python script.
+
+| Source | Request | LYRA parsed | Raw response | Result |
+|---|---|---|---|---|
+| Open-Meteo | Toronto current + daily | 0.6 °C, high 1.8 / low −0.9, 12 hours | (same request) | Decodes; values plausible for the date |
+| Canadian Nutrient File | food code 5 nutrient amounts | 85 kcal, protein 6.76, carbs 8.29, fat 2.8, sugar 1.74, fibre 1.0 g, sodium 311 mg | identical (ids 208/203/205/204/269/291/307) | Pass |
+| Open Food Facts | barcode 3017620422003 | 539 kcal, protein 6.3, carbs 57.5, fat 30.9, sugar 56.3, fibre 0, sodium 42.8 mg | identical (sodium 0.0428 g ×1000; fibre 0 is in the record) | Pass |
+| USDA FDC | not run | — | — | Needs the owner's API key |
+
 ## Other areas
 
 | Area | What is verified, and how | Not yet verified |

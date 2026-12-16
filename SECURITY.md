@@ -113,5 +113,7 @@ only; no account exists yet.
   verified there. The security pipeline itself is platform-independent and covered by the tests above.
 
 ## Reporting
-This is a personal project. If you find a way to get an unauthorized ALLOWED verdict, please open an issue
-with the input (no personal data).
+Please report vulnerabilities privately through GitHub: the repository's **Security** tab → **Report a
+vulnerability** (private vulnerability reporting is enabled). Don't open a public issue for a vulnerability, and
+don't include personal data. Non-security bugs, such as an unexpected ALLOWED verdict with harmless input, can go
+in a normal issue.

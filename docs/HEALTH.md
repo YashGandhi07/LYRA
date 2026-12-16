@@ -1,8 +1,8 @@
 # Health & Nutrition
 
 Status (16 Dec 2026): logic built and tested in LYRAKit (28 tests); screens built and checked in the Simulator.
-**Not yet verified on the iPhone.** Apple Health needs the HealthKit capability in the signed build, which has not
-been tried with the free Personal Team yet (see the checklist).
+**Not yet verified on the iPhone.** The HealthKit capability is now in the signed build and the free Personal Team
+signs it (16 Dec); reads and writes have not run on the iPhone yet (see the checklist).
 
 ## Rules
 1. **Unknown is not zero.** A nutrient a source doesn't give is `nil`; totals that miss it are shown as "≥" (a lower bound).

@@ -28,10 +28,24 @@ if usable:
 PY
 )
 [ -n "$DEVICE" ] || { echo "No connected iPhone. Connect it by cable, unlock it, trust this Mac and turn on Developer Mode. Check with: xcrun devicectl device info details --device <name>"; exit 1; }
-xcodebuild -project LYRA.xcodeproj -scheme LYRA -configuration Debug -destination "id=$DEVICE" \
-  -derivedDataPath build/device -xcconfig Local.xcconfig -allowProvisioningUpdates build -quiet
 APP=build/device/Build/Products/Debug-iphoneos/LYRA.app
-codesign --verify --deep --strict "$APP"
+build() {
+  xcodebuild -project LYRA.xcodeproj -scheme LYRA -configuration Debug -destination "id=$DEVICE" \
+    -derivedDataPath build/device -xcconfig Local.xcconfig -allowProvisioningUpdates "$@" -quiet
+}
+# Every nested bundle is checked on its own: an incremental build once refreshed an extension's profile without
+# re-signing the extension, and iOS refused to launch LYRA ("invalid code signature") while a --deep check of the
+# app passed. If any part fails, rebuild from clean once.
+signed() {
+  local ok=0
+  for b in "$APP" "$APP"/PlugIns/*.appex; do
+    [ -d "$b" ] || continue
+    codesign --verify --strict "$b" 2>/dev/null || { echo "Signature check failed: ${b#"$APP"/}"; ok=1; }
+  done
+  return $ok
+}
+build build
+signed || { echo "Rebuilding from clean so every part is re-signed."; build clean build; signed; }
 xcrun devicectl device install app --device "$DEVICE" "$APP" >/dev/null
 xcrun devicectl device process launch --device "$DEVICE" app.lyra.prototype.k7q2 >/dev/null \
   && echo "LYRA installed and launched." \
