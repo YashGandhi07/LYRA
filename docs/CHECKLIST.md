@@ -7,6 +7,9 @@
   Personal Team signs it (profile includes healthkit, expires 23 Dec 20:57 UTC). Not yet run on the iPhone. Assistant answers, briefing line, Insights card, reminders and photo
   suggestions done. Food sources: parsers tested offline, requests gated by FoodSourceConsent; the app-side lookup
   UI and Keychain FDC key are to be built after approval (docs/NUTRITION_SOURCES.md).
+- 16 Dec: owner trusted the certificate → **LYRA launches and runs on the iPhone** (Home with real calendar and
+  reminders; existing data intact). Measured: launch to first frame 146–149 ms (Debug, 3 runs); idle on Home 0.0 % CPU,
+  50 MB, 12 wake-ups / 28 s. Still to do on device: HealthKit connect, voice, calls, energy over normal use.
 - 16 Dec iPhone launch diagnosis (corrected): with the cable in, launch fails "invalid code signature, inadequate
   entitlements or profile not trusted". Cause 1, found and fixed: the Control Center extension's profile had been
   refreshed without re-signing it (strict check of the .appex: "file modified"; a --deep check of the app missed
