@@ -1,0 +1,276 @@
+import AVFoundation
+import CoreML
+import Foundation
+import LYRAKit
+
+/// Nicole: Kokoro-82M (Apache 2.0) with the af_nicole voice, run on this device with Core ML (docs/VOICE.md).
+/// The model files live in LYRA/Nicole.bundle (git-ignored, filled by scripts/install-nicole.sh); a build without
+/// them uses Apple's voice. Pronunciation comes only from verified dictionaries, regular endings and the user's names:
+/// if any word isn't covered, or anything fails, the whole reply uses Apple's voice. Never half and half.
+actor NicoleEngine {
+    static let shared = NicoleEngine()
+
+    nonisolated static var folder: URL? { Bundle.main.url(forResource: "Nicole", withExtension: "bundle") }
+    nonisolated static var isInstalled: Bool { folder.map { FileManager.default.fileExists(atPath: $0.appending(path: "kokoro_5s.mlmodelc").path) } ?? false }
+    nonisolated static let enabledKey = "voice.nicole"
+    nonisolated static let namesKey = "voice.nicole.names"
+    nonisolated static var isEnabled: Bool { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
+
+    private var model: MLModel?
+    private var dictionary: PronunciationDictionary?
+    private var vocab: [String: Int] = [:]
+    private var style: [Float] = []
+    private var preparing: Task<Void, Error>?
+    private(set) var health = NeuralVoicePolicy.Health(installed: NicoleEngine.isInstalled)
+    private(set) var lastNote: String?
+
+    /// Loads the dictionaries and model, then renders one short phrase to measure speed on this device. The first
+    /// render after install takes several seconds while Core ML prepares the model, so this runs ahead of time.
+    func prepare() async throws {
+        if model != nil { return }
+        if let p = preparing { return try await p.value }
+        guard let dir = Self.folder, Self.isInstalled else { throw NicoleError.notInstalled }
+        let t = Task.detached(priority: .utility) { () throws -> Loaded in try Loaded(dir: dir) }
+        let task = Task<Void, Error> {
+            let l = try await t.value
+            self.install(l)
+            try await self.measure()
+        }
+        preparing = task
+        do { try await task.value } catch { preparing = nil; health.recordFailure(now: Date()); throw error }
+    }
+
+    private func install(_ l: Loaded) {
+        model = l.model; vocab = l.vocab; style = l.style
+        var d = l.dictionary
+        for (name, phonemes) in Self.customPhonemes(d) { d.add(custom: name, phonemes: phonemes) }
+        dictionary = d
+    }
+
+    private func measure() async throws {
+        let ph = "ɡˈʊd mˈɔɹnɪŋ."
+        _ = try render(ph, speed: 1)                       // first call: Core ML prepares the model
+        let start = ContinuousClock.now
+        let audio = try render(ph, speed: 1)
+        let secs = Double(audio.count) / 24_000
+        let compute = (ContinuousClock.now - start) / .seconds(1)
+        if secs > 0 { health.realTimeFactor = compute / secs }
+    }
+
+    /// Custom names: each is spelled with dictionary words ("Yash" sounds like "yah sh"), so its pronunciation is
+    /// built only from verified entries. Names whose respelling has an unknown word are skipped.
+    nonisolated static func customNames() -> [String: String] {
+        UserDefaults.standard.dictionary(forKey: namesKey) as? [String: String] ?? [:]
+    }
+    nonisolated static func customPhonemes(_ d: PronunciationDictionary) -> [String: String] {
+        var out: [String: String] = [:]
+        for (name, soundsLike) in customNames() {
+            let parts = soundsLike.split(separator: " ").map { Pronouncer.word(String($0), d) }
+            if !parts.isEmpty, parts.allSatisfy({ $0 != nil }) {
+                // Joined without spaces: one word, stress kept as in the parts.
+                out[name] = parts.compactMap { $0 }.joined()
+            }
+        }
+        return out
+    }
+    /// Re-reads custom names after the user edits them.
+    func reloadNames() {
+        guard var d = dictionary else { return }
+        for (name, p) in Self.customPhonemes(d) { d.add(custom: name, phonemes: p) }
+        dictionary = d
+    }
+
+    /// The phoneme pieces for a reply, or why Apple's voice must be used for all of it.
+    func plan(_ text: String, use: NeuralVoicePolicy.Use) async -> Result<[String], NicoleError> {
+        guard Self.isEnabled else { return .failure(.off) }
+        let free: Int = {
+            #if os(iOS)
+            Int(os_proc_available_memory() / 1_048_576)
+            #else
+            4096
+            #endif
+        }()
+        if case .apple(let why) = NeuralVoicePolicy.choose(use, health: health, energy: .current(), freeMemoryMB: free, now: Date()) {
+            return .failure(.policy(why))
+        }
+        do { try await prepare() } catch { return .failure(.notInstalled) }
+        guard let d = dictionary else { return .failure(.notInstalled) }
+        switch Pronouncer.plan(text, d) {
+        case .nicole(let pieces): return .success(pieces)
+        case .apple(let unknown): return .failure(.unknownWords(unknown))
+        }
+    }
+
+    /// Every piece rendered before anything plays, so a failure can still hand the whole reply to Apple's voice.
+    func renderAll(_ pieces: [String], speed: Double) -> [Float]? {
+        var out: [Float] = []
+        do {
+            for p in pieces {
+                out += try render(p, speed: speed)
+                out += [Float](repeating: 0, count: 2_400)    // 0.1 s between pieces
+            }
+            return out
+        } catch {
+            health.recordFailure(now: Date())
+            lastNote = "Nicole couldn't render a reply; Apple's voice was used."
+            return nil
+        }
+    }
+
+    /// One model call, 24 kHz mono. A full-length result may be cut off, so it is split and rendered again.
+    private func render(_ phonemes: String, speed: Double) throws -> [Float] {
+        guard let model else { throw NicoleError.notInstalled }
+        let ids = phonemes.unicodeScalars.compactMap { vocab[String($0)] }
+        guard !ids.isEmpty, ids.count <= 126 else { throw NicoleError.tooLong }
+        func array(_ shape: [Int], _ t: MLMultiArrayDataType) throws -> MLMultiArray {
+            try MLMultiArray(shape: shape.map { NSNumber(value: $0) }, dataType: t)
+        }
+        let input = try array([1, 128], .int32), mask = try array([1, 128], .int32)
+        let seq = [0] + ids + [0]
+        for i in 0..<128 { input[i] = NSNumber(value: i < seq.count ? seq[i] : 0); mask[i] = NSNumber(value: i < seq.count ? 1 : 0) }
+        let ref = try array([1, 256], .float32)
+        for i in 0..<256 { ref[i] = NSNumber(value: style[i]) }
+        let sp = try array([1], .float32); sp[0] = NSNumber(value: min(max(speed, 0.8), 1.2))
+        let phases = try array([1, 9], .float32)
+        for i in 0..<9 { phases[i] = NSNumber(value: Float.random(in: 0..<(2 * .pi))) }
+        let out = try model.prediction(from: MLDictionaryFeatureProvider(dictionary: [
+            "input_ids": input, "attention_mask": mask, "ref_s": ref, "speed": sp, "random_phases": phases]))
+        guard let audio = out.featureValue(for: "audio")?.multiArrayValue,
+              let len = out.featureValue(for: "audio_length_samples")?.multiArrayValue else { throw NicoleError.badOutput }
+        let n = min(len[0].intValue, KokoroLimits.maxSamples, audio.count)
+        if KokoroLimits.isPossiblyTruncated(samples: n) {
+            guard let (a, b) = KokoroLimits.halves(phonemes) else { throw NicoleError.tooLong }
+            return try render(a, speed: speed) + render(b, speed: speed)
+        }
+        return (0..<n).map { audio[$0].floatValue }
+    }
+
+    /// Phone and LYRA calls: 16 kHz Int16 PCM, or nil for Apple's voice.
+    func callPCM(_ text: String, speed: Double) async -> Data? {
+        guard case .success(let pieces) = await plan(text, use: .telephone), let audio = renderAll(pieces, speed: speed) else { return nil }
+        let pcm16 = Resample24to16.convert(audio)
+        var d = Data(capacity: pcm16.count * 2)
+        for s in pcm16 {
+            var v = Int16(max(-1, min(1, s)) * 32_767).littleEndian
+            withUnsafeBytes(of: &v) { d.append(contentsOf: $0) }
+        }
+        return d
+    }
+
+    #if DEBUG
+    /// Device measurement only (launch argument -debugNicole YES): prepare, plan, render and speak one sentence,
+    /// printing timings to the console. Not in release builds.
+    static func debugMeasure(speaker: NicoleSpeaker) async {
+        let t0 = ContinuousClock.now
+        do { try await shared.prepare() } catch { print("NICOLE prepare failed: \(error)"); return }
+        let prep = (ContinuousClock.now - t0) / .seconds(1)
+        let rtf = await shared.health.realTimeFactor ?? -1
+        let text = "Good morning. You have three meetings today, and it will be sunny this afternoon, with a high of 4 degrees."
+        let t1 = ContinuousClock.now
+        guard case .success(let pieces) = await shared.plan(text, use: .conversation) else { print("NICOLE plan fell back to Apple"); return }
+        let audio = await shared.renderAll(pieces, speed: 1) ?? []
+        let render = (ContinuousClock.now - t1) / .seconds(1)
+        print(String(format: "NICOLE prepare %.2f s, measured RTF %.3f, %d pieces, %.2f s audio rendered in %.3f s",
+                     prep, rtf, pieces.count, Double(audio.count) / 24_000, render))
+        let t2 = ContinuousClock.now
+        _ = await speaker.speak(text)
+        print(String(format: "NICOLE spoke: nicole=%@ total %.2f s note=%@", speaker.lastUsedNicole ? "yes" : "no",
+                     (ContinuousClock.now - t2) / .seconds(1), speaker.lastNote ?? "-"))
+    }
+    #endif
+
+    private struct Loaded: @unchecked Sendable {
+        let model: MLModel, dictionary: PronunciationDictionary, vocab: [String: Int], style: [Float]
+        init(dir: URL) throws {
+            func json(_ f: String) throws -> Any { try JSONSerialization.jsonObject(with: Data(contentsOf: dir.appending(path: f))) }
+            guard let v = (try json("vocab_index.json") as? [String: Any])?["vocab"] as? [String: Int],
+                  let gold = try json("us_gold.json") as? [String: Any], let silver = try json("us_silver.json") as? [String: Any],
+                  let e = (try json("af_nicole.json") as? [String: Any])?["embedding"] as? [Double], e.count == 256 else { throw NicoleError.badOutput }
+            let cfg = MLModelConfiguration(); cfg.computeUnits = .all
+            model = try MLModel(contentsOf: dir.appending(path: "kokoro_5s.mlmodelc"), configuration: cfg)
+            dictionary = PronunciationDictionary(gold: gold, silver: silver)
+            vocab = v; style = e.map(Float.init)
+        }
+    }
+}
+
+enum NicoleError: Error, Equatable {
+    case notInstalled, off, tooLong, badOutput
+    case policy(String)
+    case unknownWords([String])
+
+    var note: String {
+        switch self {
+        case .notInstalled: "Nicole isn't installed in this build."
+        case .off: "Nicole is turned off."
+        case .tooLong, .badOutput: "Nicole couldn't render this."
+        case .policy(let why): why
+        case .unknownWords(let w): "Nicole doesn't know how to say " + w.prefix(3).map { "\u{201C}\($0)\u{201D}" }.joined(separator: ", ") + ". Add it under Names."
+        }
+    }
+}
+
+/// Speaks a reply with Nicole when every word is covered and the device allows it, otherwise with Apple's voice.
+final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
+    let apple: SystemSpeaker
+    let use: NeuralVoicePolicy.Use
+    private let speed: Double
+    private let engine = AVAudioEngine()
+    private let player = AVAudioPlayerNode()
+    private let lock = NSLock()
+    private var stopped = false
+    private var finish: CheckedContinuation<SpeechEnd, Never>?
+    /// What the last reply used, for the preview and System Health.
+    private(set) var lastUsedNicole = false
+    private(set) var lastNote: String?
+
+    @MainActor var onWord: (@MainActor () -> Void)? { didSet { apple.onWord = onWord } }
+
+    init(apple: SystemSpeaker, use: NeuralVoicePolicy.Use, speed: Double) {
+        self.apple = apple; self.use = use; self.speed = speed
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: Self.format)
+    }
+
+    static let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!
+
+    func speak(_ text: String) async -> SpeechEnd {
+        lock.withLock { stopped = false }
+        let pieces: [String]
+        switch await NicoleEngine.shared.plan(text, use: use) {
+        case .success(let p): pieces = p
+        case .failure(let e): lastUsedNicole = false; lastNote = e.note; return await apple.speak(text)
+        }
+        guard let audio = await NicoleEngine.shared.renderAll(pieces, speed: speed), !audio.isEmpty,
+              let buf = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: AVAudioFrameCount(audio.count)) else {
+            lastUsedNicole = false; lastNote = "Nicole couldn't render this reply."
+            return await apple.speak(text)
+        }
+        if lock.withLock({ stopped }) { return .interrupted }
+        buf.frameLength = AVAudioFrameCount(audio.count)
+        audio.withUnsafeBufferPointer { buf.floatChannelData![0].update(from: $0.baseAddress!, count: audio.count) }
+        do { if !engine.isRunning { try engine.start() } } catch {
+            lastUsedNicole = false; lastNote = "Audio output wasn't available."
+            return await apple.speak(text)
+        }
+        lastUsedNicole = true; lastNote = nil
+        Task { @MainActor in self.onWord?() }
+        return await withCheckedContinuation { c in
+            lock.withLock { finish = c }
+            player.scheduleBuffer(buf, completionCallbackType: .dataPlayedBack) { [weak self] _ in self?.end(.finished) }
+            player.play()
+        }
+    }
+
+    private func end(_ e: SpeechEnd) {
+        let c: CheckedContinuation<SpeechEnd, Never>? = lock.withLock { let c = finish; finish = nil; return c }
+        c?.resume(returning: e)
+    }
+
+    func stop() async {
+        lock.withLock { stopped = true }
+        player.stop()
+        end(.interrupted)
+        await apple.stop()
+    }
+}

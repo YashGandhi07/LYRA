@@ -24,7 +24,7 @@ final class BriefingModel {
     private let writer: any ReminderWriting = EventKitReminderWriter()
 
     private var continuation: CheckedContinuation<ConfirmationDecision, Never>?
-    private var speaker: SystemSpeaker?
+    private var speaker: NicoleSpeaker?
 
     func load() async {
         let now = Date(), cal = Calendar.current
@@ -101,7 +101,7 @@ final class BriefingModel {
     func speak(settings: AppSettings) async {
         if isSpeaking { await stopSpeaking(); return }
         if lines.isEmpty { await load() }
-        let s = settings.makeSpeaker()
+        let s = settings.makeSpeaker(.briefing)
         speaker = s; isSpeaking = true
         _ = await s.speak(lines.joined(separator: " "))
         if speaker === s { isSpeaking = false; speaker = nil }

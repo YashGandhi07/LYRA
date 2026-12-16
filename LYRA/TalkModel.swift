@@ -261,7 +261,7 @@ final class MuteFlag: Sendable {
 
 /// Speech output with a mute switch: while muted, replies are shown but not spoken.
 struct MutableSpeaker: SpeechOutput {
-    let inner: SystemSpeaker
+    let inner: NicoleSpeaker
     let muted: MuteFlag
     func speak(_ text: String) async -> SpeechEnd {
         if muted.isOn { return .finished }

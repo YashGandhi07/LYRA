@@ -86,7 +86,8 @@ struct HealthView: View {
                     ok: talk.availabilityMessage == nil, detail: talk.availabilityMessage)
                 let voice = AppSettings.shared.resolvedVoice()
                 row("Voice", voice.identifier == nil ? "System default" : "Apple voice", ok: true, detail: voice.note)
-                row("Natural voice (Nicole)", "Not installed", ok: true, detail: "Planned; waiting for approval to download. Apple's voice is used.")
+                row("Natural voice (Nicole)", !NicoleEngine.isInstalled ? "Not in this build" : (NicoleEngine.isEnabled ? "On" : "Off"), ok: true,
+                    detail: NicoleEngine.isInstalled ? "Used when she can say a whole reply; otherwise Apple's voice says all of it." : "Apple's voice is used.")
             }
             Section("Calls and telephone") {
                 #if os(macOS)

@@ -128,7 +128,10 @@ final class NetworkSpeechOutput: SpeechOutput, @unchecked Sendable {
         lock.withLock { stopped = false }
         guard !Task.isCancelled else { return .interrupted }
         let renderStart = ContinuousClock.now
-        let pcm = await Self.render(text, voice: voiceIdentifier, rateScale: rateScale)
+        // Nicole when she can say all of it and is fast enough for a call; otherwise Apple's voice for all of it.
+        let pcm: Data
+        if let n = await NicoleEngine.shared.callPCM(text, speed: rateScale) { pcm = n }
+        else { pcm = await Self.render(text, voice: voiceIdentifier, rateScale: rateScale) }
         let renderTime = ContinuousClock.now - renderStart
         CallLog.log.info("endpoint rendered \(pcm.count / 32, privacy: .public) ms of speech in \(renderTime.components.attoseconds / 1_000_000_000_000_000 + renderTime.components.seconds * 1000, privacy: .public) ms")
         input?.lyraSpeaking = true

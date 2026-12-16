@@ -104,10 +104,12 @@ final class AppSettings {
     /// The name for greetings, cleaned up.
     var displayName: String { UserName.normalized(preferredName) }
 
-    /// A speaker with the chosen voice, speed and speaking style.
-    func makeSpeaker() -> SystemSpeaker {
-        SystemSpeaker(voiceIdentifier: resolvedVoice().identifier, rateScale: speechRate * speakingStyle.rateScale,
-                      sentencePause: speakingStyle.sentencePause)
+    /// A speaker with the chosen voice, speed and speaking style: Nicole when she can say the whole reply,
+    /// otherwise the chosen Apple voice for all of it.
+    func makeSpeaker(_ use: NeuralVoicePolicy.Use = .conversation) -> NicoleSpeaker {
+        NicoleSpeaker(apple: SystemSpeaker(voiceIdentifier: resolvedVoice().identifier, rateScale: speechRate * speakingStyle.rateScale,
+                                           sentencePause: speakingStyle.sentencePause),
+                      use: use, speed: speechRate * speakingStyle.rateScale)
     }
 
     var colorScheme: ColorScheme? {

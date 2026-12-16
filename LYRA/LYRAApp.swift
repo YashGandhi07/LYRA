@@ -86,6 +86,12 @@ struct RootView: View {
             inbox.pending = nil
             Task { await call.answer(purpose) }
         }
+        .task(priority: .utility) {
+            // Prepare Nicole ahead of time: her first render takes seconds. Skipped in Low Power Mode or when off.
+            guard NicoleEngine.isInstalled, NicoleEngine.isEnabled, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+            try? await Task.sleep(for: .seconds(5))
+            try? await NicoleEngine.shared.prepare()
+        }
         #if os(macOS)
         .task { TelephoneService.shared.restoreAfterLaunch() }
         #else
@@ -97,6 +103,7 @@ struct RootView: View {
             // local career-updates question. No model call. Not in release builds.
             let d = UserDefaults.standard
             if d.bool(forKey: "debugSamples") { await SentinelFeed.shared.loadSamples() }
+            if d.bool(forKey: "debugNicole") { await NicoleEngine.debugMeasure(speaker: settings.makeSpeaker()) }
             if let n = d.string(forKey: "debugMembershipName") { MembershipStore.shared.create(name: n) }   // Simulator only
             if d.bool(forKey: "debugInsights") { ActivityStore.shared.loadScreenshotSamples() }
             if d.bool(forKey: "debugChat") { await talk.send("What's on my schedule today?") }

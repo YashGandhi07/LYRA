@@ -240,6 +240,8 @@ struct VoiceSettingsView: View {
                     }
                 }
 
+                NicoleCard()
+
                 VStack(spacing: 0) {
                     if voices.isEmpty {
                         Text("No English voices are installed.").font(.callout).foregroundStyle(.secondary).padding(16)

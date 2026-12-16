@@ -83,3 +83,48 @@ struct KokoroLimitsTests {
         #expect(chunks.joined(separator: " ").split(separator: " ").count == text.split(separator: " ").count)
     }
 }
+
+@Suite("Pronunciation")
+struct PronunciationTests {
+    // Hand-written pronunciations in the dictionaries' notation (not copied from them).
+    let d = PronunciationDictionary(entries: [
+        "walk": "wˈɔk", "plan": "plˈæn", "make": "mˈAk", "run": "ɹˈʌn", "bus": "bˈʌs", "meeting": "mˈiɾɪŋ",
+        "you": "ju", "have": "hæv", "three": "θɹˈi", "today": "tədˈA", "good": "ɡˈʊd", "morning": "mˈɔɹnɪŋ",
+        "U": "jˈu", "S": "ˈɛs", "D": "dˈi", "A": "ˈA", "want": "wˈɑnt", "quick": "kwˈɪk", "city": "sˈɪɾi"])
+
+    @Test func spokenTextHandWorked() {
+        #expect(NumberWords.words(8421) == "eight thousand four hundred twenty-one")
+        #expect(NumberWords.words(1_000_005) == "one million five")
+        #expect(NumberWords.ordinal(16) == "sixteenth" && NumberWords.ordinal(22) == "twenty-second" && NumberWords.ordinal(40) == "fortieth")
+        #expect(SpokenText.normalize("8,421 steps") == "eight thousand four hundred twenty-one steps")
+        #expect(SpokenText.normalize("It's -0.9°C") == "It's minus zero point nine degrees Celsius")
+        #expect(SpokenText.normalize("At 7:05 and 15:00") == "At seven oh five and three o'clock")
+        #expect(SpokenText.normalize("Wednesday, December 16") == "Wednesday, December sixteenth")
+        #expect(SpokenText.normalize("40% of 1800 kcal") == "forty percent of one thousand eight hundred calories")
+        #expect(SpokenText.normalize("version 2.5") == "version two point five")
+    }
+
+    @Test func endingRules() {
+        #expect(Pronouncer.word("walked", d) == "wˈɔkt")       // voiceless → t
+        #expect(Pronouncer.word("wanted", d) == "wˈɑntᵻd")     // after t → ᵻd (dictionary notation); no flap after n
+        #expect(Pronouncer.word("planned", d) == "plˈænd")     // doubled consonant
+        #expect(Pronouncer.word("making", d) == "mˈAkɪŋ" && Pronouncer.word("running", d) == "ɹˈʌnɪŋ")
+        #expect(Pronouncer.word("meetings", d) == "mˈiɾɪŋz" && Pronouncer.word("buses", d) == "bˈʌsᵻz")
+        #expect(Pronouncer.word("walks", d) == "wˈɔks" && Pronouncer.word("cities", d) == "sˈɪɾiz")
+        #expect(Pronouncer.word("quickly", d) == "kwˈɪkli")
+        #expect(Pronouncer.word("meeting", d) == "mˈiɾɪŋ" && Pronouncer.word("waiting", PronunciationDictionary(entries: ["wait": "wˈAt"])) == "wˈAɾɪŋ")   // flap
+        #expect(Pronouncer.word("USDA", d) == "jˈu ˈɛs dˈi ˈA")
+        #expect(Pronouncer.word("Blorptastic", d) == nil)
+    }
+
+    @Test func oneVoicePerReply() {
+        guard case .nicole(let p) = Pronouncer.plan("Good morning. You have three meetings today.", d) else { Issue.record("expected Nicole"); return }
+        #expect(p.joined(separator: " ") == "ɡˈʊd mˈɔɹnɪŋ. ju hæv θɹˈi mˈiɾɪŋz tədˈA.")
+        #expect(p.allSatisfy { $0.count <= KokoroLimits.maxPhonemesPerCall })
+        // One unknown name sends the whole reply to Apple's voice, never half and half.
+        #expect(Pronouncer.plan("Good morning, Yash. You have three meetings today.", d) == .apple(unknown: ["Yash"]))
+        var custom = d
+        custom.add(custom: "Yash", phonemes: "jˈæʃ")
+        guard case .nicole = Pronouncer.plan("Good morning, Yash.", custom) else { Issue.record("custom name not used"); return }
+    }
+}

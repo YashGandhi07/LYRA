@@ -63,6 +63,30 @@ treated as possibly truncated, split at a word boundary and rendered again. The 
 must be loaded and warmed before it is needed, never on the first word of a reply. Not yet measured: the iPhone
 (speed, memory, energy, heat), and whether Nicole sounds right to you.
 
+### Nicole in the app (16 Dec 2026)
+
+Owner's direction: keep Nicole preferred, no unreliable G2P, verified dictionaries and custom names, Apple's voice for
+a whole reply when any word isn't covered, never a mix. Built:
+
+- `Pronouncer` (LYRAKit): text → spoken words (`SpokenText`: numbers, times, ordinals, %, °, kcal) → phonemes from
+  custom names, us_gold, us_silver, regular endings on a dictionary word, or letters for acronyms. Any uncovered word
+  → `.apple` for the whole reply. 3 tests with hand-written cases.
+- Ending rules measured against dictionary entries they never saw (each word removed before deriving it): rules
+  tuned on words a–l only; the m–z half was run once: **19,998 / 23,781 (84.1 %) same sounds, 80.8 % exact with
+  stress** (dev half 83.6 %). Remaining differences are mostly reduced vowels (ə / ᵻ / ᵊ). Used only for words the
+  90,000-entry dictionaries lack; "-edly" words are not guessed.
+- `NicoleEngine` / `NicoleSpeaker` (app): Core ML on device, every piece rendered before playback (so a failure can
+  still hand the whole reply to Apple's voice), full-length pieces split and re-rendered, speed measured at
+  preparation and fed to `NeuralVoicePolicy` (calls need real-time factor ≤ 0.5). Used by conversations, the Daily
+  Briefing, LYRA calls and the phone line (`NetworkSpeechOutput`, 24 → 16 kHz).
+- Voice settings: Nicole switch, one-tap preview that reports which voice played and why, Names ("sounds like" in
+  ordinary words, so every sound is from the dictionary). System Health shows her state.
+- Model files: `scripts/install-nicole.sh` copies the verified download into `LYRA/Nicole.bundle` (git-ignored,
+  weights checked against the published SHA-256). Builds without it, including CI, use Apple's voice.
+- Not yet measured on the iPhone: preparation time, real-time factor, memory, heat (needs the phone unlocked).
+
+Not done: a better G2P model. Candidates need a new download approval and the same held-out check before use.
+
 ### G2P check (16 Dec 2026): not reliable enough to ship
 
 The bundled G2P models (used for words not in the dictionaries) were run on the Mac with the same decoding as the
