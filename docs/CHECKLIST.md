@@ -7,6 +7,7 @@
   Personal Team signs it (profile includes healthkit, expires 23 Dec 20:57 UTC). Not yet run on the iPhone. Assistant answers, briefing line, Insights card, reminders and photo
   suggestions done. Food sources: parsers tested offline, requests gated by FoodSourceConsent; the app-side lookup
   UI and Keychain FDC key are to be built after approval (docs/NUTRITION_SOURCES.md).
+- 16 Dec: Nicole G2P measured unusable (1/300 exact, PER 44 %); integration waits for owner choice (VOICE.md).
 - 16 Dec: food databases built (search screen, CNF on-device search, USDA key in Keychain, Open Food Facts barcode
   lookup), each off until turned on in Health settings. Installed on the iPhone; not yet tapped through on device.
 - 16 Dec: owner trusted the certificate → **LYRA launches and runs on the iPhone** (Home with real calendar and

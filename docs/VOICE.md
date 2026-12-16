@@ -63,6 +63,18 @@ treated as possibly truncated, split at a word boundary and rendered again. The 
 must be loaded and warmed before it is needed, never on the first word of a reply. Not yet measured: the iPhone
 (speed, memory, energy, heat), and whether Nicole sounds right to you.
 
+### G2P check (16 Dec 2026): not reliable enough to ship
+
+The bundled G2P models (used for words not in the dictionaries) were run on the Mac with the same decoding as the
+reference implementation the model card points to (soniqo/speech-swift, Apache 2.0): greedy, BOS/EOS 1/2, additive
+causal mask. On 300 evenly spaced words from `us_gold.json`, which the G2P has probably seen in training (so this is
+a best case): **1/300 exact, 44 % phoneme error rate**. Examples: "hello" → hˈOlᵊlO (dictionary: həlˈO), "lyra" →
+lˈɑɹəɹə. Position offsets and mask variants were tried; none was usable (best 34.5 % on 60 words, still wrong).
+
+So Nicole can't use G2P as it is. Options, for the owner: (a) dictionary + suffix rules + spelled-out acronyms, and
+Apple's voice for any reply that still has an unknown word (no mixed voices within a reply), recommended; (b) use the
+G2P anyway and accept odd pronunciations of names and rare words; (c) evaluate another G2P before integrating.
+
 ### Selected model and approval request
 
 **Repository:** [aufklarer/Kokoro-82M-CoreML-INT8](https://huggingface.co/aufklarer/Kokoro-82M-CoreML-INT8) at
