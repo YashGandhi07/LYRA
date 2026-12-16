@@ -263,6 +263,7 @@ struct FoodEntryView: View {
     @State private var barcode: String?
     @State private var saveToMyFoods = true
     @State private var scanning: ScanKind?
+    @State private var searching = false
     @State private var note: String?
     @State private var error: String?
 
@@ -310,6 +311,9 @@ struct FoodEntryView: View {
                 } footer: { Text("Read on this device. No photo is kept or sent anywhere.") }
             }
             #endif
+            if FoodLookup.shared.anyOn {
+                Section { Button { searching = true } label: { Label("Search food databases", systemImage: "magnifyingglass") } }
+            }
             if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
             Section {
                 TextField("Serving name, e.g. roti, cup, slice", text: $servingName)
@@ -334,6 +338,12 @@ struct FoodEntryView: View {
             ToolbarItem(placement: .confirmationAction) { Button("Use") { finish() }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || servingGrams == nil || values[.energy] == nil) }
         }
         #if os(iOS)
+        .sheet(isPresented: $searching) {
+            NavigationStack {
+                FoodSearchView { f in searching = false; use(f) }
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { searching = false } } }
+            }
+        }
         .sheet(item: $scanning) { kind in
             Scanner(kind: kind) { result in
                 scanning = nil
@@ -376,9 +386,26 @@ struct FoodEntryView: View {
         if let f = NutritionStore.shared.archive.savedFoods.first(where: { $0.barcode == code }) {
             onDone(f, f.portions.isEmpty ? 100 : 1); dismiss(); return
         }
-        // No online product database is connected (that needs your approval), so a new barcode is linked to the
-        // values you scan or type now, and found instantly next time.
-        note = "This barcode isn't in your foods yet. Scan the label or type the values once and LYRA will remember it."
+        let offline = "This barcode isn't in your foods yet. Scan the label or type the values once and LYRA will remember it."
+        guard FoodLookup.shared.consent.allows(.openFoodFacts) else { note = offline; return }
+        note = "Looking up the barcode in Open Food Facts…"
+        Task {
+            do {
+                var f = try await FoodLookup.shared.product(barcode: code)
+                f.barcode = code
+                note = nil
+                use(f)
+            } catch {
+                note = FoodLookup.message(error) + " " + offline
+            }
+        }
+    }
+
+    /// A database food is used as published (values per 100 g, source attached) and remembered in your foods.
+    private func use(_ f: Food) {
+        try? NutritionStore.shared.save(food: f)
+        onDone(f, f.portions.isEmpty ? 100 : 1)
+        dismiss()
     }
 
     private func finish() {

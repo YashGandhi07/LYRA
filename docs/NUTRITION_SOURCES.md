@@ -1,9 +1,17 @@
 # Nutrition data sources
 
-Checked 16 Dec 2026 from each provider's published pages (links below). **No source is connected yet:** every
-request is refused in code (`FoodSourceConsent`) until the owner approves it. Parsers and request builders are
-tested offline with made-up responses in the documented shape; each mapping must be re-checked against one live
-response on first approved use.
+Checked 16 Dec 2026 from each provider's published pages (links below). The owner approved all three on 16 Dec 2026.
+In the app each is still **off until the user turns it on** (Health settings → Food databases); requests are refused
+in code (`FoodSourceConsent`) otherwise. CNF and Open Food Facts mappings were checked against one live response each
+([ACCURACY.md](ACCURACY.md)); USDA waits for the owner's key.
+
+How the app uses them (`LYRA/Nutrition/FoodLookup.swift`):
+- **CNF**: the food list (about 5,700 foods, 470 KB) is downloaded once, refreshed after 90 days, and searched on the
+  device (`FoodSources.searchCNF`), so search words never leave the phone. Only the chosen food's code is sent.
+  Gap found on the real list: CNF has no "dal" entry; such foods still need a label, a saved food or typed values.
+- **USDA FDC**: searched when the user submits, with their own key from the Keychain (this device only).
+- **Open Food Facts**: a scanned barcode not in the user's foods is looked up; the product is saved to their foods.
+- Turning a source off deletes its cached data; Delete all data removes the choices, the list and the key.
 
 | Source | What it adds | Licence / terms | Access | Limits | What LYRA would send |
 |---|---|---|---|---|---|

@@ -327,6 +327,7 @@ struct AppleHealthSettingsView: View {
                     Toggle("Save meals to Apple Health", isOn: $writeMeals).onChange(of: writeMeals) { _, v in health.writeMeals = v }
                 } footer: { Text("Each meal is saved once; editing it replaces the old entry, and deleting it in LYRA removes LYRA's copy.") }
             }
+            FoodSourcesSettings()
         }
         .navigationTitle("Health settings")
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

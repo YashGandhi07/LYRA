@@ -27,7 +27,7 @@ evaluations) run separately, because on the 3-core runner they slowed the runtim
 (a timeout answered in 0.63–1.17 s instead of under 0.5 s). The limits themselves were not changed. Both processes must pass, and the step uses `pipefail`. An early version
 piped `swift test` into `tee` without it, and one failing run showed as green; the log is what exposed it.
 
-Current result: **367 tests in 71 suites, 0 failures, 0 skipped** (321 + 13 + 33 across three processes), about 15 seconds on an M5 Mac. Most of that time is Sentinel
+Current result: **370 tests in 72 suites, 0 failures, 0 skipped** (324 + 13 + 33 across three processes), about 15 seconds on an M5 Mac. Most of that time is Sentinel
 evaluation, which runs on its own background queue (see [SENTINEL.md](SENTINEL.md)).
 
 ## Suites
@@ -75,7 +75,7 @@ evaluation, which runs on its own background queue (see [SENTINEL.md](SENTINEL.m
 
 ### Counting
 
-There are 367 tests in 71 suites in total, each counted once. CI runs them in two processes:
+There are 370 tests in 72 suites in total, each counted once. CI runs them in two processes:
 - 257 tests in 45 suites with `swift test --skip 'Sentinel|ExpensiveCrypto|RuntimeTests'`,
 - the 13 runtime wall-clock tests alone with `swift test --filter RuntimeTests`,
 - the 32 Sentinel evaluation tests and the production-cost passphrase test (600,000 PBKDF2 iterations) with
@@ -106,7 +106,7 @@ signature, tamper detection and refusal of a mismatched certificate.
 **Release builds:** `scripts/check-release-hooks.sh` (in CI) fails if any of the 11 debug-only launch arguments or screenshot
 hooks is present in the Release binary. Checked 13 Dec 2026: 0 in Release, present in Debug (so the check detects them).
 
-A plain `swift test` runs all 367 in one process. An earlier log showing "173 tests in 26 suites" was the first
+A plain `swift test` runs all 370 in one process. An earlier log showing "173 tests in 26 suites" was the first
 process alone; it was never added to a separate total.
 
 The date-formatting test pins its time zone and locale. It was also run with the whole general process under

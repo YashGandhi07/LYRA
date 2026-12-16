@@ -87,6 +87,56 @@ public enum FoodSources {
         return URLRequest(url: c.url!, timeoutInterval: timeout)
     }
 
+    /// The whole CNF food list (about 5,700 foods, about 470 KB), downloaded once and searched on the device, so what
+    /// the user searches for is never sent anywhere.
+    public static func cnfFoodList(consent: FoodSourceConsent) throws(FoodSourceError) -> URLRequest {
+        guard consent.allows(.canadianNutrientFile) else { throw .notApproved }
+        var c = URLComponents(string: "https://food-nutrition.canada.ca/api/canadian-nutrient-file/food/")!
+        c.queryItems = [URLQueryItem(name: "lang", value: "en"), URLQueryItem(name: "type", value: "json")]
+        var r = URLRequest(url: c.url!, timeoutInterval: 30)
+        r.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        return r
+    }
+
+    public struct CNFEntry: Codable, Sendable, Equatable, Identifiable {
+        public var code: Int
+        public var name: String
+        public var id: Int { code }
+        public init(code: Int, name: String) { self.code = code; self.name = name }
+    }
+
+    public static func parseCNFFoodList(_ data: Data) throws(FoodSourceError) -> [CNFEntry] {
+        struct A: Decodable { var food_code: Int?; var food_description: String? }
+        guard let rows = try? JSONDecoder().decode([A].self, from: data) else { throw .unreadable }
+        let list = rows.compactMap { r -> CNFEntry? in
+            guard let c = r.food_code, let n = r.food_description?.trimmingCharacters(in: .whitespaces), !n.isEmpty else { return nil }
+            return CNFEntry(code: c, name: n)
+        }
+        guard !list.isEmpty else { throw .notFound }
+        return list
+    }
+
+    /// Local search: every query word must begin some word of the description, so partly typed words work ("chick"
+    /// finds "Chicken"). Ranked by how early the first query word matches, then
+    /// by whole-word matches, then by shorter descriptions (more generic foods first), then alphabetically, so results are stable.
+    public static func searchCNF(_ list: [CNFEntry], query: String, limit: Int = 25) -> [CNFEntry] {
+        let q = query.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        guard !q.isEmpty else { return [] }
+        var hits: [(CNFEntry, Int, Int)] = []
+        for e in list {
+            let words = e.name.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+            guard q.allSatisfy({ t in words.contains { $0.hasPrefix(t) } }) else { continue }
+            let whole = q.filter { words.contains($0) }.count      // "egg" as a whole word beats "Eggplant"
+            hits.append((e, words.firstIndex { $0.hasPrefix(q[0]) } ?? 99, whole))
+        }
+        return hits.sorted { a, b in
+            if a.1 != b.1 { return a.1 < b.1 }
+            if a.2 != b.2 { return a.2 > b.2 }
+            if a.0.name.count != b.0.name.count { return a.0.name.count < b.0.name.count }
+            return a.0.name < b.0.name
+        }.prefix(limit).map(\.0)
+    }
+
     // MARK: Responses
 
     /// FDC nutrient numbers → LYRA nutrients. Energy may be reported as 1008 (kcal), or for Foundation foods as

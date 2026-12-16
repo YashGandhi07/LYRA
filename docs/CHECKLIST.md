@@ -1,12 +1,14 @@
 # Development checklist
 
 ## Checkpoint (resume here)
-- Tests: 367 (321 general + 13 runtime + 32 Sentinel + 1 expensive crypto), iOS/macOS builds, Release hook check, audit clean.
+- Tests: 370 (324 general + 13 runtime + 32 Sentinel + 1 expensive crypto), iOS/macOS builds, Release hook check, audit clean.
 - 16 Dec: owner's Final Master Specification received (44 sections). Health & Nutrition module added (docs/HEALTH.md):
   LYRAKit logic tested; screens Sim-checked. HealthKit entitlement added (LYRA/LYRA-iOS.entitlements); the free
   Personal Team signs it (profile includes healthkit, expires 23 Dec 20:57 UTC). Not yet run on the iPhone. Assistant answers, briefing line, Insights card, reminders and photo
   suggestions done. Food sources: parsers tested offline, requests gated by FoodSourceConsent; the app-side lookup
   UI and Keychain FDC key are to be built after approval (docs/NUTRITION_SOURCES.md).
+- 16 Dec: food databases built (search screen, CNF on-device search, USDA key in Keychain, Open Food Facts barcode
+  lookup), each off until turned on in Health settings. Installed on the iPhone; not yet tapped through on device.
 - 16 Dec: owner trusted the certificate → **LYRA launches and runs on the iPhone** (Home with real calendar and
   reminders; existing data intact). Measured: launch to first frame 146–149 ms (Debug, 3 runs); idle on Home 0.0 % CPU,
   50 MB, 12 wake-ups / 28 s. Still to do on device: HealthKit connect, voice, calls, energy over normal use.

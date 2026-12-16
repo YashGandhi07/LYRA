@@ -592,3 +592,30 @@ private func food(_ id: String, kcal: Double? = 300, p: Double? = 10, c: Double?
         }
     }
 }
+
+@Suite struct CNFFoodListTests {
+    // Hand-written fixture in the CNF format (not copied data).
+    let json = Data(#"[{"food_code":1,"food_description":"Chicken, broiler, breast, roasted"},{"food_code":2,"food_description":"Rice, white, long-grain, cooked"},{"food_code":3,"food_description":"Soup, chicken noodle, canned"},{"food_code":4,"food_description":"Chickpeas, boiled"},{"food_code":5,"food_description":"  "},{"food_description":"no code"}]"#.utf8)
+
+    @Test func parsesAndSkipsBadRows() throws {
+        let list = try FoodSources.parseCNFFoodList(json)
+        #expect(list.map(\.code) == [1, 2, 3, 4])
+        #expect(throws: FoodSourceError.unreadable) { try FoodSources.parseCNFFoodList(Data("{}".utf8)) }
+    }
+
+    @Test func searchIsLocalPrefixAndStable() throws {
+        let list = try FoodSources.parseCNFFoodList(json)
+        // "chick" begins Chicken (first word) and Chickpeas (first word); the soup mentions chicken second.
+        #expect(FoodSources.searchCNF(list, query: "chick").map(\.code) == [4, 1, 3])   // shorter first among first-word hits
+        #expect(FoodSources.searchCNF(list, query: "rice cooked").map(\.code) == [2])
+        let eggs = [FoodSources.CNFEntry(code: 7, name: "Eggplant, raw"), FoodSources.CNFEntry(code: 8, name: "Egg, chicken, whole, raw")]
+        #expect(FoodSources.searchCNF(eggs, query: "egg").map(\.code) == [8, 7])   // whole word first, though longer
+        #expect(FoodSources.searchCNF(list, query: "beef").isEmpty && FoodSources.searchCNF(list, query: " ").isEmpty)
+    }
+
+    @Test func listNeedsConsent() {
+        #expect(throws: FoodSourceError.notApproved) { try FoodSources.cnfFoodList(consent: FoodSourceConsent()) }
+        let r = try? FoodSources.cnfFoodList(consent: FoodSourceConsent(approved: [.canadianNutrientFile]))
+        #expect(r?.url?.query?.contains("type=json") == true && r?.value(forHTTPHeaderField: "User-Agent") == FoodSources.userAgent)
+    }
+}
