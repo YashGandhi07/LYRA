@@ -107,7 +107,7 @@ struct AccountView: View {
         ActivityStore.shared.deleteAll()
         NutritionStore.shared.deleteAll()
         HealthLog.shared.clear()
-        for k in ["wallet.passTypeIdentifier", "wallet.teamIdentifier", "automation.custom", "telephone.lineOn", "healthkit.enabled", "healthkit.writeMeals"] { UserDefaults.standard.removeObject(forKey: k) }
+        for k in ["wallet.passTypeIdentifier", "wallet.teamIdentifier", "automation.custom", "telephone.lineOn", "healthkit.enabled", "healthkit.writeMeals", "briefing.includeHealth"] { UserDefaults.standard.removeObject(forKey: k) }
         for k in SafeDefaults.unreadableKeys { UserDefaults.standard.removeObject(forKey: k) }
         #if os(macOS)
         TelephoneService.shared.forgetEverything()

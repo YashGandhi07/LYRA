@@ -1,4 +1,5 @@
 import LYRAKit
+import PhotosUI
 import SwiftUI
 #if os(iOS)
 import VisionKit
@@ -33,9 +34,13 @@ struct LogMealView: View {
     @State private var entering: Draft?
     @State private var confirming = false
     @State private var error: String?
+    @State private var photo: PhotosPickerItem?
+    @State private var photoNote: String?
+    @State private var identifying = false
 
-    init(existing: Meal?) {
+    init(existing: Meal?, text: String = "") {
         self.existing = existing
+        _text = State(initialValue: text)
         if let m = existing {
             _drafts = State(initialValue: m.items.map { i in
                 let count: Double = if case .portions(let c, _) = i.amount { c } else { i.grams }
@@ -52,8 +57,12 @@ struct LogMealView: View {
                 Section {
                     TextField("e.g. two rotis, dal and rice", text: $text, axis: .vertical).lineLimit(1...4)
                     Button("Add these foods") { read() }.disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                    PhotosPicker(selection: $photo, matching: .images) {
+                        Label(identifying ? "Looking at the photo…" : "Suggest foods from a photo", systemImage: "camera.viewfinder")
+                    }.disabled(identifying)
+                    if let photoNote { Text(photoNote).font(.footnote).foregroundStyle(.secondary) }
                 } header: { Text("What did you have?") } footer: {
-                    Text("Type it, or use the microphone on the keyboard to say it. LYRA lists the foods; you add the amounts.")
+                    Text("Type it, or use the microphone on the keyboard to say it. LYRA lists the foods; you add the amounts. A photo is looked at on this device only and not kept.")
                 }
             }
             Section("Foods") {
@@ -105,6 +114,26 @@ struct LogMealView: View {
                     }
                     questions = drafts.filter { $0.food == nil }.map { "How much \($0.name) did you have?" }
                 }
+            }
+        }
+        .onAppear { if !text.isEmpty && drafts.isEmpty { read() } }
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            identifying = true
+            Task {
+                defer { identifying = false; photo = nil }
+                guard let data = try? await item.loadTransferable(type: Data.self) else { photoNote = "The photo couldn't be opened."; return }
+                let s = await MealPhoto.suggestions(from: data)
+                if s.foods.isEmpty {
+                    photoNote = s.genericFoodOnly ? "It looks like food, but I can't tell what. Please type it." : "I couldn't recognise food in that photo. Please type it."
+                    return
+                }
+                for name in s.foods where !drafts.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+                    let match = NutritionStore.shared.archive.savedFoods.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+                    drafts.append(Draft(name: name, food: match))
+                }
+                questions = drafts.filter { $0.food == nil }.map { "How much \($0.name) did you have, and what's in it?" }
+                photoNote = "Suggested from the photo: \(s.foods.joined(separator: ", ")). Remove any that are wrong. A photo can't show amounts, so please add them."
             }
         }
         .confirmationDialog("Save this meal?", isPresented: $confirming, titleVisibility: .visible) {

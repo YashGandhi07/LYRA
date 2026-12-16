@@ -24,6 +24,8 @@ final class HealthKitService {
     private(set) var workouts: [WorkoutSummary] = []
     private(set) var latestWeightKg: Double?
     private(set) var externalNutrition = NutrientAmounts()
+    /// Steps for each of the last 7 days (oldest first), for Insights and the weekly answer; nil = no data that day.
+    private(set) var weekSteps: [Double?] = []
     private(set) var lastRefresh: Date?
     private var refreshing = false
 
@@ -95,7 +97,14 @@ final class HealthKitService {
     func turnOff() {
         UserDefaults.standard.set(false, forKey: enabledKey)
         if state != .unavailable { state = .off }
-        today = ActivityDay(); sleepLastNight = nil; workouts = []; latestWeightKg = nil; externalNutrition = NutrientAmounts()
+        today = ActivityDay(); weekSteps = []; sleepLastNight = nil; workouts = []; latestWeightKg = nil; externalNutrition = NutrientAmounts()
+    }
+
+    /// For the assistant: reads again only if the last read is over 5 minutes old (one question = at most one read).
+    func refreshIfStale(now: Date = Date()) async {
+        guard state == .connected else { return }
+        if let r = lastRefresh, now.timeIntervalSince(r) < 300, Calendar.current.isDate(r, inSameDayAs: now) { return }
+        await refresh(now: now)
     }
 
     func refresh(now: Date = Date()) async {
@@ -117,6 +126,12 @@ final class HealthKitService {
         workouts = await recentWorkouts(since: cal.date(byAdding: .day, value: -7, to: start) ?? start)
         latestWeightKg = await latest(.bodyMass, .gramUnit(with: .kilo))
         externalNutrition = await otherAppsNutrition(start, now)
+        var week: [Double?] = []
+        for i in stride(from: 6, through: 0, by: -1) {
+            guard let d = cal.date(byAdding: .day, value: -i, to: start), let e = cal.date(byAdding: .day, value: 1, to: d) else { continue }
+            week.append(await sum(.stepCount, .count(), d, min(e, now)))
+        }
+        weekSteps = week
         lastRefresh = now
         #endif
     }

@@ -282,3 +282,175 @@ private func food(_ id: String, kcal: Double? = 300, p: Double? = 10, c: Double?
         #expect(!LabelReader.read(["hello", "world"]).foundAnything)
     }
 }
+
+@Suite struct HealthAnswerTests {
+    @Test func classifiesTheSpecQuestions() {
+        #expect(HealthQuestion.classify("How many calories have I eaten today?") == .eatenToday)
+        #expect(HealthQuestion.classify("How much protein have I consumed?") == .nutrientToday(.protein))
+        #expect(HealthQuestion.classify("Show my nutrition for this week") == .nutritionWeek)
+        #expect(HealthQuestion.classify("How many steps did I walk today?") == .steps)
+        #expect(HealthQuestion.classify("Summarize my workout") == .workout)
+        #expect(HealthQuestion.classify("How much sleep did I get?") == .sleep)
+        #expect(HealthQuestion.classify("Show my weekly health and activity trends") == .trends)
+        #expect(HealthQuestion.classify("How much water have I had?") == .nutrientToday(.water))
+        #expect(HealthQuestion.classify("Log my lunch: two rotis and dal") == .logMeal("two rotis and dal"))
+    }
+
+    @Test func otherRequestsKeepTheirPath() {
+        #expect(HealthQuestion.classify("What's on my schedule today?") == nil)
+        #expect(HealthQuestion.classify("Is rice healthy?") == nil)
+        #expect(HealthQuestion.classify("Send my calories to Sam") == nil)          // sharing health data is never a local answer
+        #expect(HealthQuestion.classify("Remind me to log my lunch at 1") == nil)   // a reminder request, not logging
+        #expect(HealthQuestion.classify("Delete my sleep data") == nil)
+    }
+
+    private func snapshot(today: NutritionDay?, connected: Bool = false, onCall: Bool = false, allowed: Bool = false) -> HealthSnapshot {
+        HealthSnapshot(today: today, week: today.map { [$0] } ?? [], goals: NutritionGoals(energy: 2000), healthConnected: connected,
+                       activity: ActivityDay(steps: connected ? 8421 : nil), sleepLastNight: connected ? 7 * 3600 + 20 * 60 : nil,
+                       latestWorkout: nil, onCall: onCall, healthOnCallsAllowed: allowed)
+    }
+
+    private func day(kcal: Double?, protein: Double? = 10) -> NutritionDay {
+        var t = NutrientTotals()
+        var a = NutrientAmounts(); a[.energy] = kcal; a[.protein] = protein
+        t.add(a)
+        return NutritionDay(day: Date(timeIntervalSince1970: 0), totals: t, water: 0, mealCount: 1, hasEstimates: true)
+    }
+
+    @Test func answersComeOnlyFromTheData() {
+        #expect(HealthAnswers.answer(.eatenToday, snapshot(today: nil)) == "You haven't logged anything today, so I don't know yet.")
+        let a = HealthAnswers.answer(.eatenToday, snapshot(today: day(kcal: 1500)))
+        #expect(a.contains("1500 kcal") && a.contains("500 below your 2000 kcal goal") && a.contains("estimated"))
+        #expect(HealthAnswers.answer(.nutrientToday(.protein), snapshot(today: day(kcal: 100, protein: nil))).contains("don't include"))
+        #expect(HealthAnswers.answer(.steps, snapshot(today: nil)) == HealthAnswers.connectFirst)
+        #expect(HealthAnswers.answer(.steps, snapshot(today: nil, connected: true)).contains("8,421 steps"))
+        #expect(HealthAnswers.answer(.sleep, snapshot(today: nil, connected: true)) == "Apple Health shows 7 h 20 min asleep last night.")
+        #expect(HealthAnswers.answer(.workout, snapshot(today: nil, connected: true)) == "No workouts in Apple Health in the last week.")
+    }
+
+    @Test func nothingHealthRelatedIsSaidOnACallWithoutPermission() {
+        let s = snapshot(today: day(kcal: 1500), connected: true, onCall: true)
+        for q in [HealthQuestion.eatenToday, .steps, .sleep, .trends, .nutrientToday(.protein)] {
+            #expect(HealthAnswers.answer(q, s) == HealthAnswers.notOnCalls)
+        }
+        #expect(HealthAnswers.answer(.eatenToday, snapshot(today: day(kcal: 1500), onCall: true, allowed: true)).contains("1500"))
+    }
+}
+
+@Suite struct HealthBriefingTests {
+    @Test func lineUsesOnlyWhatExists() {
+        #expect(HealthBriefing.line(yesterday: nil, sleep: nil, healthConnected: true) == nil)
+        var t = NutrientTotals(); var a = NutrientAmounts(); a[.energy] = 1850; t.add(a)
+        let y = NutritionDay(day: Date(timeIntervalSince1970: 0), totals: t, water: 0, mealCount: 3, hasEstimates: false)
+        #expect(HealthBriefing.line(yesterday: y, sleep: 25_800, healthConnected: true) == "Yesterday you logged 1850 kcal. Apple Health shows 7 h 10 min of sleep last night.")
+        #expect(HealthBriefing.line(yesterday: nil, sleep: 25_800, healthConnected: false) == nil)   // disconnected: no stale sleep
+    }
+}
+
+@Suite struct HealthReminderTests {
+    @Test func healthRemindersShowNoNumbersAndStartOff() {
+        for a in [Automation.mealLogging, .hydration, .activitySummary] {
+            #expect(!a.enabledByDefault)
+            #expect(!(a.notificationTitle + a.notificationBody).contains { $0.isNumber })
+            if case .dailyReminder = a.mechanism {} else { Issue.record("\(a) should be a daily reminder") }
+        }
+    }
+}
+
+@Suite struct PhotoFoodTests {
+    @Test func onlyConfidentSpecificFoodsAreSuggested() {
+        let s = PhotoFood.suggestions([("rice", 0.82), ("curry", 0.61), ("food", 0.95), ("naan", 0.31), ("table", 0.9),
+                                       ("samosa", 0.12), ("goldfish", 0.7), ("rice", 0.5)])
+        #expect(s.foods == ["rice", "curry", "naan"])        // no duplicates, no non-food, nothing under 30 %
+        #expect(!s.genericFoodOnly)
+    }
+
+    @Test func genericFoodIsReportedAsSuch() {
+        let s = PhotoFood.suggestions([("food", 0.9), ("dessert", 0.5)])
+        #expect(s.foods.isEmpty && s.genericFoodOnly)
+        #expect(PhotoFood.suggestions([("car", 0.9)]).isEmpty)
+        #expect(PhotoFood.suggestions([("pepper_veggie", 0.9), ("tea_drink", 0.8)]).foods == ["pepper", "tea"])
+        #expect(PhotoFood.suggestions([("pizza", .nan)]).isEmpty)
+    }
+
+    @Test func suggestionsAreCapped() {
+        let many = ["apple", "banana", "grape", "kiwi", "mango", "pear"].map { ($0, Float(0.9)) }
+        #expect(PhotoFood.suggestions(many).foods.count == PhotoFood.maxSuggestions)
+    }
+}
+
+// Response shapes follow each source's documentation; the numbers are made up for the tests.
+@Suite struct FoodSourceTests {
+    let all = FoodSourceConsent(approved: Set(FoodSourceID.allCases))
+
+    @Test func nothingIsRequestedWithoutApproval() {
+        #expect(throws: FoodSourceError.notApproved) { try FoodSources.fdcSearch("rice", apiKey: "k", consent: FoodSourceConsent()) }
+        #expect(throws: FoodSourceError.notApproved) { try FoodSources.offProduct("0123456789012", consent: FoodSourceConsent()) }
+        #expect(throws: FoodSourceError.notApproved) { try FoodSources.cnfNutrients(foodCode: 1, consent: FoodSourceConsent()) }
+        #expect(throws: FoodSourceError.missingKey) { try FoodSources.fdcSearch("rice", apiKey: nil, consent: all) }
+    }
+
+    @Test func requestsCarryOnlyTheFoodOrBarcode() throws {
+        let r = try FoodSources.fdcSearch("basmati rice; DROP TABLE\n<script>", apiKey: "SECRET", consent: all)
+        #expect(!r.url!.absoluteString.contains("SECRET"))                 // key in a header, never the URL
+        #expect(r.value(forHTTPHeaderField: "X-Api-Key") == "SECRET")
+        #expect(r.url!.absoluteString.contains("query=basmati%20rice%20DROP%20TABLE"))
+        #expect(r.timeoutInterval == FoodSources.timeout)
+        let o = try FoodSources.offProduct("0123456789012", consent: all)
+        #expect(o.url!.host == "world.openfoodfacts.org")
+        #expect(o.value(forHTTPHeaderField: "User-Agent") == FoodSources.userAgent)
+        #expect(!FoodSources.userAgent.contains("@"))                        // no personal contact
+        #expect(throws: FoodSourceError.badQuery) { try FoodSources.offProduct("12ab", consent: all) }
+        #expect(throws: FoodSourceError.badQuery) { try FoodSources.offProduct("١٢٣٤٥٦٧٨٩", consent: all) }   // non-ASCII digits
+        #expect(throws: FoodSourceError.badQuery) { try FoodSources.fdcSearch("!", apiKey: "k", consent: all) }
+    }
+
+    @Test func fdcSearchIsParsedWithSourceAndUnits() throws {
+        let json = #"""
+        {"foods":[
+          {"fdcId":111,"description":"Rice, white, cooked","dataType":"SR Legacy","foodNutrients":[
+            {"nutrientId":1008,"unitName":"KCAL","value":130},{"nutrientId":1003,"unitName":"G","value":2.7},
+            {"nutrientId":1005,"unitName":"G","value":28.2},{"nutrientId":1004,"unitName":"G","value":0.3},
+            {"nutrientId":1093,"unitName":"MG","value":1}]},
+          {"fdcId":222,"description":"Lentils","dataType":"Foundation","foodNutrients":[
+            {"nutrientId":2047,"unitName":"KCAL","value":116},{"nutrientId":1003,"unitName":"G","value":9}]},
+          {"fdcId":333,"description":"No energy","foodNutrients":[{"nutrientId":1003,"unitName":"G","value":5}]},
+          {"fdcId":444,"description":"Typo","foodNutrients":[{"nutrientId":1008,"unitName":"KCAL","value":4000}]},
+          {"fdcId":555,"description":"Crackers","brandOwner":"Brand","gtinUpc":"0001","servingSize":30,"servingSizeUnit":"g",
+           "foodNutrients":[{"nutrientId":1008,"unitName":"KCAL","value":450}]}
+        ]}
+        """#
+        let foods = try FoodSources.parseFDCSearch(Data(json.utf8))
+        #expect(foods.map(\.id) == ["fdc:111", "fdc:222", "fdc:555"])       // missing or impossible energy dropped
+        #expect(foods[0].per100g[.energy] == 130 && foods[0].per100g[.sodium] == 1 && foods[0].per100g[.sugar] == nil)
+        #expect(foods[0].source == .database(name: "USDA FoodData Central", id: "111"))
+        #expect(foods[1].per100g[.energy] == 116)                            // Atwater energy for Foundation foods
+        #expect(foods[2].portions == [Portion(name: "serving", grams: 30)] && foods[2].barcode == "0001")
+        #expect(foods[2].name == "Brand – Crackers")
+        #expect(throws: FoodSourceError.unreadable) { try FoodSources.parseFDCSearch(Data("<html>".utf8)) }
+    }
+
+    @Test func openFoodFactsSodiumIsConvertedAndMissingProductsAreNotGuessed() throws {
+        let json = #"""
+        {"status":1,"product":{"code":"0123456789012","product_name":"Oat bar","brands":"Acme, Acme Foods",
+         "serving_quantity":"40","nutriments":{"energy-kcal_100g":400,"proteins_100g":"8","carbohydrates_100g":60,
+         "fat_100g":14,"sugars_100g":20,"fiber_100g":6,"sodium_100g":0.2}}}
+        """#
+        let f = try FoodSources.parseOFFProduct(Data(json.utf8))
+        #expect(f.name == "Acme – Oat bar" && f.barcode == "0123456789012")
+        #expect(f.per100g[.sodium] == 200 && f.per100g[.protein] == 8)
+        #expect(f.portions == [Portion(name: "serving", grams: 40)])
+        #expect(throws: FoodSourceError.notFound) { try FoodSources.parseOFFProduct(Data(#"{"status":0}"#.utf8)) }
+        #expect(throws: FoodSourceError.notFound) {
+            try FoodSources.parseOFFProduct(Data(#"{"status":1,"product":{"code":"1","nutriments":{"proteins_100g":3}}}"#.utf8))
+        }
+    }
+
+    @Test func canadianNutrientFileAmounts() throws {
+        let json = #"[{"nutrient_name_id":208,"nutrient_value":116},{"nutrient_name_id":203,"nutrient_value":9.0},{"nutrient_name_id":999,"nutrient_value":5}]"#
+        let f = try FoodSources.parseCNFNutrients(Data(json.utf8), foodCode: 3333, name: "Lentils, boiled")
+        #expect(f.per100g[.energy] == 116 && f.per100g[.protein] == 9 && f.per100g.values.count == 2)
+        #expect(f.source == .database(name: "Canadian Nutrient File", id: "3333"))
+        #expect(FoodSourceID.canadianNutrientFile.attribution.contains("Open Government Licence – Canada"))
+    }
+}

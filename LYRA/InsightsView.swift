@@ -83,6 +83,7 @@ struct InsightsView: View {
                         GoalCard(target: $model.dailyTarget, report: r, tracking: model.activity.isTracking)
                         RecentCard(store: model.activity, range: r.range) { model.rebuild() }
                         careerCard
+                        NutritionInsightCard(days: r.range.days)
                         NavigationLink { MetricsInfoView().screenBackground().navigationTitle("How Insights works") } label: {
                             Label("How these numbers are calculated", systemImage: "function")
                                 .font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).padding(14).surface()
@@ -456,5 +457,42 @@ struct MetricsInfoView: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+    }
+}
+
+/// Nutrition and activity for the selected period. Kept apart from the productivity score: it never affects it.
+struct NutritionInsightCard: View {
+    var days: Int
+    var body: some View {
+        let d = NutritionStore.shared.days(days)
+        let logged = d.filter { $0.mealCount > 0 }
+        let steps = HealthKitService.shared.state == .connected ? HealthKitService.shared.weekSteps.compactMap { $0 } : []
+        NavigationLink { NutritionView().screenBackground().navigationTitle("Health & Nutrition") } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    IconWell(symbol: "heart.text.square", size: 32, tint: Theme.teal)
+                    Text("Health & Nutrition").font(.headline).foregroundStyle(Theme.ink)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+                if logged.isEmpty && steps.isEmpty {
+                    Text("Nothing logged in this period.").font(.subheadline).foregroundStyle(.secondary)
+                } else {
+                    if let kcal = NutritionHistory.averagePerLoggedDay(d, .energy) {
+                        Text("\(Int(kcal.rounded())) kcal a day on \(logged.count) logged day\(logged.count == 1 ? "" : "s")")
+                            .font(.subheadline).foregroundStyle(Theme.ink)
+                    }
+                    if let p = NutritionHistory.averagePerLoggedDay(d, .protein) {
+                        Text("\(Int(p.rounded())) g protein a day").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if !steps.isEmpty, days >= 7 {
+                        Text("\(Int((steps.reduce(0, +) / Double(steps.count)).rounded()).formatted()) steps a day (last \(steps.count) days, Apple Health)")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(14).surface()
+        }
+        .buttonStyle(.plain)
     }
 }

@@ -46,6 +46,10 @@ public actor VoiceConversation {
     let output: any SpeechOutput
     let maxListen: Duration
     private var speaking: Task<SpeechEnd, Never>?
+    /// Answers some questions from the app's own data instead of the model (health and nutrition), so that data
+    /// never enters the model's context. Returns nil to let the question take the usual path.
+    private var localAnswer: (@Sendable (String) async -> String?)?
+    public func setLocalAnswer(_ f: (@Sendable (String) async -> String?)?) { localAnswer = f }
 
     public init(session: DialogueSession, input: any SpeechInput, output: any SpeechOutput, maxListen: Duration = .seconds(15)) {
         self.session = session; self.input = input; self.output = output; self.maxListen = maxListen
@@ -103,7 +107,9 @@ public actor VoiceConversation {
 
     private func respond(to heard: String) async -> DialogueResponse {
         state = TurnTaking.next(state, .heard(heard)).0                   // thinking
-        let r = await session.handle(heard)
+        let r: DialogueResponse
+        if let local = await localAnswer?(heard) { r = DialogueResponse(kind: .reply, text: local) }
+        else { r = await session.handle(heard) }
         transcript.append(Turn(.user, heard)); transcript.append(Turn(.lyra, r.text))
         if transcript.count > DialogueSession.memoryTurns { transcript.removeFirst(transcript.count - DialogueSession.memoryTurns) }
         state = TurnTaking.next(state, .replyReady).0                     // speaking

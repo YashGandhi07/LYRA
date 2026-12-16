@@ -39,9 +39,9 @@ been tried with the free Personal Team yet (see the checklist).
 | Nutrition label scan | Built (VisionKit text, on device), user checks every value |
 | Barcode scan | Built: matches foods you saved with that barcode; unknown codes are linked once you enter the label |
 | Saved foods, favourites, manual entry, editing, deletion | Built |
-| Food database search (USDA FoodData Central, Canadian Nutrient File) | **Planned, needs approval** (download or API key) |
-| Online barcode database | **Planned, needs approval** |
-| Photo meal identification | **Planned**: a photo can't give calories; would only suggest food names, then ask for portions |
+| Food database search (USDA FoodData Central, Canadian Nutrient File) | Requests and parsers tested offline; **network off until approved** ([NUTRITION_SOURCES.md](NUTRITION_SOURCES.md)) |
+| Online barcode lookup (Open Food Facts) | Same: tested offline, off until approved |
+| Photo meal identification | Built: Apple's on-device classifier suggests food names (allow-list of 134 food labels checked against Vision's taxonomy); amounts always asked. Not yet tried on real meal photos |
 
 ## Diagrams
 
@@ -89,5 +89,14 @@ flowchart TB
     classDef red fill:#FEE2E2,stroke:#DC2626,color:#450A0A,stroke-width:1.5px
 ```
 
-Not yet built: the "health on calls" setting itself (the rule is in `HealthDisclosure`; calls currently never speak
-health data), assistant questions about nutrition, briefing and Insights sections, meal/hydration reminders.
+## Assistant, briefing, Insights, reminders
+- Health questions ("how many calories have I eaten today", steps, sleep, workout, weekly trends, "log my lunch")
+  are recognised by `HealthQuestion` and answered by `HealthAnswers` from local data, typed or spoken. The model is
+  bypassed, so health data never enters its context and no number can be invented. "Log my lunch" opens the
+  logging sheet; nothing is saved without confirmation.
+- Telephone calls never get this answerer, so health is never spoken on a call. `HealthDisclosure` keeps the rule
+  if a "health on calls" option is ever added.
+- Daily Briefing: an opt-in line (yesterday's logged calories, last night's sleep).
+- Insights: a Health & Nutrition card; it never affects the productivity score.
+- Automations: Meal Logging, Hydration and Activity Summary reminders, off by default, with no numbers in the
+  notification text (they show on the lock screen).

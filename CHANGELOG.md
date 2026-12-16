@@ -5,6 +5,15 @@ There is no tagged release yet: the first release will be made after the app has
 
 ## [Unreleased]: 0.1.0 (prototype, Mac-verified)
 
+### Health in the assistant, briefing, Insights and automations (16 Dec 2026)
+- Health questions (calories, nutrients, steps, sleep, workouts, weekly trends) answered from local data, typed or
+  spoken, without the model; "log my lunch" opens logging with the foods filled in.
+- Opt-in health line in the Daily Briefing; Health & Nutrition card in Insights; Meal Logging, Hydration and
+  Activity Summary reminders (off by default, no numbers on the lock screen).
+- Meal photo suggestions with Apple's on-device classifier (134 food labels checked against Vision's taxonomy).
+- USDA FoodData Central, Canadian Nutrient File and Open Food Facts: licences checked (docs/NUTRITION_SOURCES.md),
+  requests and parsers built and tested offline, every request refused until approved. 346 tests.
+
 ### Health & Nutrition (16 Dec 2026)
 - LYRAKit: nutrients with unknown kept distinct from zero, mass/volume/portion conversions, food and meal validation
   (including a 4/4/9 energy check that catches kJ typed as kcal), optional user goals, a versioned 400-day archive,

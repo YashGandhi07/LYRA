@@ -44,6 +44,15 @@ final class BriefingModel {
             if let w = WeatherService.shared.current {
                 lines.insert(WeatherPolicy.spokenLine(w, temperature: Temperature.spoken), at: min(1, lines.count))
             }
+            // Health only if the user turned it on (You → Health & Nutrition → Apple Health → Daily Briefing).
+            if UserDefaults.standard.bool(forKey: "briefing.includeHealth") {
+                let health = HealthKitService.shared
+                await health.refreshIfStale(now: now)
+                let days = NutritionStore.shared.days(2, now: now)
+                if let l = HealthBriefing.line(yesterday: days.first, sleep: health.sleepLastNight, healthConnected: health.state == .connected) {
+                    lines.append(l)
+                }
+            }
             loadError = nil
         } catch {
             loadError = "I couldn't read your calendar or reminders. Nothing was changed."

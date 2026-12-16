@@ -39,6 +39,9 @@ struct NutritionView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button { logging = true } label: { Label("Log a meal", systemImage: "plus") }
             }
+            ToolbarItem(placement: .secondaryAction) {
+                Button { showHealth = true } label: { Label("Health settings", systemImage: "gearshape") }
+            }
         }
         .sheet(isPresented: $logging) { NavigationStack { LogMealView(existing: nil) } }
         .sheet(item: $editing) { m in NavigationStack { LogMealView(existing: m) } }
@@ -296,6 +299,7 @@ struct NutritionGoalsView: View {
 struct AppleHealthSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var writeMeals = HealthKitService.shared.writeMeals
+    @State private var inBriefing = UserDefaults.standard.bool(forKey: "briefing.includeHealth")
     @State private var working = false
     private var health: HealthKitService { .shared }
 
@@ -315,13 +319,16 @@ struct AppleHealthSettingsView: View {
             } footer: {
                 Text("LYRA reads steps, distance, energy burned, exercise, workouts, sleep, resting heart rate, weight and food logs, only when you open these screens. Nothing is sent anywhere.")
             }
+            Section {
+                Toggle("Include in Daily Briefing", isOn: $inBriefing).onChange(of: inBriefing) { _, v in UserDefaults.standard.set(v, forKey: "briefing.includeHealth") }
+            } footer: { Text("Adds yesterday's logged calories and last night's sleep to your briefing. Off by default, because briefings can be played aloud.") }
             if health.state == .connected {
                 Section {
                     Toggle("Save meals to Apple Health", isOn: $writeMeals).onChange(of: writeMeals) { _, v in health.writeMeals = v }
                 } footer: { Text("Each meal is saved once; editing it replaces the old entry, and deleting it in LYRA removes LYRA's copy.") }
             }
         }
-        .navigationTitle("Apple Health")
+        .navigationTitle("Health settings")
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
     }
 }

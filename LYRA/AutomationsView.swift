@@ -133,6 +133,9 @@ struct AutomationIcon: View {
         case .followUps: "arrowshape.turn.up.right"
         case .studyRoutine: "book"
         case .planTomorrow: "calendar.badge.clock"
+        case .mealLogging: "fork.knife"
+        case .hydration: "drop"
+        case .activitySummary: "figure.walk"
         }
     }
 
@@ -145,6 +148,7 @@ struct AutomationIcon: View {
         case .followUps: Theme.teal
         case .studyRoutine: Theme.accent
         case .planTomorrow: Theme.accentSoft
+        case .mealLogging, .hydration, .activitySummary: Theme.teal
         }
     }
 }
@@ -316,6 +320,9 @@ struct AutomationDetailView: View {
         case .followUps: "An afternoon nudge to look at overdue reminders. LYRA doesn't read your messages or email."
         case .studyRoutine: "A daily reminder to start studying. Start a study session from Automations and it's saved to Insights."
         case .planTomorrow: "An evening notification. Open LYRA to see tomorrow's calendar."
+        case .mealLogging: "One daily notification. It never shows what you ate; logging is always optional."
+        case .hydration: "One daily notification at the time you choose. It doesn't track how much you drink unless you log water."
+        case .activitySummary: "One evening notification. Your numbers stay in the app, not on the lock screen."
         case .jobAlerts: "Needs a Shortcuts automation that passes LYRA a message you received. When Sentinel finds important career news, LYRA notifies you, within your quiet hours and alert limits."
         case .focusSession: "A countdown in Automations and one notification when it ends. The session is saved to Insights."
         }

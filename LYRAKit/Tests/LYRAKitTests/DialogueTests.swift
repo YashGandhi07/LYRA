@@ -227,6 +227,24 @@ struct DialogueTests {
         await voice.speechFinished()                              // nothing playing: returns at once
     }
 
+    /// Health questions are answered by the app's local answerer; the model never sees them (or the answer).
+    @Test func localAnswerBypassesTheModel() async {
+        let responder = FakeResponder(["model reply"])
+        let voice = VoiceConversation(session: Self.session(responder), input: FakeListener([.success("how many calories have I eaten today"),
+                                                                                              .success("tell me a joke")]),
+                                      output: FakeSpeaker(holdOpen: false))
+        await voice.setLocalAnswer { HealthQuestion.classify($0) != nil ? "local" : nil }
+        let first = await voice.talk()
+        #expect(first?.text == "local")
+        #expect(responder.calls.isEmpty)
+        await voice.speechFinished()
+        let second = await voice.talk()
+        #expect(second?.text == "model reply")
+        #expect(responder.calls.count == 1)
+        #expect(responder.calls[0].1.allSatisfy { !$0.text.contains("calories") && $0.text != "local" })
+        await voice.end()
+    }
+
     @Test func immediateBargeInDoesNotWaitForSpeechThatHasNotStarted() async {
         let speaker = FakeSpeaker(holdOpen: true, startDelay: .milliseconds(200))   // barge-in lands before speech starts
         let listener = FakeListener([.success("tell me a joke"), .success("another one")])

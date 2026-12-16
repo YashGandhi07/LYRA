@@ -22,6 +22,11 @@ final class TalkModel {
         var time = Date()
     }
 
+    /// Set when the user asked to log a meal; the root view (or the voice screen) opens the logging sheet with it.
+    /// Nothing is saved until the user confirms there.
+    struct MealLogRequest: Identifiable, Equatable { let id = UUID(); var text: String }
+    var mealToLog: MealLogRequest?
+
     /// When the conversation started (shown at the top of Chat).
     private(set) var startedAt: Date?
 
@@ -73,6 +78,12 @@ final class TalkModel {
             Task { @MainActor in self?.level = level }
         }
         let c = VoiceConversation(session: session, input: listener, output: speaker)
+        // Health questions are answered here from the user's own data; the model never sees them.
+        Task { await c.setLocalAnswer { [weak self] heard in
+            guard let q = HealthQuestion.classify(heard) else { return nil }
+            await HealthKitService.shared.refreshIfStale()
+            return await self?.healthAnswer(q)
+        } }
         conversation = c
         return c
     }
@@ -84,6 +95,10 @@ final class TalkModel {
         if text == nil { typed = "" }
         append(.init(role: .user, text: t))
         if LocalQueries.isCareerUpdatesQuestion(t) { answerCareerUpdates(); return }
+        if let q = HealthQuestion.classify(t) {
+            await HealthKitService.shared.refreshIfStale()
+            append(.init(role: .lyra, text: healthAnswer(q), kind: .reply)); return
+        }
         let c = current()
         state = .thinking
         let r = await c.type(t)
@@ -165,6 +180,13 @@ final class TalkModel {
     func settingsChanged() async { await end() }
 
     /// Answered from Sentinel's in-memory list: no model call, no action.
+    /// Answers from NutritionStore and Apple Health (already read when a health screen was opened). Logging opens
+    /// the logging sheet; it never saves by itself.
+    func healthAnswer(_ q: HealthQuestion) -> String {
+        if case .logMeal(let text) = q { mealToLog = MealLogRequest(text: text) }
+        return HealthAnswers.answer(q, HealthSnapshot.current())
+    }
+
     private func answerCareerUpdates() {
         let feed = SentinelFeed.shared
         let items = Array(feed.items.filter { $0.category != .notJobRelated }.prefix(4))

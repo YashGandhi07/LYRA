@@ -1,11 +1,12 @@
 # Development checklist
 
 ## Checkpoint (resume here)
-- Tests: 331 (285 general + 13 runtime + 32 Sentinel + 1 expensive crypto), iOS/macOS builds, Release hook check, audit clean.
+- Tests: 346 (300 general + 13 runtime + 32 Sentinel + 1 expensive crypto), iOS/macOS builds, Release hook check, audit clean.
 - 16 Dec: owner's Final Master Specification received (44 sections). Health & Nutrition module added (docs/HEALTH.md):
   LYRAKit logic tested; screens Sim-checked. HealthKit entitlement NOT yet added: must first confirm the free
-  Personal Team can sign it, on the iPhone. Next in this area: assistant nutrition questions, briefing/Insights
-  sections, meal/hydration reminders, 'health on calls' setting, database lookup (needs approval).
+  Personal Team can sign it, on the iPhone. Assistant answers, briefing line, Insights card, reminders and photo
+  suggestions done. Food sources: parsers tested offline, requests gated by FoodSourceConsent; the app-side lookup
+  UI and Keychain FDC key are to be built after approval (docs/NUTRITION_SOURCES.md).
 - 16 Dec: iPhone listed as paired but `devicectl` launch failed ("disconnected immediately"): needs cable/unlock.
 - Nicole prep done in LYRAKit (chunker, fallback policy, resampler). Model wiring waits for download approval.
 - Membership/account/Wallet/legal/support built and Sim-checked (docs/ACCOUNT.md); Face ID, Wallet, card back need the iPhone.
@@ -80,6 +81,6 @@ SRTP) and the natural neural voice are outstanding; they are planned for later v
 - [ ] Phone number for LYRA: approve a provider and decide on forward secrecy (voip.ms lacks it; Telnyx has it). See COMMUNICATION.md
 - [ ] Kokoro af_nicole: approve a specific conversion and phonemizer (see VOICE.md)
 - [ ] Weather: approve turning Open-Meteo on
-- [ ] Nutrition database: approve USDA FoodData Central and/or Canadian Nutrient File (licences and API terms still to be verified before asking)
+- [ ] Nutrition sources (terms checked, docs/NUTRITION_SOURCES.md): approve FDC (you create a free key), CNF API or CSV, Open Food Facts (ODbL attribution, usage form)
 - [ ] Device screenshots: approve publication after privacy check
 - [ ] Live model calls: 25 approved on 2026-12-04; 2 used on 2026-12-13 (call tests)

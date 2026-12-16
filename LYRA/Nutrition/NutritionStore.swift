@@ -82,3 +82,13 @@ final class NutritionStore {
         #endif
     }
 }
+
+extension HealthSnapshot {
+    /// What the assistant may use to answer a health question in the app. Calls never use this.
+    @MainActor static func current(now: Date = Date()) -> HealthSnapshot {
+        let store = NutritionStore.shared, health = HealthKitService.shared
+        return HealthSnapshot(today: store.today(now: now), week: store.days(7, now: now), goals: store.goals,
+                              healthConnected: health.state == .connected, activity: health.today,
+                              sleepLastNight: health.sleepLastNight, latestWorkout: health.workouts.first, weekSteps: health.weekSteps)
+    }
+}

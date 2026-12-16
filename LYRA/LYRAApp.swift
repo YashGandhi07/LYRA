@@ -62,7 +62,15 @@ struct RootView: View {
                 OnboardingView()
             }
         }
-        .voiceCover(isPresented: $router.voiceOpen) { VoiceView(model: talk) }
+        .voiceCover(isPresented: $router.voiceOpen) {
+            VoiceView(model: talk)
+                .sheet(item: Binding(get: { router.voiceOpen ? talk.mealToLog : nil }, set: { talk.mealToLog = $0 })) { r in
+                    NavigationStack { LogMealView(existing: nil, text: r.text) }
+                }
+        }
+        .sheet(item: Binding(get: { router.voiceOpen ? nil : talk.mealToLog }, set: { talk.mealToLog = $0 })) { r in
+            NavigationStack { LogMealView(existing: nil, text: r.text) }
+        }
         #if os(iOS)
         .fullScreenCover(isPresented: Binding(get: { LYRACallClient.shared.state.isLive }, set: { if !$0 { LYRACallClient.shared.hangUp() } })) {
             LiveCallView()

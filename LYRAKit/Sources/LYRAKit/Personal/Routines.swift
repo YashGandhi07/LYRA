@@ -47,6 +47,7 @@ public enum DayPhase: String, Sendable, CaseIterable {
 /// background, listens, or uses the model on its own.
 public enum Automation: String, Sendable, CaseIterable, Identifiable {
     case morningBriefing, smartReminders, focusSession, jobAlerts, followUps, studyRoutine, planTomorrow
+    case mealLogging, hydration, activitySummary
 
     /// How the automation works, so the screen offers the right control.
     public enum Mechanism: Sendable, Equatable {
@@ -66,6 +67,9 @@ public enum Automation: String, Sendable, CaseIterable, Identifiable {
         case .followUps: "Follow-ups"
         case .studyRoutine: "Study Routine"
         case .planTomorrow: "Plan Tomorrow"
+        case .mealLogging: "Meal Logging"
+        case .hydration: "Hydration"
+        case .activitySummary: "Activity Summary"
         }
     }
 
@@ -78,6 +82,9 @@ public enum Automation: String, Sendable, CaseIterable, Identifiable {
         case .followUps: "Nudge on overdue tasks"
         case .studyRoutine: "A daily nudge to start studying"
         case .planTomorrow: "An evening prompt to plan the next day"
+        case .mealLogging: "A gentle daily prompt to log your meals"
+        case .hydration: "A daily nudge to drink water"
+        case .activitySummary: "An evening look at your day's activity"
         }
     }
 
@@ -88,6 +95,9 @@ public enum Automation: String, Sendable, CaseIterable, Identifiable {
         case .followUps: .dailyReminder(defaultHour: 16, defaultMinute: 0)
         case .studyRoutine: .dailyReminder(defaultHour: 19, defaultMinute: 30)
         case .planTomorrow: .dailyReminder(defaultHour: 21, defaultMinute: 0)
+        case .mealLogging: .dailyReminder(defaultHour: 20, defaultMinute: 0)
+        case .hydration: .dailyReminder(defaultHour: 11, defaultMinute: 0)
+        case .activitySummary: .dailyReminder(defaultHour: 20, defaultMinute: 30)
         case .jobAlerts: .sentinelSetting
         case .focusSession: .timedSession(defaultMinutes: 25)
         }
@@ -110,6 +120,9 @@ public enum Automation: String, Sendable, CaseIterable, Identifiable {
         case .followUps: "Anything to follow up on?"
         case .studyRoutine: "Time to study"
         case .planTomorrow: "Plan tomorrow"
+        case .mealLogging: "Log today's meals"
+        case .hydration: "Water break"
+        case .activitySummary: "Your day in review"
         case .focusSession: "Focus session finished"
         case .jobAlerts: "Career update"
         }
@@ -124,6 +137,10 @@ public enum Automation: String, Sendable, CaseIterable, Identifiable {
         case .planTomorrow: "Take two minutes to look at tomorrow's schedule in LYRA."
         case .focusSession: "Nice work. Open LYRA to see it in Insights."
         case .jobAlerts: "Sentinel found something that may matter."
+        // Health reminders never show numbers: notifications appear on the lock screen.
+        case .mealLogging: "If you'd like to keep track, open LYRA to add what you ate today."
+        case .hydration: "A reminder to have some water."
+        case .activitySummary: "Open LYRA to see today's meals and activity."
         }
     }
 
