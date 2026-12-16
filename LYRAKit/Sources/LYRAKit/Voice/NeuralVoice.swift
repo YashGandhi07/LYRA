@@ -116,3 +116,22 @@ public enum Resample24to16 {
         return out
     }
 }
+
+/// Limits of the kokoro_5s export, measured on the Mac on 16 Dec 2026 (docs/VOICE.md): the model accepts 128 phonemes
+/// but renders at most 5 s (120,000 samples at 24 kHz). 13 phonemes gave 1.8 s; 76 phonemes hit the 5 s cap and were
+/// cut off. So LYRA sends at most 40 phonemes per call, and treats a full-length result as possibly truncated:
+/// that piece is split in half and rendered again, so no words are silently dropped.
+public enum KokoroLimits {
+    public static let maxSamples = 120_000
+    public static let maxPhonemesPerCall = 40
+
+    public static func isPossiblyTruncated(samples: Int) -> Bool { samples >= maxSamples }
+
+    /// Splits a piece at the word boundary nearest its middle, for re-rendering after truncation. Nil for one word.
+    public static func halves(_ text: String) -> (String, String)? {
+        let words = text.split(separator: " ")
+        guard words.count > 1 else { return nil }
+        let mid = words.count / 2
+        return (words[..<mid].joined(separator: " "), words[mid...].joined(separator: " "))
+    }
+}

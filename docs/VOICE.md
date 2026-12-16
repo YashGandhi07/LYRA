@@ -41,7 +41,29 @@ nothing has been downloaded.
 | Voice cloning | Not needed: af_nicole is a stock voice, not a copy of a real person's voice | No cloning planned |
 | Cost | Free; no account, no cloud processing | — |
 
-### Selected model and approval request (nothing downloaded yet)
+### Downloaded and first measured (16 Dec 2026, approved)
+
+The pinned revision `4ef656f55554ceb242ed11febbdbbffd60dd5938` (licence field: apache-2.0) was downloaded to
+`~/Library/Application Support/LYRA-Models/` on the Mac, outside the repository: 23 files, 91.7 MB, the other 53
+voices skipped. Every file matched its published size, and every large file its SHA-256.
+
+A test program on the Mac (M5, Core ML, all compute units) ran dictionary pronunciation → token IDs → `kokoro_5s`:
+
+| Measurement | Result |
+|---|---|
+| Model load | 5.9 s |
+| First synthesis after load (Core ML preparing the model) | 8.6 s |
+| Later syntheses | 0.17 s for any piece (fixed-size model), real-time factor 0.035–0.095 |
+| Lengths: 13 / 26 / 35 phonemes | 1.8 / 2.9 / 3.5 s of audio |
+| 76 phonemes in one call | **cut off at the 5 s cap**: the 128-phoneme limit alone is not enough |
+| Dictionary coverage of a briefing sentence | 14/14 words; unknown words would need the G2P models (not yet wired) |
+
+Consequences, now in code (`KokoroLimits`, 2 tests): at most 40 phonemes per call, and any full-length result is
+treated as possibly truncated, split at a word boundary and rendered again. The slow first call means the voice
+must be loaded and warmed before it is needed, never on the first word of a reply. Not yet measured: the iPhone
+(speed, memory, energy, heat), and whether Nicole sounds right to you.
+
+### Selected model and approval request
 
 **Repository:** [aufklarer/Kokoro-82M-CoreML-INT8](https://huggingface.co/aufklarer/Kokoro-82M-CoreML-INT8) at
 revision `4ef656f555` (updated 23 October 2026). It was chosen because it is the smallest end-to-end Core ML

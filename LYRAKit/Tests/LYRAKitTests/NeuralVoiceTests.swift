@@ -64,3 +64,22 @@ struct NeuralVoiceTests {
         #expect(Resample24to16.convert([]).isEmpty)
     }
 }
+
+@Suite("Kokoro limits")
+struct KokoroLimitsTests {
+    @Test func truncationIsDetectedAndSplitAtAWordBoundary() {
+        #expect(KokoroLimits.isPossiblyTruncated(samples: 120_000))
+        #expect(!KokoroLimits.isPossiblyTruncated(samples: 70_200))      // measured 2.9 s clause
+        let (a, b) = KokoroLimits.halves("You have three meetings today, and it will be sunny")!
+        #expect(a + " " + b == "You have three meetings today, and it will be sunny")   // nothing lost
+        #expect(a == "You have three meetings today," && KokoroLimits.halves("Hello") == nil)   // 10 words → 5 + 5
+    }
+
+    @Test func chunksStayUnderTheMeasuredLimit() {
+        let text = "Good morning. You have three meetings today, and it will be sunny this afternoon with a light wind from the west."
+        let units: (String) -> Int = { $0.count }   // characters as a stand-in for phonemes
+        let chunks = SpeechChunker.chunks(text, maxUnits: KokoroLimits.maxPhonemesPerCall, units: units)
+        #expect(chunks.allSatisfy { units($0) <= KokoroLimits.maxPhonemesPerCall })
+        #expect(chunks.joined(separator: " ").split(separator: " ").count == text.split(separator: " ").count)
+    }
+}
