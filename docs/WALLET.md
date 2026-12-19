@@ -12,7 +12,7 @@ checked on the iPhone), **blocked** (needs something outside this repository).
 | LYRA's original designs (Noir weave, Noir leather) rendered by `scripts/make-cardholder.swift`: transparent HEIC, nearly square corners, no lettering, monogram or third-party pattern | built |
 | Imported private artwork: re-encoded without metadata, kept in LYRA's protected storage on the device, never uploaded; the photo's own cards painted over; the holder lifted out of its background with Apple's on-device subject mask (Vision) and cached per fit | built; lift verified on the Mac, not available in the Simulator |
 | Cards: pull out (up behind the lip, then forward), flip without mirroring, swipe to the next card, swipe down or tap the holder to put back, haptics, Reduce Motion fades, VoiceOver actions | built, Simulator |
-| Wallet Studio: designs, import and Fit, up to 8 cards, colour, picture, private note behind Face ID, reorder, hide, delete; card numbers refused | built; model rules tested |
+| Wallet Studio: designs, import and Fit, background removal, card list with detail screens, add card | built, Simulator |
 
 Designer brands: LYRA ships no designer patterns, logos or lettering, and does not recreate them. A customer may
 import a photo of a holder they own; it stays on their device. Bundling any brand's artwork in a public release
