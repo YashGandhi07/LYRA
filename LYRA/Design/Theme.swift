@@ -415,7 +415,7 @@ struct CityPhoto: View {
         switch phase {
         case .dawn: (Color(red: 0.96, green: 0.93, blue: 0.98), 0.85, 0.03)
         case .day: (Color(red: 0.93, green: 0.97, blue: 1.0), 0.9, 0.06)
-        case .dusk: (.white, 1.0, 0)
+        case .dusk: (Color(red: 1.0, green: 0.88, blue: 0.76), 1.1, -0.04)
         case .night: (Color(red: 0.55, green: 0.62, blue: 0.85), 0.7, -0.22)
         }
     }

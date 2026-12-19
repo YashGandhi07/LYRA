@@ -14,6 +14,9 @@ struct SettingsView: View {
     @State private var membership = MembershipStore.shared
     @State private var walletSheet = false
     @State private var walletFallback = false
+    @State private var detailsOpen = false
+    @State private var holderCard: HolderCard?
+    @AppStorage("you.cardholder") private var cardholderTheme = true
     #if DEBUG
     @State private var debugPage = ["health", "membership", "account", "legal", "support"].contains(UserDefaults.standard.string(forKey: "debugTab") ?? "")
         || (UserDefaults.standard.string(forKey: "debugTab") ?? "").hasPrefix("doc:")
@@ -33,18 +36,12 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                LYRAHeaderBar {
-                    NavigationLink { voicePage } label: {
-                        Image(systemName: "gearshape").font(.system(size: 19, weight: .light)).frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Voice and assistant settings")
-                    .padding(.trailing, -10)
-                }
-                .padding(.top, 4)
-                Text("You").font(Theme.screenTitle).foregroundStyle(Theme.ink).padding(.top, 18).accessibilityAddTraits(.isHeader)
-                cardArea.padding(.top, 18)
-                primaryRows.padding(.top, 22)
+                LYRAWordmark().foregroundStyle(Theme.ink).frame(maxWidth: .infinity).frame(height: 44).padding(.top, 4)
+                Text("You").font(Theme.screenTitle).foregroundStyle(Theme.ink).frame(maxWidth: .infinity).padding(.top, 10)
+                    .accessibilityAddTraits(.isHeader)
+                cardArea.padding(.top, 16)
+                cardButtons.padding(.top, 14)
+                primaryRows.padding(.top, 14)
                 Text("Settings").font(.subheadline).foregroundStyle(Theme.muted).padding(.top, 26).padding(.bottom, 2)
                 settingsRows
             }
@@ -52,6 +49,13 @@ struct SettingsView: View {
             .padding(.bottom, 24)
         }
         .scrollIndicators(.hidden)
+        #if DEBUG
+        .onAppear {                                              // screenshots only: -debugHolderCard 0|1|2
+            if let i = UserDefaults.standard.object(forKey: "debugHolderCard") as? Int ?? Int(UserDefaults.standard.string(forKey: "debugHolderCard") ?? "") {
+                holderCard = HolderCard(rawValue: i)
+            }
+        }
+        #endif
         .sheet(isPresented: $walletSheet) {
             if let m = membership.membership { WalletSheet(membership: m, locked: membership.locked).presentationDetents([.large]) }
         }
@@ -77,13 +81,16 @@ struct SettingsView: View {
         .onDisappear { Task { await previewer.stop() } }
     }
 
-    /// The membership card, as in the reference; before one exists, the same leather inviting you to create it.
+    /// The cardholder (the owner's personal theme, on by default) or, with it off, the membership card alone.
     @ViewBuilder private var cardArea: some View {
-        if let m = membership.membership {
+        if cardholderTheme {
+            CardholderView(selected: $holderCard)
+                .frame(height: 330)
+                .padding(.vertical, 12)
+                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        } else if let m = membership.membership {
             NavigationLink { MembershipView() } label: {
-                CardFront(membership: m, revealed: false)
-                    .overlay { if membership.locked { RoundedRectangle(cornerRadius: 18).fill(.black.opacity(0.4)).overlay(Image(systemName: "lock.fill").foregroundStyle(.white)) } }
-                    .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+                CardFront(membership: m, revealed: false).shadow(color: .black.opacity(0.35), radius: 14, y: 8)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("LYRA membership card for \(m.name). Opens Membership.")
@@ -96,23 +103,43 @@ struct SettingsView: View {
         }
     }
 
-    /// The reference's four rows.
+    /// "Card details" opens the page for the card that's out (Membership if none); "Add to Wallet" opens the
+    /// Wallet sheet (or Membership, to create the card first).
+    private var cardButtons: some View {
+        HStack(spacing: 12) {
+            Button { detailsOpen = true } label: { outlined("info.circle", "Card details") }
+            Button { if membership.membership != nil { walletSheet = true } else { walletFallback = true } } label: { outlined("wallet.bifold", "Add to Wallet") }
+        }
+        .buttonStyle(.plain)
+        .navigationDestination(isPresented: $detailsOpen) {
+            switch holderCard {
+            case .account: AccountView().screenBackground().navigationTitle("Account")
+            case .security: SecurityPrivacyView(talk: talk, call: call).screenBackground().navigationTitle("Security & privacy")
+            default: MembershipView()
+            }
+        }
+    }
+
+    private func outlined(_ symbol: String, _ title: String) -> some View {
+        HStack(spacing: 8) { Image(systemName: symbol).font(.system(size: 16, weight: .light)); Text(title).font(.subheadline) }
+            .foregroundStyle(Theme.ink)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.cardBorder, lineWidth: 0.8))
+            .contentShape(Rectangle())
+    }
+
+    /// The reference's rows.
     private var primaryRows: some View {
         VStack(spacing: 0) {
-            NavigationLink { MembershipView() } label: {
-                QuietRowLabel(symbol: "sparkle", title: "Membership", detail: membership.membership.map { "LYRA \($0.tier.title)" } ?? "Create your card")
-            }
+            NavigationLink { MembershipView() } label: { QuietRowLabel(symbol: "person", title: "Membership") }
             Hairline().padding(.leading, 40)
-            Button { if membership.membership != nil { walletSheet = true } else { walletFallback = true } } label: {
-                QuietRowLabel(symbol: "wallet.bifold", title: "Wallet", detail: "Cards, passes, and keys")
-            }
-            Hairline().padding(.leading, 40)
-            NavigationLink { SecurityPrivacyView(talk: talk, call: call).screenBackground().navigationTitle("Security & Privacy") } label: {
-                QuietRowLabel(symbol: "checkmark.shield", title: "Security & Privacy", detail: "Data, permissions, and on-device AI")
+            NavigationLink { SecurityPrivacyView(talk: talk, call: call).screenBackground().navigationTitle("Security & privacy") } label: {
+                QuietRowLabel(symbol: "shield", title: "Security & privacy")
             }
             Hairline().padding(.leading, 40)
             NavigationLink { SupportCentreView().screenBackground().navigationTitle("Support") } label: {
-                QuietRowLabel(symbol: "lifepreserver", title: "Support", detail: "Get help and share feedback")
+                QuietRowLabel(symbol: "questionmark.circle", title: "Support")
             }
         }
         .buttonStyle(.plain)
@@ -466,10 +493,14 @@ struct PermissionsView: View {
 
 struct PersonalizationView: View {
     @Environment(AppSettings.self) private var settings
+    @AppStorage("you.cardholder") private var cardholderTheme = true
     var body: some View {
         @Bindable var settings = settings
         Form {
             Section { TextField("Your name (optional)", text: $settings.preferredName).textContentType(.givenName) } footer: { Text("Used in greetings. Stored on this device only, and kept across restarts and updates.") }
+            Section {
+                Toggle("Cardholder on You", isOn: $cardholderTheme)
+            } footer: { Text("Shows your LYRA cards in a leather cardholder. Turn off to show the membership card on its own.") }
             Section("Appearance") {
                 Picker("Appearance", selection: $settings.appearance) {
                     Text("System").tag(AppSettings.Appearance.system)

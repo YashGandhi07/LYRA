@@ -45,8 +45,10 @@ struct HomeView: View {
                     }
                     .padding(.top, 4)
                     // Redrawn only at the hours the greeting or the time of day changes: no timer, no polling.
-                    TimelineView(.explicit(Greeting.nextChanges(after: now, calendar: .current))) { context in
-                        let hour = AppClock.hour(at: max(context.date, now))
+                    // The schedule starts at `now`: an explicit timeline renders its first entry first, so without it
+                    // the page would show the *next* period (seen on the iPhone: the night photo at 5:31 PM).
+                    TimelineView(.explicit([now] + Greeting.nextChanges(after: now, calendar: .current))) { context in
+                        let hour = AppClock.hour(at: context.date)
                         VStack(alignment: .leading, spacing: 0) {
                             greeting(hour: hour).padding(.top, 22)
                             BriefingHero(briefing: briefing, phase: DayPhase.at(hour: hour)).padding(.top, 20)
