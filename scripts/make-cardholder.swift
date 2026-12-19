@@ -5,15 +5,20 @@
 //
 //   swiftc -O scripts/make-cardholder.swift -o /tmp/make-cardholder && /tmp/make-cardholder LYRA/Assets.xcassets
 //
-// Output: CardholderWeave and CardholderLeather image sets, 1320 x 1200, no cards (the app draws live cards).
+// Output: CardholderWeave and CardholderLeather image sets, 2640 x 2400, no cards (the app draws live cards).
 
 import CoreGraphics
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-let W = 1320, H = 1200
-let s = Double(W) / 900                                    // reference measured on a 900 x 818 crop
+// Geometry is laid out on a 1320 x 1200 frame; the image is rendered at K times that, evaluating the (continuous)
+// materials at sub-frame positions, so grain, stitches and threads stay sharp on a 3x screen.
+let K = 2.0
+let W = Int(1320 * K), H = Int(1200 * K)
+let s = 1320.0 / 900                                       // reference measured on a 900 x 818 crop
+/// Slot lips of the Noir leather design (three separate slots, like a real slim holder).
+let leatherLips = [258.0, 314.0, 371.0]
 
 // Geometry, in pixels (reference fractions x size).
 let holderL = 62 * s, holderR = 838 * s
@@ -83,8 +88,8 @@ let bottomRadius = 44.0, topRadius = 30.0
     h = 0.72 * h + 0.28 * e2 * e2 * (3 - 2 * e2)
     h += 0.10 * max(0, 1 - pow(a1 / 7.5, 2))               // a slight dome on each pebble
     h += 0.18 * (fbm(x / 120, y / 120, seed + 5) - 0.5)   // gentle hide undulation
-    h += 0.05 * (rnd(Int(x * 2), Int(y * 2), seed + 7) - 0.5)
-    var height = h * 1.5 * min(1, max(0, inside) / 5)
+    h += 0.05 * (rnd(Int(x * 4), Int(y * 4), seed + 7) - 0.5)
+    var height = h * 1.05 * min(1, max(0, inside) / 5)
     // Rolled edge: the leather turns down towards the cut edge.
     let e = max(0, 1 - inside / 11)
     height -= 7 * e * e
@@ -209,6 +214,12 @@ func render(_ lower: Lower) -> [UInt8] {
             let fabric = roundedRect(x, y, holderL + 10, wovenTop, holderR - 10, bottom - 10, top: 3, bottom: bottomRadius - 10)
             list.append((fabric, 0, nil, false, true))
         case .leather:
+            // Separate slots: the first two lips sit above the main pocket's, each its own leather layer.
+            list.removeLast()
+            for (k, lip) in leatherLips.enumerated() {
+                let slot = roundedRect(x, y, holderL, lip, holderR, bottom, top: 5, bottom: bottomRadius)
+                list.append((slot, 4 + k, sideStitch ? 12 : nil, false, false))
+            }
             let lowerBand = roundedRect(x, y, holderL, wovenTop, holderR, bottom, top: 5, bottom: bottomRadius)
             list.append((lowerBand, 3, 12, !sideStitch, false))
         }
@@ -217,9 +228,9 @@ func render(_ lower: Lower) -> [UInt8] {
 
     for py in 0..<H {
         for px in 0..<W {
-            let x = Double(px) + 0.5, y = Double(py) + 0.5
+            let x = (Double(px) + 0.5) / K, y = (Double(py) + 0.5) / K
             // Studio backdrop: warm ivory sweep with a soft pool of light and the holder's contact shadow.
-            let cx = (x - Double(W) / 2) / Double(W), cy = (y - Double(H) * 0.42) / Double(H)
+            let cx = (x - 660) / 1320, cy = (y - 504) / 1200
             var bg = 0.92 + 0.06 * (1 - min(1, (cx * cx + cy * cy) * 3))
             let sh = roundedRect(x, y - 16, holderL + 10, backTop + 30, holderR - 10, bottom, top: topRadius, bottom: bottomRadius)
             let shadow = 0.42 * exp(-max(0, sh) / 16) + 0.22 * exp(-max(0, sh) / 70)
@@ -247,7 +258,8 @@ func render(_ lower: Lower) -> [UInt8] {
                         return leatherHeight(ax, ay, seed: seed, inside: -pl.0, stitchInset: pl.2, stitchAlongX: pl.3)
                     }
                     let h0 = hAt(x, y)
-                    let dx = (hAt(x + 1, y) - hAt(x - 1, y)) / 2, dy = (hAt(x, y + 1) - hAt(x, y - 1)) / 2
+                    let e = 0.5
+                    let dx = (hAt(x + e, y) - hAt(x - e, y)) / (2 * e), dy = (hAt(x, y + e) - hAt(x, y - e)) / (2 * e)
                     let nl = (dx * dx + dy * dy + 1).squareRoot()
                     let n = (-dx / nl, -dy / nl, 1 / nl)
                     let diff = max(0, n.0 * light.0 + n.1 * light.1 + n.2 * light.2)
@@ -261,12 +273,13 @@ func render(_ lower: Lower) -> [UInt8] {
                     // Painted edge: glossy, slightly lighter where it faces the light.
                     if inside < 2.2 { v = 0.006 + 0.03 * max(0, -n.1) }
                     // A pocket lip catches the key light along its top.
-                    if p.1 >= 2, abs(y - (p.1 == 2 ? pocket : wovenTop)) < 2.0, inside < 3 { v += 0.035 }
+                    if p.1 >= 2, inside < 3, y < bottom - bottomRadius { v += 0.035 * max(0, 1 - inside / 3) }
                     c = (v, v * 0.985, v * 0.97)
                 }
                 col = (col.0 * (1 - cover) + c.0 * cover, col.1 * (1 - cover) + c.1 * cover, col.2 * (1 - cover) + c.2 * cover)
                 // Occlusion on the back panel just above the pocket lip, where the layers meet.
-                if top == 0 { let d = pocket - y; if d > 0 && d < 14 { let k = 1 - 0.45 * (1 - d / 14); col = (col.0 * k, col.1 * k, col.2 * k) } }
+                let lipsAbove = lower == .leather ? leatherLips : [pocket]
+                for lip in lipsAbove { let d = lip - y; if d > 0 && d < 12 && top < list.count - 1 { let k = 1 - 0.4 * (1 - d / 12); col = (col.0 * k, col.1 * k, col.2 * k) } }
                 if top == 2 && lower == .weave {
                     // thin leather piping where the woven panel meets the band
                     if abs(y - wovenTop) < 1.4 { col = (0.004, 0.004, 0.004) }

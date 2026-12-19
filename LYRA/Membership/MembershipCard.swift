@@ -102,15 +102,16 @@ struct CardFront: View {
             ZStack(alignment: .topLeading) {
                 LeatherSurface(monogram: false)
                 Stitching(corner: corner)
+                // Kept below the top band, so a card standing in a holder shows only "LYRA" above the pocket.
                 EmbroideredStar()
-                    .frame(width: w * 0.62, height: h * 1.02)
+                    .frame(width: w * 0.50, height: h * 0.80)
                     .rotationEffect(.degrees(-12))
-                    .position(x: w * 0.72, y: h * 0.50)
-                Text("LYRA").font(.system(size: w * 0.072, weight: .regular, design: .serif)).tracking(w * 0.05)
+                    .position(x: w * 0.73, y: h * 0.60)
+                Text("LYRA").font(.system(size: w * 0.056, weight: .regular, design: .serif)).tracking(w * 0.045)
                     .foregroundStyle(CardPalette.metal)
                     .shadow(color: .black.opacity(0.8), radius: 0, x: 0.6, y: 1.2)
                     .shadow(color: .white.opacity(0.18), radius: 0, x: -0.3, y: -0.5)
-                    .padding(.leading, w * 0.10).padding(.top, h * 0.15)
+                    .padding(.leading, w * 0.07).padding(.top, h * 0.03)
                 VStack(alignment: .leading, spacing: h * 0.025) {
                     Text("Member").font(.system(size: w * 0.032, weight: .regular)).foregroundStyle(CardPalette.champagne.opacity(0.78))
                     Text(membership.name.uppercased()).font(.system(size: w * 0.038, weight: .medium)).tracking(w * 0.006)
@@ -339,8 +340,8 @@ struct CardPlaceholder: View {
                 LeatherSurface(monogram: false)
                 Stitching(corner: corner)
                 EmbroideredStar().frame(width: w * 0.62, height: h * 1.02).rotationEffect(.degrees(-12)).position(x: w * 0.72, y: h * 0.50)
-                Text("LYRA").font(.system(size: w * 0.072, weight: .regular, design: .serif)).tracking(w * 0.05)
-                    .foregroundStyle(CardPalette.metal).padding(.leading, w * 0.10).padding(.top, h * 0.15)
+                Text("LYRA").font(.system(size: w * 0.056, weight: .regular, design: .serif)).tracking(w * 0.045)
+                    .foregroundStyle(CardPalette.metal).padding(.leading, w * 0.07).padding(.top, h * 0.03)
                 VStack(alignment: .leading, spacing: h * 0.025) {
                     Text("Create your card").font(.system(size: w * 0.038, weight: .medium)).foregroundStyle(CardPalette.champagne)
                     Text(name.isEmpty ? "Tap to begin" : "For \(name)").font(.system(size: w * 0.032)).foregroundStyle(CardPalette.champagne.opacity(0.7))

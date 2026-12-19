@@ -20,7 +20,35 @@ import Testing
 
     @Test func pulledCardClearsThePocket() {
         let g = HolderGeometry.reference
-        #expect(g.clearTop + g.cardHeight < g.pocketLine)
+        #expect(g.clearTop(index: 2, of: 3) + g.cardHeight < g.pocketLine)
+        #expect(g.clearTop(index: 0, of: 3) + g.cardHeight < g.lip(index: 0, of: 3))
+    }
+
+    @Test func singlePocketLipsAreTheNextCardsTop() {
+        let g = HolderGeometry.reference
+        #expect(g.lip(index: 0, of: 3) == g.cardTop(index: 1, of: 3))
+        #expect(g.lip(index: 2, of: 3) == g.pocketLine)
+    }
+
+    @Test func slottedHolderPutsEachCardInItsOwnSlot() {
+        var g = HolderGeometry.reference
+        g.slotLips = [0.40, 0.31, 0.35]                     // unsorted on purpose
+        g.cardRise = 0.06
+        #expect(g.lip(index: 0, of: 3) == 0.31)
+        #expect(g.lip(index: 2, of: 3) == 0.40)
+        #expect(abs(g.cardTop(index: 1, of: 3) - (0.29 - HolderGeometry.slotFan)) < 1e-9)
+        #expect(abs(g.cardTop(index: 2, of: 3) - 0.34) < 1e-9)          // the front card: lip - rise
+        // a fourth card shares the last slot, standing a little higher
+        #expect(g.lip(index: 3, of: 4) == 0.40)
+        #expect(g.cardTop(index: 3, of: 4) < g.cardTop(index: 2, of: 4))
+    }
+
+    @Test func clampingKeepsSlotsInsideTheHolder() {
+        var g = HolderGeometry.reference
+        g.slotLips = [0.01, 2.0]; g.cardRise = 5
+        let c = g.clamped()
+        #expect(c.slotLips == [g.backTop, 0.95])
+        #expect(c.cardRise == 0.4)
     }
 
     @Test func moreCardsShareTheSameSpace() {

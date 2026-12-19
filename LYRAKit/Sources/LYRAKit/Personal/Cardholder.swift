@@ -20,16 +20,35 @@ public struct HolderGeometry: Codable, Equatable, Sendable {
     public var backTop: Double
     /// The pocket's lip: cards disappear behind everything below this line.
     public var pocketLine: Double
+    /// Lips of a holder with separate slots, top (backmost) to bottom; each card goes in its own slot. Nil for a
+    /// single pocket, where the cards stand staggered in it as in the reference.
+    public var slotLips: [Double]?
+    /// How far a card stands above its slot's lip (fraction of height), for slotted holders.
+    public var cardRise: Double?
 
-    public init(aspect: Double, cardLeft: Double, cardRight: Double, cardTop: Double, backTop: Double, pocketLine: Double) {
+    public init(aspect: Double, cardLeft: Double, cardRight: Double, cardTop: Double, backTop: Double, pocketLine: Double,
+                slotLips: [Double]? = nil, cardRise: Double? = nil) {
         self.aspect = aspect; self.cardLeft = cardLeft; self.cardRight = cardRight
         self.cardTop = cardTop; self.backTop = backTop; self.pocketLine = pocketLine
+        self.slotLips = slotLips; self.cardRise = cardRise
+    }
+
+    private var lips: [Double]? { slotLips.flatMap { $0.isEmpty ? nil : $0.sorted() } }
+
+    /// The lip that covers card `index` of `count`: its own slot's lip, or in a single pocket the line where the
+    /// next card stands (the pocket lip for the front card). Cards beyond the last slot share it.
+    public func lip(index: Int, of count: Int) -> Double {
+        if let lips { return lips[max(0, min(index, lips.count - 1))] }
+        return index >= count - 1 ? pocketLine : cardTop(index: index + 1, of: count)
     }
 
     /// Measured on the approved reference (a 900 x 818 crop): cards 121-779 px wide, backmost card top 44 px,
     /// back panel 113 px, pocket lip 253 px. LYRA's bundled designs are rendered to the same proportions.
     public static let reference = HolderGeometry(aspect: 900.0 / 818.0, cardLeft: 121.0 / 900, cardRight: 779.0 / 900,
                                                  cardTop: 44.0 / 818, backTop: 113.0 / 818, pocketLine: 253.0 / 818)
+
+    /// Extra height per slot that cards further back stand above their lip.
+    public static let slotFan = 0.03
 
     /// ISO/IEC 7810 ID-1 card proportions (85.60 x 53.98 mm).
     public static let cardAspect = 85.60 / 53.98
@@ -44,12 +63,19 @@ public struct HolderGeometry: Codable, Equatable, Sendable {
     /// reference stand 70 px apart and the front one shows 70 px.
     public func cardTop(index: Int, of count: Int) -> Double {
         guard count > 0 else { return cardTop }
+        if let lips {
+            let rise = cardRise ?? (pocketLine - cardTop) / 3
+            let extra = max(0, index - (lips.count - 1))          // cards sharing the last slot fan upward slightly
+            // Cards further back stand a little higher, as in a real holder, so each shows its top band.
+            let fanned = max(0, min(count, lips.count) - 1 - index)
+            return lip(index: index, of: count) - rise - Self.slotFan * Double(fanned) - 0.02 * Double(extra)
+        }
         let step = (pocketLine - cardTop) / Double(count)
         return cardTop + step * Double(max(0, min(index, count - 1)))
     }
 
-    /// Where a card stands when pulled clear of the pocket: its bottom edge just above the lip.
-    public var clearTop: Double { pocketLine - cardHeight - 0.004 }
+    /// Where a card stands when pulled clear of its slot: its bottom edge just above the lip.
+    public func clearTop(index: Int, of count: Int) -> Double { lip(index: index, of: count) - cardHeight - 0.004 }
 
     /// Puts every value in a usable range and order (used for imported artwork, whose guides the owner sets):
     /// cards at least 30% wide, the lip below the top card by at least 6%, background above the back panel.
@@ -61,6 +87,11 @@ public struct HolderGeometry: Codable, Equatable, Sendable {
         g.pocketLine = min(max(pocketLine, 0.12), 0.9)
         g.cardTop = min(max(cardTop, 0), g.pocketLine - 0.06)
         g.backTop = min(max(backTop, g.cardTop), g.pocketLine)
+        if let lips = slotLips {
+            let fixed = lips.map { min(max($0, g.backTop), 0.95) }.sorted()
+            g.slotLips = fixed.isEmpty ? nil : Array(fixed.prefix(8))
+        }
+        if let r = cardRise { g.cardRise = min(max(r, 0.02), 0.4) }
         return g
     }
 }
@@ -89,7 +120,11 @@ public struct HolderDesign: Codable, Equatable, Identifiable, Sendable {
     /// LYRA's own designs, rendered by scripts/make-cardholder.swift: original artwork, no lettering or monogram.
     public static let bundled: [HolderDesign] = [
         HolderDesign(id: "weave", name: "Noir weave", source: .bundled(asset: "CardholderWeave"), geometry: .reference(aspect: 1320.0 / 1200), hidesPhotographedCards: false),
-        HolderDesign(id: "leather", name: "Noir leather", source: .bundled(asset: "CardholderLeather"), geometry: .reference(aspect: 1320.0 / 1200), hidesPhotographedCards: false),
+        HolderDesign(id: "leather", name: "Noir leather", source: .bundled(asset: "CardholderLeather"),
+                     geometry: HolderGeometry(aspect: 1320.0 / 1200, cardLeft: 121.0 / 900, cardRight: 779.0 / 900, cardTop: 44.0 / 818,
+                                              backTop: 113.0 / 818, pocketLine: 371.0 / 1200,
+                                              slotLips: [258.0 / 1200, 314.0 / 1200, 371.0 / 1200], cardRise: 0.075),
+                     hidesPhotographedCards: false),
     ]
 }
 

@@ -45,37 +45,38 @@ struct CardholderView: View {
                     .clipShape(shape)
                     .onTapGesture { putBack() }
                     .accessibilityHidden(true)
+                // Back to front: each card, the contact shadow where it enters its slot, then that slot's leather
+                // (the whole picture, cut at the lip), so every card is covered by its own slot.
                 ForEach(Array(cards.enumerated()), id: \.element.id) { i, card in
                     let isSel = selected?.id == card.id
                     let lifted = isSel && phase != .resting
+                    let lip = g.lip(index: i, of: cards.count) * H
+                    let shadowH = max(5, H * 0.016)
                     cardView(card, width: cw, height: ch, presented: isSel && phase == .presented)
                         .frame(width: cw, height: ch)
-                        .shadow(color: .black.opacity(lifted ? 0.38 : 0.22), radius: lifted ? 14 : 2.5, y: lifted ? 8 : 1)
+                        .shadow(color: .black.opacity(lifted ? 0.36 : 0.0), radius: lifted ? 14 : 0, y: lifted ? 9 : 0)
                         .scaleEffect(isSel && phase == .presented ? 1.04 : 1)
                         .offset(x: g.cardLeft * W + (isSel ? drag.width : 0), y: y(card, i, cards.count, g, H, ch))
-                        .zIndex(isSel && (phase == .presented || phase == .clearFront) ? 100 : Double(i))
+                        .zIndex(isSel && (phase == .presented || phase == .clearFront) ? 1000 : Double(i * 3 + 1))
                         .onTapGesture { tap(card) }
                         .gesture(isSel && phase == .presented ? presentedDrag(cards) : nil)
                         .contextMenu { if interactive { menu(card) } }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(label(card, selected: isSel))
-                        .accessibilityHint(isSel ? "Double-tap to flip." : "Double-tap to pull it out.")
+                        .accessibilityHint(isSel ? "Double-tap to flip. Swipe down to put it back." : "Double-tap to pull it out.")
                         .accessibilityAddTraits(.isButton)
                         .accessibilityAction(named: "Put back") { putBack() }
                         .accessibilityAction(named: "Move to front") { holder.bring(card.id, toFront: true) }
+                    // Contact shadow: the slot's lip shades the card just above it.
+                    LinearGradient(colors: [.clear, .black.opacity(0.38)], startPoint: .top, endPoint: .bottom)
+                        .frame(width: cw, height: shadowH)
+                        .offset(x: g.cardLeft * W, y: lip - shadowH)
+                        .opacity(isSel && phase != .resting ? 0 : 1)
+                        .zIndex(Double(i * 3 + 2)).allowsHitTesting(false)
+                    slotFront(design, W, H, lip: lip, shape: shape)
+                        .zIndex(Double(i * 3 + 3))
                 }
-                // Occlusion where the cards go into the pocket.
-                LinearGradient(colors: [.clear, .black.opacity(0.32)], startPoint: .top, endPoint: .bottom)
-                    .frame(width: cw, height: max(6, H * 0.018))
-                    .offset(x: g.cardLeft * W, y: g.pocketLine * H - max(6, H * 0.018))
-                    .zIndex(60).allowsHitTesting(false)
-                photo(holder.image(design), W, H)
-                    .mask(alignment: .top) { VStack(spacing: 0) { Color.clear.frame(height: g.pocketLine * H); Color.black } }
-                    .clipShape(shape)
-                    .contentShape(Rectangle().offset(y: g.pocketLine * H))
-                    .onTapGesture { putBack() }
-                    .zIndex(70)
-                    .accessibilityHidden(true)
+                if cards.isEmpty { slotFront(design, W, H, lip: g.pocketLine * H, shape: shape).zIndex(1) }
             }
             .frame(width: W, height: H, alignment: .topLeading)
         }
@@ -83,6 +84,7 @@ struct CardholderView: View {
         .allowsHitTesting(interactive)
         .sensoryFeedback(.impact(weight: .medium, intensity: 0.7), trigger: phase == .presented)
         .sensoryFeedback(.impact(weight: .light), trigger: flipped)
+        .sensoryFeedback(.impact(weight: .light, intensity: 0.5), trigger: selected == nil)   // seated back in its slot
         .onChange(of: selected?.id) { _, id in if id == nil { phase = .resting; flipped = false; drag = .zero } }
         .onAppear { if selected != nil { phase = .presented } }   // a card chosen before the view appeared (screenshots)
         .onDisappear { selected = nil; phase = .resting; flipped = false; noteOpen = nil }
@@ -98,11 +100,21 @@ struct CardholderView: View {
         }
     }
 
+    /// One slot's leather: the picture below the lip, over the card in that slot.
+    private func slotFront(_ design: HolderDesign, _ W: CGFloat, _ H: CGFloat, lip: CGFloat, shape: RoundedRectangle) -> some View {
+        photo(holder.image(design), W, H)
+            .mask(alignment: .top) { VStack(spacing: 0) { Color.clear.frame(height: lip); Color.black } }
+            .clipShape(shape)
+            .contentShape(Rectangle().offset(y: lip))
+            .onTapGesture { putBack() }
+            .accessibilityHidden(true)
+    }
+
     private func y(_ card: DeckCard, _ i: Int, _ n: Int, _ g: HolderGeometry, _ H: CGFloat, _ ch: CGFloat) -> CGFloat {
         guard selected?.id == card.id else { return g.cardTop(index: i, of: n) * H }
         switch phase {
         case .resting: return g.cardTop(index: i, of: n) * H
-        case .clearBehind, .clearFront: return g.clearTop * H
+        case .clearBehind, .clearFront: return g.clearTop(index: i, of: n) * H
         case .presented: return (H - ch) / 2 + H * 0.05 + max(0, drag.height)
         }
     }
@@ -258,12 +270,33 @@ private struct CardSheen: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: width * 0.055, style: .continuous)
         ZStack {
-            LinearGradient(colors: [.white.opacity(0.10), .white.opacity(0.0)], startPoint: .top, endPoint: .init(x: 0.5, y: 0.35))
-            shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.03)], startPoint: .top, endPoint: .bottom), lineWidth: 0.7)
+            // Fine material grain (one shared tile).
+            Image(decorative: CardGrain.tile, scale: 2).resizable(resizingMode: .tile).opacity(0.5).blendMode(.overlay)
+            LinearGradient(colors: [.white.opacity(0.09), .white.opacity(0.0)], startPoint: .top, endPoint: .init(x: 0.5, y: 0.3))
+            // Edges: a lit top bevel and a darker lower edge, as on a real card's thickness.
+            shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.04), .black.opacity(0.45)], startPoint: .top, endPoint: .bottom), lineWidth: 0.9)
         }
         .clipShape(shape)
+        .background(shape.fill(.black.opacity(0.55)).offset(y: max(1, width * 0.004)))   // the card's thickness
         .allowsHitTesting(false)
     }
+}
+
+/// A small tile of soft noise, made once, for the cards' material grain.
+enum CardGrain {
+    static let tile: CGImage = {
+        let n = 96
+        var px = [UInt8](repeating: 0, count: n * n * 4)
+        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
+        for i in 0..<(n * n) {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            let v = UInt8(118 + Int(seed >> 58) % 20)
+            px[i * 4] = v; px[i * 4 + 1] = v; px[i * 4 + 2] = v; px[i * 4 + 3] = 255
+        }
+        let ctx = CGContext(data: &px, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        return ctx.makeImage()!
+    }()
 }
 
 /// A plain leather card: a small label, a title, one line of detail.
@@ -281,19 +314,25 @@ struct PlainCard: View {
         let ink = colour == .stone ? Color(red: 0.16, green: 0.15, blue: 0.13) : CardPalette.champagne
         shape.fill(Color(red: r, green: g, blue: b))
             .overlay { LinearGradient(colors: [.white.opacity(0.05), .black.opacity(0.18)], startPoint: .top, endPoint: .bottom).clipShape(shape) }
+            // The label sits in the top band, the only part showing while the card stands in a slot.
+            .overlay(alignment: .topLeading) {
+                Text(label).font(.system(size: width * 0.034, weight: .medium)).tracking(1.6).foregroundStyle(ink.opacity(0.85))
+                    .padding(.leading, width * 0.07).padding(.top, width * 0.02)
+            }
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(label).font(.system(size: width * 0.038, weight: .medium)).tracking(1.4).foregroundStyle(ink.opacity(0.75))
                     Text(title).font(.system(size: width * (wrapsTitle ? 0.045 : 0.06), weight: .medium)).foregroundStyle(ink)
                         .lineLimit(wrapsTitle ? 4 : 1).minimumScaleFactor(0.7)
                     if !detail.isEmpty {
                         Text(detail).font(.system(size: width * 0.04)).foregroundStyle(ink.opacity(0.7)).lineLimit(1).minimumScaleFactor(0.7)
                     }
                 }
-                .padding(width * 0.07)
+                .padding(.horizontal, width * 0.07).padding(.bottom, width * 0.065)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, width * 0.12)
             }
-            .overlay(alignment: .topTrailing) {
-                Image(systemName: symbol).font(.system(size: width * 0.065, weight: .light)).foregroundStyle(ink.opacity(0.8)).padding(width * 0.07)
+            .overlay(alignment: .bottomTrailing) {
+                Image(systemName: symbol).font(.system(size: width * 0.06, weight: .light)).foregroundStyle(ink.opacity(0.75)).padding(width * 0.07)
             }
     }
 }
