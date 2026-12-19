@@ -5,7 +5,7 @@
 //
 //   swiftc -O scripts/make-cardholder.swift -o /tmp/make-cardholder && /tmp/make-cardholder LYRA/Assets.xcassets
 //
-// Output: CardholderWeave and CardholderLeather image sets, 2640 x 2400, no cards (the app draws live cards).
+// Output: CardholderWeave and CardholderLeather image sets, 2640 x 2400 HEIC with transparency, no cards (the app draws live cards).
 
 import CoreGraphics
 import Foundation
@@ -23,7 +23,7 @@ let leatherLips = [258.0, 314.0, 371.0]
 // Geometry, in pixels (reference fractions x size).
 let holderL = 62 * s, holderR = 838 * s
 let backTop = 113 * s, pocket = 253 * s, wovenTop = 370 * s, bottom = 733 * s
-let bottomRadius = 44.0, topRadius = 30.0
+let bottomRadius = 11.0, topRadius = 7.0                  // a slim holder's nearly square corners
 
 // MARK: Noise
 
@@ -211,7 +211,7 @@ func render(_ lower: Lower) -> [UInt8] {
                                                          (band, 2, sideStitch ? 12 : nil, false, false)]
         switch lower {
         case .weave:
-            let fabric = roundedRect(x, y, holderL + 10, wovenTop, holderR - 10, bottom - 10, top: 3, bottom: bottomRadius - 10)
+            let fabric = roundedRect(x, y, holderL + 10, wovenTop, holderR - 10, bottom - 10, top: 2, bottom: 3)
             list.append((fabric, 0, nil, false, true))
         case .leather:
             // Separate slots: the first two lips sit above the main pocket's, each its own leather layer.
@@ -229,20 +229,15 @@ func render(_ lower: Lower) -> [UInt8] {
     for py in 0..<H {
         for px in 0..<W {
             let x = (Double(px) + 0.5) / K, y = (Double(py) + 0.5) / K
-            // Studio backdrop: warm ivory sweep with a soft pool of light and the holder's contact shadow.
-            let cx = (x - 660) / 1320, cy = (y - 504) / 1200
-            var bg = 0.92 + 0.06 * (1 - min(1, (cx * cx + cy * cy) * 3))
-            let sh = roundedRect(x, y - 16, holderL + 10, backTop + 30, holderR - 10, bottom, top: topRadius, bottom: bottomRadius)
-            let shadow = 0.42 * exp(-max(0, sh) / 16) + 0.22 * exp(-max(0, sh) / 70)
-            bg *= (1 - shadow)
-            var col = (bg * 0.858, bg * 0.792, bg * 0.708)   // linear ivory #EFE5D8-ish
+            // Transparent around the holder: the app places it straight on its own background and adds the shadow.
+            var col = (0.0, 0.0, 0.0)
+            var alpha = 0.0
             // The holder's thickness: the camera sits slightly above, so the lower side wall shows as a dark band.
-            let wall = roundedRect(x, y - 8, holderL + 1, backTop, holderR - 1, bottom, top: topRadius, bottom: bottomRadius)
-            if wall < 0.8 && y > bottom - bottomRadius {
-                let k = min(1, max(0, 0.8 - wall)), v = 0.006 + 0.010 * max(0, 1 - (y - bottom) / 8)
-                col = (col.0 * (1 - k) + v * k, col.1 * (1 - k) + v * k, col.2 * (1 - k) + v * k)
+            let wall = roundedRect(x, y - 6, holderL + 1, backTop, holderR - 1, bottom, top: topRadius, bottom: bottomRadius)
+            if wall < 0.8 && y > bottom - bottomRadius - 2 {
+                let k = min(1, max(0, 0.8 - wall)), v = 0.006 + 0.010 * max(0, 1 - (y - bottom) / 6)
+                col = (v, v, v); alpha = k
             }
-
             let list = panels(x, y)
             if let top = list.lastIndex(where: { $0.0 < 0.8 }) {
                 let p = list[top]
@@ -276,7 +271,8 @@ func render(_ lower: Lower) -> [UInt8] {
                     if p.1 >= 2, inside < 3, y < bottom - bottomRadius { v += 0.035 * max(0, 1 - inside / 3) }
                     c = (v, v * 0.985, v * 0.97)
                 }
-                col = (col.0 * (1 - cover) + c.0 * cover, col.1 * (1 - cover) + c.1 * cover, col.2 * (1 - cover) + c.2 * cover)
+                col = alpha > 0 ? (col.0 * (1 - cover) + c.0 * cover, col.1 * (1 - cover) + c.1 * cover, col.2 * (1 - cover) + c.2 * cover) : c
+                alpha = cover + alpha * (1 - cover)
                 // Occlusion on the back panel just above the pocket lip, where the layers meet.
                 let lipsAbove = lower == .leather ? leatherLips : [pocket]
                 for lip in lipsAbove { let d = lip - y; if d > 0 && d < 12 && top < list.count - 1 { let k = 1 - 0.4 * (1 - d / 12); col = (col.0 * k, col.1 * k, col.2 * k) } }
@@ -294,14 +290,16 @@ func render(_ lower: Lower) -> [UInt8] {
             let i = (py * W + px) * 4
             let grain = 0.0009 * (rnd(px, py, 77) - 0.5) * (1 + 6 * min(col.0, 0.05))
             col = (col.0 + grain, col.1 + grain, col.2 + grain)
-            out[i] = srgb(col.0); out[i + 1] = srgb(col.1); out[i + 2] = srgb(col.2); out[i + 3] = 255
+            let a8 = Double(UInt8(max(0, min(255, (alpha * 255).rounded())))) / 255   // premultiplied output
+            out[i] = UInt8(Double(srgb(col.0)) * a8); out[i + 1] = UInt8(Double(srgb(col.1)) * a8); out[i + 2] = UInt8(Double(srgb(col.2)) * a8)
+            out[i + 3] = UInt8(a8 * 255)
         }
     }
     // A touch of lens softness, as in a photograph (light 3 x 3 blur).
     var soft = out
     for py in 1..<(H - 1) {
         for px in 1..<(W - 1) {
-            for ch in 0..<3 {
+            for ch in 0..<4 {
                 var acc = 0.0
                 for (dx, dy, w) in [(0, 0, 0.52), (1, 0, 0.09), (-1, 0, 0.09), (0, 1, 0.09), (0, -1, 0.09), (1, 1, 0.03), (-1, 1, 0.03), (1, -1, 0.03), (-1, -1, 0.03)] {
                     acc += w * Double(out[((py + dy) * W + px + dx) * 4 + ch])
@@ -316,10 +314,10 @@ func render(_ lower: Lower) -> [UInt8] {
 func write(_ px: [UInt8], to url: URL) {
     var data = px
     let ctx = CGContext(data: &data, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W * 4,
-                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     let img = ctx.makeImage()!
-    let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
-    CGImageDestinationAddImage(dest, img, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+    let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.heic.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(dest, img, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
     CGImageDestinationFinalize(dest)
 }
 
@@ -327,7 +325,7 @@ let assets = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.
 for (name, lower) in [("CardholderWeave", Lower.weave), ("CardholderLeather", Lower.leather)] {
     let dir = assets.appendingPathComponent("\(name).imageset")
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    let file = name.lowercased() + ".jpg"
+    let file = name.lowercased() + ".heic"
     write(render(lower), to: dir.appendingPathComponent(file))
     let json = """
     {

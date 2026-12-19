@@ -4,6 +4,8 @@ import ImageIO
 import LYRAKit
 import SwiftUI
 import UniformTypeIdentifiers
+import Vision
+import CoreImage
 
 /// Saves the owner's cardholder choices and private artwork in LYRA's own storage on this device
 /// (Application Support/LYRA/Cardholder, protected until first unlock on iOS). Nothing here is uploaded or synced.
@@ -15,6 +17,9 @@ final class CardholderStore {
     private(set) var state: CardholderState
     private let dir: URL
     @ObservationIgnored private var cache: [String: CGImage] = [:]
+    @ObservationIgnored private var working: Set<String> = []
+    /// Bumped when a processed picture becomes ready, so views redraw with it.
+    private(set) var revision = 0
 
     init(directory: URL? = nil) {
         let base = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("LYRA")
@@ -52,14 +57,15 @@ final class CardholderStore {
         d.name = String(d.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(30))
         if d.name.isEmpty { d.name = state.importedDesigns[i].name }
         state.importedDesigns[i] = d
-        cache["back-\(d.id)"] = nil
+        pruneProcessed(keeping: d, id: d.id)
         save()
     }
 
     func removeDesign(_ id: String) {
         if let file = state.removeDesign(id: id) {
             try? FileManager.default.removeItem(at: dir.appendingPathComponent(file))
-            cache[file] = nil; cache["back-\(id)"] = nil
+            cache[file] = nil
+            pruneProcessed(keeping: nil, id: id)
         }
         save()
     }
@@ -77,15 +83,68 @@ final class CardholderStore {
         }
     }
 
-    /// The picture behind the cards: for imported photographs, with the photo's own cards painted over.
-    func backImage(_ design: HolderDesign) -> CGImage? {
+    /// The picture the cardholder is built from. For imported photographs this is the processed version: the photo's
+    /// own cards painted over and, unless turned off, the holder lifted out of its background (Apple's on-device
+    /// subject mask), saved once per fit. Until it is ready, the cleaned photo is shown.
+    func holderImage(_ design: HolderDesign) -> CGImage? {
+        _ = revision
+        guard design.isImported else { return image(design) }
+        let file = "cut-\(design.processingKey).png"
+        if let ready = loadFile(file) { return ready }
         guard let img = image(design) else { return nil }
-        guard design.hidesPhotographedCards else { return img }
-        let key = "back-\(design.id)"
-        if let c = cache[key] { return c }
-        let cleaned = Self.hideCards(in: img, geometry: design.geometry) ?? img
-        cache[key] = cleaned
+        let cleaned = design.hidesPhotographedCards ? (cache["clean-\(design.processingKey)"] ?? {
+            let c = Self.hideCards(in: img, geometry: design.geometry) ?? img
+            cache["clean-\(design.processingKey)"] = c
+            return c
+        }()) : img
+        if design.liftsSubject, !working.contains(file) {
+            working.insert(file)
+            Task.detached(priority: .utility) {
+                // A failed lift (e.g. no Neural Engine in the Simulator) is not saved: the cleaned photo stays in
+                // use and the lift is tried again next launch.
+                guard let lifted = Self.liftSubject(cleaned) else { return }
+                await MainActor.run { self.finish(lifted, file: file) }
+            }
+        } else if !design.liftsSubject {
+            return cleaned
+        }
         return cleaned
+    }
+
+    private func finish(_ img: CGImage, file: String) {
+        working.remove(file)
+        let data = NSMutableData()
+        if let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) {
+            CGImageDestinationAddImage(dest, img, nil)
+            if CGImageDestinationFinalize(dest) {
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try? (data as Data).write(to: dir.appendingPathComponent(file), options: Self.writeOptions)
+            }
+        }
+        cache[file] = img
+        revision += 1
+    }
+
+    /// Removes processed versions of a design that no longer match its fit.
+    private func pruneProcessed(keeping design: HolderDesign?, id: String) {
+        let keep = design.map { "cut-\($0.processingKey).png" }
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        for f in files where f.hasPrefix("cut-\(id)-") && f != keep {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(f)); cache[f] = nil
+        }
+    }
+
+    /// Apple's on-device foreground mask (Vision); nil where unavailable.
+    nonisolated static func liftSubject(_ img: CGImage) -> CGImage? {
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        let handler = VNImageRequestHandler(cgImage: img, options: [:])
+        do {
+            try handler.perform([request])
+            guard let obs = request.results?.first else { return nil }
+            let buffer = try obs.generateMaskedImage(ofInstances: obs.allInstances, from: handler, croppedToInstancesExtent: false)
+            let ci = CIImage(cvPixelBuffer: buffer)
+            return CIContext().createCGImage(ci, from: ci.extent)
+        } catch { return nil }
     }
 
     // MARK: Cards

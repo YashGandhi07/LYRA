@@ -109,10 +109,26 @@ public struct HolderDesign: Codable, Equatable, Identifiable, Sendable {
     /// Imported photographs usually show cards of their own: when true the app paints over them (background above
     /// the back panel, the photo's own leather below it) so only LYRA's live cards show.
     public var hidesPhotographedCards: Bool
+    /// Imported photographs: lift the holder out of its photo (on-device subject mask) so it sits directly on
+    /// LYRA's background. Nil means yes.
+    public var removesBackground: Bool?
 
-    public init(id: String, name: String, source: Source, geometry: HolderGeometry, hidesPhotographedCards: Bool) {
+    public init(id: String, name: String, source: Source, geometry: HolderGeometry, hidesPhotographedCards: Bool, removesBackground: Bool? = nil) {
         self.id = id; self.name = name; self.source = source; self.geometry = geometry
-        self.hidesPhotographedCards = hidesPhotographedCards
+        self.hidesPhotographedCards = hidesPhotographedCards; self.removesBackground = removesBackground
+    }
+
+    public var liftsSubject: Bool { isImported && removesBackground != false }
+
+    /// Identifies one processed version of an imported picture (it changes whenever the fit or options change).
+    public var processingKey: String {
+        let g = geometry
+        let parts = [g.aspect, g.cardLeft, g.cardRight, g.cardTop, g.backTop, g.pocketLine, g.cardRise ?? -1] + (g.slotLips ?? [])
+        var h: UInt64 = 1469598103934665603
+        for v in parts.map({ Int(($0 * 10000).rounded()) }) + [hidesPhotographedCards ? 1 : 0, liftsSubject ? 1 : 0] {
+            h = (h ^ UInt64(bitPattern: Int64(v))) &* 1099511628211
+        }
+        return "\(id)-\(String(h, radix: 36))"
     }
 
     public var isImported: Bool { if case .imported = source { true } else { false } }

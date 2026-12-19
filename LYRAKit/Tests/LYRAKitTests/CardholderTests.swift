@@ -126,6 +126,26 @@ import Testing
         #expect(s.removeDesign(id: "weave") == nil)                        // bundled designs stay
     }
 
+    @Test func processingKeyChangesWithTheFit() {
+        var d = HolderDesign(id: "x", name: "X", source: .imported(file: "x.jpg"), geometry: .reference, hidesPhotographedCards: true)
+        let k1 = d.processingKey
+        #expect(d.liftsSubject)
+        d.geometry.pocketLine += 0.01
+        #expect(d.processingKey != k1)
+        d.geometry.pocketLine -= 0.01
+        #expect(d.processingKey == k1)
+        d.removesBackground = false
+        #expect(!d.liftsSubject && d.processingKey != k1)
+        #expect(!HolderDesign.bundled[0].liftsSubject)
+    }
+
+    @Test func olderSavedStateWithoutNewFieldsStillLoads() throws {
+        let json = #"{"designID":"weave","importedDesigns":[{"id":"a","name":"A","source":{"imported":{"file":"a.jpg"}},"geometry":{"aspect":1,"cardLeft":0.1,"cardRight":0.9,"cardTop":0.05,"backTop":0.1,"pocketLine":0.3},"hidesPhotographedCards":true}],"cards":[]}"#
+        let s = try JSONDecoder().decode(CardholderState.self, from: Data(json.utf8))
+        #expect(s.importedDesigns[0].removesBackground == nil)
+        #expect(s.importedDesigns[0].geometry.slotLips == nil)
+    }
+
     @Test func stateRoundTripsThroughJSON() throws {
         var s = CardholderState()
         _ = s.add(DeckCard(kind: .personal, title: "Library", colour: .bordeaux, note: "Locker 12"))

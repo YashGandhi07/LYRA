@@ -39,10 +39,15 @@ struct CardholderView: View {
         GeometryReader { geo in
             let W = geo.size.width, H = W / g.aspect
             let cw = g.cardWidth * W, ch = g.cardHeight * H
-            let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+            let picture = holder.holderImage(design)
+            // Transparent pictures (LYRA's designs, lifted imports) sit straight on the page with their own shadow;
+            // an opaque picture keeps its rounded frame.
+            let transparent = picture.map { ![.none, .noneSkipFirst, .noneSkipLast].contains($0.alphaInfo) } ?? false
+            let shape = RoundedRectangle(cornerRadius: transparent ? 0 : 20, style: .continuous)
             ZStack(alignment: .topLeading) {
-                photo(holder.backImage(design), W, H)
+                photo(picture, W, H)
                     .clipShape(shape)
+                    .shadow(color: .black.opacity(transparent ? 0.26 : 0), radius: 9, x: 0, y: 7)
                     .onTapGesture { putBack() }
                     .accessibilityHidden(true)
                 // Back to front: each card, the contact shadow where it enters its slot, then that slot's leather
@@ -73,10 +78,10 @@ struct CardholderView: View {
                         .offset(x: g.cardLeft * W, y: lip - shadowH)
                         .opacity(isSel && phase != .resting ? 0 : 1)
                         .zIndex(Double(i * 3 + 2)).allowsHitTesting(false)
-                    slotFront(design, W, H, lip: lip, shape: shape)
+                    slotFront(picture, W, H, lip: lip, shape: shape)
                         .zIndex(Double(i * 3 + 3))
                 }
-                if cards.isEmpty { slotFront(design, W, H, lip: g.pocketLine * H, shape: shape).zIndex(1) }
+                if cards.isEmpty { slotFront(picture, W, H, lip: g.pocketLine * H, shape: shape).zIndex(1) }
             }
             .frame(width: W, height: H, alignment: .topLeading)
         }
@@ -101,8 +106,8 @@ struct CardholderView: View {
     }
 
     /// One slot's leather: the picture below the lip, over the card in that slot.
-    private func slotFront(_ design: HolderDesign, _ W: CGFloat, _ H: CGFloat, lip: CGFloat, shape: RoundedRectangle) -> some View {
-        photo(holder.image(design), W, H)
+    private func slotFront(_ picture: CGImage?, _ W: CGFloat, _ H: CGFloat, lip: CGFloat, shape: RoundedRectangle) -> some View {
+        photo(picture, W, H)
             .mask(alignment: .top) { VStack(spacing: 0) { Color.clear.frame(height: lip); Color.black } }
             .clipShape(shape)
             .contentShape(Rectangle().offset(y: lip))

@@ -137,8 +137,9 @@ struct FitDesignView: View {
                 slider("Left edge of the cards", \.cardLeft, 0...0.6)
                 slider("Right edge of the cards", \.cardRight, 0.3...1)
                 Toggle("Hide cards in the photo", isOn: $design.hidesPhotographedCards)
+                Toggle("Remove the photo's background", isOn: Binding(get: { design.removesBackground != false }, set: { design.removesBackground = $0 }))
             } header: { Text("Fit") } footer: {
-                Text("Move the guides until the cards sit in the photo's pocket. Hiding the photo's cards fills behind them with the photo's own background and leather.")
+                Text("Move the guides until the cards sit in the photo's pocket. Hiding the photo's cards fills behind them with the photo's own background and leather. Removing the background lifts the holder out of the photo on this device, so it sits on LYRA's page.")
             }
             Section { Button("Reset to standard proportions") { let a = design.geometry.aspect; design.geometry = .reference(aspect: a) } }
         }
