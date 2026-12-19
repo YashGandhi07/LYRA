@@ -104,9 +104,9 @@ struct CardFront: View {
                 Stitching(corner: corner)
                 // Kept below the top band, so a card standing in a holder shows only "LYRA" above the pocket.
                 EmbroideredStar()
-                    .frame(width: w * 0.50, height: h * 0.80)
+                    .frame(width: w * 0.42, height: h * 0.66)
                     .rotationEffect(.degrees(-12))
-                    .position(x: w * 0.73, y: h * 0.60)
+                    .position(x: w * 0.74, y: h * 0.64)
                 Text("LYRA").font(.system(size: w * 0.056, weight: .regular, design: .serif)).tracking(w * 0.045)
                     .foregroundStyle(CardPalette.metal)
                     .shadow(color: .black.opacity(0.8), radius: 0, x: 0.6, y: 1.2)
