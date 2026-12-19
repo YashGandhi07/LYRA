@@ -19,8 +19,7 @@ struct LYRAApp: App {
                 .environment(briefing)
                 .environment(router)
                 .environment(feed)
-                .preferredColorScheme(settings.colorScheme)
-                .tint(Theme.accentSoft)
+                .tint(Theme.accent)
                 .environment(ActivityStore.shared)
                 .environment(WeatherService.shared)
         }
@@ -41,22 +40,28 @@ struct RootView: View {
         @Bindable var router = router
         Group {
             if settings.onboardingComplete {
+                VStack(spacing: 0) {
                 TabView(selection: $router.tab) {
                     Tab(value: AppRouter.Destination.home) {
-                        HomeView(talk: talk, briefing: briefing, call: call)
-                    } label: { TabLabel(title: "Home", symbol: "house") }
+                        HomeView(talk: talk, briefing: briefing, call: call).tabPage(.dark)
+                    } label: { Label("Home", systemImage: "house") }
                     Tab(value: AppRouter.Destination.chat) {
-                        ChatView(model: talk)
-                    } label: { TabLabel(title: "Assistant", symbol: "sparkles") }
+                        ChatView(model: talk).tabPage(.dark)
+                    } label: { Label("Assistant", systemImage: "waveform") }
                     Tab(value: AppRouter.Destination.automations) {
-                        AutomationsView(call: call)
-                    } label: { TabLabel(title: "Automations", symbol: "square.stack.3d.up") }
+                        AutomationsView(call: call).tabPage(scheme(for: .automations))
+                    } label: { Label("Automations", systemImage: "square.3.layers.3d") }
                     Tab(value: AppRouter.Destination.insights) {
-                        InsightsView()
-                    } label: { TabLabel(title: "Insights", symbol: "chart.bar") }
+                        InsightsView().tabPage(.light)
+                    } label: { Label("Insights", systemImage: "chart.bar") }
                     Tab(value: AppRouter.Destination.you) {
-                        NavigationStack { SettingsView(talk: talk, call: call) }
-                    } label: { TabLabel(title: "You", symbol: "person.crop.circle") }
+                        NavigationStack { SettingsView(talk: talk, call: call) }.tabPage(.light)
+                    } label: { Label("You", systemImage: "person") }
+                }
+                #if os(iOS)
+                // Below the pages, not over them, so nothing on a page is ever hidden behind it.
+                LYRATabBar(selection: $router.tab).environment(\.colorScheme, scheme(for: router.tab))
+                #endif
                 }
             } else {
                 OnboardingView()
@@ -145,6 +150,8 @@ struct RootView: View {
         }
         #endif
         .overlay { if appLock.locked { LockScreen(lock: appLock) } }
+        // The window follows the selected tab, so the status bar and any sheet match the page beneath.
+        .preferredColorScheme(settings.onboardingComplete ? scheme(for: router.tab) : .dark)
         .onChange(of: phase) { _, p in
             if p == .background { appLock.wentAway() } else if p == .active { appLock.cameBack() }
         }
@@ -194,12 +201,69 @@ struct TalkButton: View {
     }
 }
 
-/// A tab label with an outline symbol, as in the design (the tab bar would otherwise fill it).
-private struct TabLabel: View {
-    var title: String
-    var symbol: String
+extension RootView {
+    /// The reference fixes each tab's appearance: Home and the Assistant are obsidian, Insights and You are ivory.
+    /// Automations isn't in the reference: it follows Appearance in You → Personalisation, obsidian when that is System.
+    func scheme(for tab: AppRouter.Destination) -> ColorScheme {
+        switch tab {
+        case .home, .chat: .dark
+        case .insights, .you: .light
+        default: settings.colorScheme ?? .dark
+        }
+    }
+}
+
+extension View {
+    /// A tab's page: its fixed appearance, and the system tab bar hidden in favour of LYRATabBar.
+    func tabPage(_ scheme: ColorScheme) -> some View {
+        self.environment(\.colorScheme, scheme)
+            #if os(iOS)
+            .toolbar(.hidden, for: .tabBar)
+            #endif
+    }
+}
+
+/// The reference's tab bar: flat, the page's own colour, a hairline on top, line icons with small labels; the
+/// selected tab in champagne. Drawn here because the system bar on iOS 27 floats over the page in glass.
+struct LYRATabBar: View {
+    static let height: CGFloat = 58
+    @Binding var selection: AppRouter.Destination
+    @Environment(\.colorScheme) private var scheme
+
+    static let items: [(AppRouter.Destination, String, String)] = [
+        (.home, "Home", "house"), (.chat, "Assistant", "waveform"), (.automations, "Automations", "square.3.layers.3d"),
+        (.insights, "Insights", "chart.bar"), (.you, "You", "person"),
+    ]
+
     var body: some View {
-        Label { Text(title) } icon: { Image(systemName: symbol).environment(\.symbolVariants, .none) }
+        HStack(spacing: 0) {
+            ForEach(Self.items, id: \.1) { tab, title, symbol in
+                let on = selection == tab
+                Button { selection = tab } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: symbol).symbolVariant(on ? .fill : .none)
+                            .font(.system(size: 21, weight: .light)).frame(height: 26)
+                        Text(title).font(.system(size: 10.5, weight: on ? .medium : .regular))
+                    }
+                    // Obsidian pages: the selected tab in champagne. Ivory pages: in ink, on a soft pill (newest reference).
+                    .foregroundStyle(on ? (scheme == .dark ? Theme.accent : Theme.ink) : Theme.ink.opacity(scheme == .dark ? 0.78 : 0.82))
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background {
+                        if on && scheme == .light { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.control).padding(.horizontal, 4) }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(title)
+                .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
+            }
+        }
+        .padding(.top, 8)
+        .padding(.horizontal, 6)
+        .frame(height: Self.height, alignment: .top)
+        .background { Theme.background.ignoresSafeArea(edges: .bottom) }
+        .overlay(alignment: .top) { Hairline() }
+        .sensoryFeedback(.selection, trigger: selection)
     }
 }
 

@@ -16,7 +16,7 @@ struct OnboardingView: View {
             NightBackground().ignoresSafeArea()
             VStack(spacing: 0) {
                 Spacer(minLength: 30)
-                VoiceOrb(state: .idle, level: 0, size: step == 0 ? 170 : 110)
+                VoiceWave(state: .idle, level: 0, size: step == 0 ? 170 : 110)
                     .animation(.smooth, value: step)
                 Text("LYRA").font(.system(size: 36, weight: .light)).tracking(12).foregroundStyle(.white).padding(.top, 26)
                 if step == 0 { intro } else { nameStep }

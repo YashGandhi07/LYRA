@@ -1,11 +1,12 @@
 import LYRAKit
 import SwiftUI
 
-/// Text conversation, laid out as in the design. Shares one temporary conversation with the voice screen.
+/// The Assistant tab: the reference's conversation screen. Voice and typing share one temporary conversation.
 struct ChatView: View {
     @Bindable var model: TalkModel
-    @Environment(AppRouter.self) private var router
-    @FocusState private var focused: Bool
+    var body: some View {
+        NavigationStack { ConversationScreen(model: model, presented: false) }
+    }
 
     /// Smart suggestions: things LYRA answers well on this device. Career is one of several, not the first.
     static let suggestions: [(symbol: String, text: String)] = [
@@ -22,113 +23,258 @@ struct ChatView: View {
         }
     }
 
-    private var orbState: VoiceOrb.OrbState { model.state == .thinking ? .thinking : .idle }
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 14) {
-                            if let start = model.startedAt {
-                                Text(Self.stamp(start)).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
-                            } else {
-                                EmptyChat(orb: orbState) { s in Task { await model.send(s) } }
-                            }
-                            ForEach(model.messages) { MessageBubble(message: $0) }
-                            if model.state == .thinking {
-                                HStack(spacing: 10) {
-                                    VoiceOrb(state: .thinking, level: 0, size: 30)
-                                    Text("Thinking…").font(.callout).foregroundStyle(.secondary)
-                                }
-                                .accessibilityElement(children: .combine)
-                            } else if let last = model.messages.last, last.role == .lyra, model.pendingConfirmation == nil {
-                                let next = Self.followUps(last.card)
-                                if !next.isEmpty {
-                                    ScrollView(.horizontal, showsIndicators: false) {
-                                        HStack(spacing: 8) {
-                                            ForEach(next, id: \.self) { f in
-                                                Button { Task { await model.send(f) } } label: {
-                                                    Text(f).font(.subheadline).padding(.horizontal, 14).padding(.vertical, 9)
-                                                        .foregroundStyle(Theme.ink).surface(corner: 18)
-                                                }
-                                                .buttonStyle(.plain)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            if let action = model.pendingConfirmation {
-                                ConfirmationCard(action: action, confirm: model.confirm, cancel: model.cancel)
-                            }
-                            Color.clear.frame(height: 1).id("bottom")
-                        }
-                        .padding()
-                    }
-                    .scrollDismissesKeyboard(.interactively)
-                    .onChange(of: model.messages.count) { _, _ in withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom") } }
-                    .onChange(of: model.pendingConfirmation?.prompt) { _, _ in withAnimation { proxy.scrollTo("bottom") } }
-                }
-                InputBar(text: $model.typed, focused: $focused, busy: model.state == .thinking || model.pendingConfirmation != nil,
-                         suggestions: Self.suggestions.map(\.text),
-                         suggest: { s in Task { await model.send(s) } },
-                         mic: { router.openVoice(listen: true) },
-                         send: { Task { await model.send() } })
-            }
-            .screenBackground()
-            .lyraHeader()
-            .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    Button { Task { await model.end() } } label: { Image(systemName: "square.and.pencil") }
-                        .disabled(model.messages.isEmpty)
-                        .accessibilityLabel("New chat (forgets this one)")
-                }
-                #if os(iOS)
-                if LYRACallClient.shared.isPaired {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button { LYRACallClient.shared.call() } label: { Image(systemName: "phone") }
-                            .accessibilityLabel("Call LYRA on your Mac")
-                    }
-                }
-                #endif
-            }
-        }
-    }
-
     static func stamp(_ d: Date) -> String {
         Calendar.current.isDateInToday(d) ? "Today, \(d.formatted(date: .omitted, time: .shortened))" : d.formatted(date: .abbreviated, time: .shortened)
     }
 }
 
-private struct EmptyChat: View {
-    var orb: VoiceOrb.OrbState
-    var send: (String) -> Void
-    @Environment(AppSettings.self) private var settings
+/// The voice screen opened by Siri ("connect me to LYRA"), the Action Button or Control Center: the same
+/// conversation screen, full screen, with a close button.
+struct VoiceView: View {
+    @Bindable var model: TalkModel
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VoiceOrb(state: orb, level: 0, size: 96).frame(maxWidth: .infinity).padding(.top, 28).padding(.bottom, 8)
-            Text(settings.displayName.isEmpty ? "Hello." : "Hello, \(settings.displayName).")
-                .font(.title.weight(.semibold)).foregroundStyle(Theme.ink)
-            Text("How can I help you today?").font(.title3).foregroundStyle(.secondary)
-            Text("Smart suggestions").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 14)
-            VStack(spacing: 8) {
-                ForEach(ChatView.suggestions, id: \.text) { s in
-                    Button { send(s.text) } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: s.symbol).foregroundStyle(Theme.accentSoft).frame(width: 22)
-                            Text(s.text).font(.callout).foregroundStyle(Theme.ink)
-                            Spacer()
-                            Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.tertiary)
+        NavigationStack { ConversationScreen(model: model, presented: true) }
+            .environment(\.colorScheme, .dark)
+    }
+}
+
+/// From the top: the wordmark and options, the champagne waveform, the status in serif ("Listening…"), the
+/// transcript with "You" and "LYRA" over each turn, then mute, end and keyboard, and the message field.
+/// The microphone is on only while this screen shows it is, and only after the user taps.
+struct ConversationScreen: View {
+    @Bindable var model: TalkModel
+    var presented: Bool
+    @Environment(AppSettings.self) private var settings
+    @Environment(AppRouter.self) private var router
+    @State private var permissionsOK: Bool?
+    @State private var showVoiceSettings = false
+    @FocusState private var focused: Bool
+
+    private var waveState: VoiceWave.OrbState {
+        if model.isMuted && model.state == .speaking { return .muted }
+        return switch model.state { case .idle: .idle; case .listening: .listening; case .thinking: .thinking; case .speaking: .speaking }
+    }
+
+    /// Something is live: the microphone, a reply being worked out or spoken, or hands-free waiting to listen.
+    private var live: Bool { model.state != .idle || model.handsFreeRunning }
+
+    private var status: String {
+        switch model.state {
+        case .idle: model.messages.isEmpty ? (settings.displayName.isEmpty ? "How can I help?" : "Hello, \(settings.displayName).") : "Ready when you are."
+        case .listening: "Listening…"
+        case .thinking: "Thinking…"
+        case .speaking: model.isMuted ? "Reply below, voice muted" : "Speaking…"
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            LYRAHeaderBar { options }
+                .padding(.horizontal, 22)
+                .padding(.top, 4)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        VoiceWave(state: waveState, level: model.level, lastWord: model.lastWord,
+                                  speechLevel: { model.speechLevel() }, size: 300)
+                            .padding(.leading, -22).padding(.trailing, -22)
+                            .padding(.top, 6)
+                        Text(status).font(Theme.serif(28)).foregroundStyle(Theme.ink)
+                            .contentTransition(.opacity).animation(.easeInOut(duration: 0.2), value: status)
+                            .padding(.top, 14).padding(.bottom, 20)
+                            .accessibilityAddTraits(.isHeader)
+                        if model.state == .listening {
+                            Label("Microphone on", systemImage: "mic.fill").font(.caption.weight(.medium)).foregroundStyle(Theme.accent)
+                                .padding(.top, -12).padding(.bottom, 16)
                         }
-                        .padding(14).surface(corner: 18).contentShape(Rectangle())
+                        notices
+                        if model.messages.isEmpty {
+                            suggestions
+                        } else {
+                            if let start = model.startedAt {
+                                Text(ChatView.stamp(start)).font(.caption).foregroundStyle(Theme.muted).padding(.bottom, 14)
+                            }
+                            if settings.showTranscript || !presented {
+                                VStack(alignment: .leading, spacing: 22) {
+                                    ForEach(model.messages) { MessageBubble(message: $0) }
+                                }
+                            }
+                            followUps.padding(.top, 16)
+                        }
+                        if let action = model.pendingConfirmation {
+                            ConfirmationCard(action: action, confirm: model.confirm, cancel: model.cancel).padding(.top, 16)
+                        }
+                        Color.clear.frame(height: 1).id("bottom")
                     }
-                    .buttonStyle(.plain)
+                    .padding(.horizontal, 22)
+                    .padding(.bottom, 12)
+                }
+                .scrollIndicators(.hidden)
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: model.messages.count) { _, _ in withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("bottom") } }
+                .onChange(of: model.pendingConfirmation?.prompt) { _, _ in withAnimation { proxy.scrollTo("bottom") } }
+            }
+            controls.padding(.top, 8).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+            InputBar(text: $model.typed, focused: $focused, busy: model.state == .thinking || model.pendingConfirmation != nil) {
+                Task { await model.send() }
+            }
+            .padding(.top, 14).padding(.bottom, 10)
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(1)
+        }
+        .background { Theme.night.ignoresSafeArea() }
+        .environment(\.colorScheme, .dark)
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
+        .sheet(isPresented: $showVoiceSettings) {
+            NavigationStack {
+                VoiceSettingsView(talk: model)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showVoiceSettings = false } } }
+            }
+        }
+        .task {
+            model.voiceScreenOpen = true
+            permissionsOK = await model.voicePermissionsGranted()
+            if router.listenOnOpen {
+                router.listenOnOpen = false
+                if permissionsOK == true, model.availabilityMessage == nil { await model.startListening() }
+            }
+        }
+        .onAppear { model.voiceScreenOpen = true }
+        .onDisappear { Task { await model.voiceScreenClosed() } }
+    }
+
+    // MARK: Pieces
+
+    private var options: some View {
+        HStack(spacing: 0) {
+            Menu {
+                Toggle("Mute LYRA’s voice", isOn: $model.isMuted)
+                Toggle("Show transcript while talking", isOn: Binding(get: { settings.showTranscript }, set: { settings.showTranscript = $0 }))
+                Toggle("Hands-free follow-ups", isOn: Binding(get: { settings.handsFreeFollowUps }, set: { settings.handsFreeFollowUps = $0 }))
+                Button("Voice settings", systemImage: "slider.horizontal.3") { showVoiceSettings = true }
+                #if os(iOS)
+                if LYRACallClient.shared.isPaired {
+                    Button("Call LYRA on your Mac", systemImage: "phone") { LYRACallClient.shared.call() }
+                }
+                #endif
+                Divider()
+                Button("New conversation (forgets this one)", systemImage: "square.and.pencil", role: .destructive) {
+                    Task { await model.end(); model.voiceScreenOpen = true }
+                }
+                .disabled(model.messages.isEmpty)
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 19, weight: .regular)).frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Conversation options")
+            if presented {
+                HeaderIconButton(symbol: "xmark", label: "Close voice screen") {
+                    Task { await model.voiceScreenClosed() }
+                    router.voiceOpen = false
                 }
             }
-            Text("Conversations stay on this device and are forgotten when you start a new chat or close LYRA.")
-                .font(.caption).foregroundStyle(.secondary).padding(.top, 6)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.trailing, -10)
+    }
+
+    @ViewBuilder private var notices: some View {
+        if let why = model.availabilityMessage {
+            Label(why, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Theme.amber).padding(.bottom, 16)
+        }
+        if permissionsOK == false {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Microphone and speech recognition").font(.headline).foregroundStyle(Theme.ink)
+                Text("LYRA listens only while this screen shows the microphone is on, and speech is turned into text on this device. You can always type instead.")
+                    .font(.callout).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                Button("Allow microphone and speech") {
+                    Task { await model.requestVoicePermissions(); permissionsOK = await model.voicePermissionsGranted() }
+                }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent)
+            }
+            .padding(.leading, 14)
+            .overlay(alignment: .leading) { Rectangle().fill(Theme.accent).frame(width: 1) }
+            .padding(.bottom, 20)
+        }
+    }
+
+    private var suggestions: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Try asking").font(.caption).foregroundStyle(Theme.accent).padding(.bottom, 4)
+            ForEach(Array(ChatView.suggestions.enumerated()), id: \.offset) { i, s in
+                Button { Task { await model.send(s.text) } } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: s.symbol).font(.system(size: 16, weight: .light)).foregroundStyle(Theme.accent).frame(width: 22)
+                        Text(s.text).font(.callout).foregroundStyle(Theme.ink)
+                        Spacer()
+                        Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(Theme.muted)
+                    }
+                    .padding(.vertical, 13).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if i < ChatView.suggestions.count - 1 { Hairline().padding(.leading, 36) }
+            }
+            Text("Conversations stay on this device and are forgotten when you start a new one or close LYRA.")
+                .font(.caption).foregroundStyle(Theme.muted).padding(.top, 14)
+        }
+    }
+
+    @ViewBuilder private var followUps: some View {
+        if model.state == .idle, let last = model.messages.last, last.role == .lyra, model.pendingConfirmation == nil {
+            let next = ChatView.followUps(last.card)
+            if !next.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(next, id: \.self) { f in
+                            Button { Task { await model.send(f) } } label: {
+                                Text(f).font(.subheadline).foregroundStyle(Theme.ink)
+                                    .padding(.horizontal, 14).padding(.vertical, 9)
+                                    .overlay(Capsule().strokeBorder(Theme.cardBorder.opacity(2), lineWidth: 0.75))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Mute (microphone), end (champagne), keyboard: the reference's three controls.
+    private var controls: some View {
+        HStack {
+            GlassCircleButton(symbol: model.state == .listening ? "mic.slash" : model.state == .speaking ? "hand.raised" : "mic",
+                              label: model.state == .listening ? "Stop listening" : model.state == .speaking ? "Interrupt LYRA" : "Start talking",
+                              size: 60) { Task { await micTapped() } }
+                .disabled(model.state == .thinking || permissionsOK == false)
+            Spacer()
+            Button {
+                Task { live ? await model.stopVoice() : await micTapped() }
+            } label: {
+                Image(systemName: live ? "phone.down.fill" : "waveform")
+                    .font(.system(size: 26, weight: .regular))
+                    .foregroundStyle(Theme.night)
+                    .frame(width: 74, height: 74)
+                    .background(Theme.champagne, in: Circle())
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .buttonStyle(.plain)
+            .disabled(!live && (permissionsOK == false || model.availabilityMessage != nil))
+            .accessibilityLabel(live ? "End voice conversation" : "Talk to LYRA")
+            .sensoryFeedback(.impact(weight: .medium), trigger: live)
+            Spacer()
+            GlassCircleButton(symbol: "keyboard", label: focused ? "Hide keyboard" : "Type instead", size: 60) { focused.toggle() }
+        }
+        .padding(.horizontal, 44)
+    }
+
+    private func micTapped() async {
+        model.voiceScreenOpen = true          // this screen is showing (a closed voice cover may have cleared it)
+        if model.state == .idle, permissionsOK != true {
+            permissionsOK = await model.voicePermissionsGranted()
+            guard permissionsOK == true else { return }
+        }
+        await model.micTapped()
     }
 }
 
@@ -181,6 +327,8 @@ private struct ResponseCardView: View {
     }
 }
 
+/// One turn, as in the reference: a thin rule on the left, "You" or "LYRA" in champagne, then the words.
+/// LYRA's turns carry their live cards, an approved search link or career updates underneath.
 struct MessageBubble: View {
     var message: TalkModel.Message
     @Environment(AppRouter.self) private var router
@@ -189,30 +337,20 @@ struct MessageBubble: View {
 
     var body: some View {
         switch message.role {
-        case .user:
-            HStack {
-                Spacer(minLength: 56)
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text(message.text)
-                    Text(message.time.formatted(date: .omitted, time: .shortened)).font(.caption2).foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            }
+        case .user: turn("You") { Text(message.text).textSelection(.enabled) }
         case .lyra:
-            VStack(alignment: .leading, spacing: 10) {
-                if message.kind == .action { Badge(text: "Checked action", tint: Theme.teal) }
-                HStack(alignment: .top, spacing: 10) {
-                    OrbMark(size: 22, glow: false)
-                    Text(message.text).textSelection(.enabled)
-                }
-                if let card = message.card { ResponseCardView(card: card) }
+            turn("LYRA") {
+                if message.kind == .action { Badge(text: "Checked action", tint: Theme.accent) }
+                Text(message.text).textSelection(.enabled)
+                if let card = message.card { ResponseCardView(card: card).padding(.top, 4) }
                 if let link = message.link {
                     // Opened only by this tap; the search runs in Safari, not in LYRA.
                     Button { openURL(link) } label: {
                         Label("Open in Safari", systemImage: "safari").font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.night).padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(Theme.champagne, in: Capsule())
                     }
-                    .buttonStyle(.borderedProminent).tint(Theme.accent)
+                    .buttonStyle(.plain)
                     .accessibilityHint("Opens \(link.host() ?? "the page") in Safari")
                 }
                 if !message.updates.isEmpty {
@@ -222,18 +360,28 @@ struct MessageBubble: View {
                                 UpdateRow(item: item, isNew: false)
                             }
                             .buttonStyle(.plain)
-                            if i < message.updates.count - 1 { Divider().padding(.leading, 66) }
+                            if i < message.updates.count - 1 { Hairline().padding(.leading, 66) }
                         }
                     }
-                    .surface(raised: true)
+                    .surface()
                 }
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .surface()
         case .notice:
-            Label(message.text, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
+            Label(message.text, systemImage: "info.circle").font(.callout).foregroundStyle(Theme.muted)
         }
+    }
+
+    private func turn<C: View>(_ who: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(who).font(.subheadline).foregroundStyle(Theme.accent)
+            content()
+        }
+        .font(.system(size: 16.5))
+        .foregroundStyle(Theme.ink)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 18)
+        .overlay(alignment: .leading) { Rectangle().fill(Theme.muted.opacity(0.5)).frame(width: 1) }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -242,18 +390,30 @@ struct ConfirmationCard: View {
     var confirm: () -> Void
     var cancel: () -> Void
     var body: some View {
-        Card(title: action.kind == .clarification ? "Did you mean…" : "Confirm action", symbol: "hand.raised") {
-            Text(action.prompt).font(.callout)
-            Text("Nothing happens until you confirm. Searches open in Safari when you tap Open.").font(.caption).foregroundStyle(.secondary)
-            HStack {
-                Button(action.kind == .clarification ? "No" : "Cancel", role: .cancel, action: cancel).buttonStyle(.bordered)
-                Button(action.kind == .clarification ? "Yes" : "Confirm", action: confirm).buttonStyle(.borderedProminent)
+        VStack(alignment: .leading, spacing: 10) {
+            Label(action.kind == .clarification ? "Did you mean…" : "Confirm action", systemImage: "hand.raised")
+                .font(.headline).foregroundStyle(Theme.ink)
+            Text(action.prompt).font(.callout).foregroundStyle(Theme.ink)
+            Text("Nothing happens until you confirm. Searches open in Safari when you tap Open.").font(.caption).foregroundStyle(Theme.muted)
+            HStack(spacing: 10) {
+                Button(action: cancel) {
+                    Text(action.kind == .clarification ? "No" : "Cancel").font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 18).padding(.vertical, 9).background(Theme.control, in: Capsule())
+                }
+                Button(action: confirm) {
+                    Text(action.kind == .clarification ? "Yes" : "Confirm").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.night)
+                        .padding(.horizontal, 18).padding(.vertical, 9).background(Theme.champagne, in: Capsule())
+                }
             }
+            .buttonStyle(.plain)
+            .sensoryFeedback(.impact(weight: .light), trigger: action.prompt)
         }
+        .padding(16)
+        .surface()
     }
 }
 
-/// The design's message bar: “+” (suggestions), a rounded field with a microphone, and send.
+/// The reference's message field: a rounded outline, "Type a message to LYRA…", and a champagne send button.
 struct InputBar: View {
     @Binding var text: String
     var focused: FocusState<Bool>.Binding
@@ -267,36 +427,25 @@ struct InputBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            if !suggestions.isEmpty {
-                Menu {
-                    ForEach(suggestions, id: \.self) { s in Button(s) { suggest(s) } }
-                } label: {
-                    Image(systemName: "plus").font(.title3).frame(width: 44, height: 44).background(Theme.card, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(busy)
-                .accessibilityLabel("Suggestions")
+            TextField("", text: $text, prompt: Text("Type a message to LYRA…").foregroundStyle(Theme.muted), axis: .vertical)
+                .lineLimit(1...4)
+                .focused(focused)
+                .onSubmit(send)
+                .foregroundStyle(Theme.ink)
+                .padding(.leading, 20)
+                .padding(.vertical, 13)
+            Button(action: send) {
+                Image(systemName: "arrow.up").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.night)
+                    .frame(width: 32, height: 32)
+                    .background(Theme.champagne.opacity(empty || busy ? 0.55 : 1), in: Circle())
             }
-            HStack {
-                TextField("Message LYRA…", text: $text, axis: .vertical)
-                    .lineLimit(1...4)
-                    .focused(focused)
-                    .onSubmit(send)
-                if empty, let mic {
-                    Button(action: mic) { Image(systemName: "mic").font(.title3) }
-                        .buttonStyle(.plain).foregroundStyle(.secondary)
-                        .accessibilityLabel("Talk instead")
-                } else {
-                    Button(action: send) { Image(systemName: "arrow.up.circle.fill").font(.title2) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(empty || busy ? Color.secondary : Theme.accent)
-                        .disabled(empty || busy)
-                        .accessibilityLabel("Send")
-                }
-            }
-            .padding(.horizontal, 16).padding(.vertical, 11)
-            .background(Theme.card, in: Capsule())
+            .buttonStyle(.plain)
+            .disabled(empty || busy)
+            .padding(.trailing, 7)
+            .accessibilityLabel("Send")
         }
-        .padding(.horizontal).padding(.vertical, 8)
+        .background(Theme.night.opacity(0.001))
+        .overlay(RoundedRectangle(cornerRadius: 23, style: .continuous).strokeBorder(Theme.muted.opacity(0.45), lineWidth: 0.9))
+        .padding(.horizontal, 14)
     }
 }

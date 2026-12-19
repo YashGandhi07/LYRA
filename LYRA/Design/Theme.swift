@@ -1,53 +1,75 @@
 import LYRAKit
 import SwiftUI
 
-// The whole visual identity lives in this file, following the owner's design reference (kept privately):
-// graphite and obsidian backgrounds, midnight-navy surfaces, muted lavender accents with silver and teal
-// reflections, a realistic planet on Home, scenic landscapes in the briefing, and an iridescent glass orb that is
-// also the app icon and the launch mark. Screens only use the names below. Dark is the primary appearance; every
-// colour also has a light value (silver surfaces, navy text) for people who choose Light in Settings.
+// The whole visual identity lives in this file, following the owner's latest approved reference (kept privately,
+// "LYRA's Refined On-Device AI Experience", Dec 2026): warm obsidian black for Home and the Assistant, ivory for
+// Insights and You, champagne for accents and the voice waveform, forest green for data, serif titles, a thin
+// four-point star beside a widely tracked "LYRA", flat surfaces with hairline separators. No glows, no spheres,
+// no decorative gradients. Screens only use the names below.
+//
+// Each colour has a dark value (the obsidian screens) and a light value (the ivory screens). Which one a screen
+// gets is decided per tab in RootView, as in the reference, not by the system appearance.
 
 enum Theme {
-    static let accent = Color.adaptive(light: (0.42, 0.37, 0.78), dark: (0.70, 0.66, 0.98))        // muted lavender
-    static let accentSoft = Color.adaptive(light: (0.48, 0.43, 0.82), dark: (0.76, 0.73, 0.99))    // icons
-    static let accentDeep = Color.adaptive(light: (0.30, 0.26, 0.62), dark: (0.52, 0.47, 0.86))    // gradient end
-    static let violet = accentSoft
-    static let teal = Color.adaptive(light: (0.10, 0.52, 0.54), dark: (0.42, 0.82, 0.82))
-    static let silver = Color.adaptive(light: (0.45, 0.47, 0.55), dark: (0.80, 0.82, 0.88))
-    /// Used sparingly: a muted rose for the occasional highlight, never as a theme colour.
-    static let pink = Color.adaptive(light: (0.72, 0.42, 0.58), dark: (0.86, 0.66, 0.80))
-    static let amber = Color.adaptive(light: (0.70, 0.46, 0.10), dark: (0.96, 0.76, 0.46))
-    static let lavender = Color.adaptive(light: (0.88, 0.87, 0.97), dark: (0.21, 0.21, 0.33))       // selected fills
-    static let ink = Color.adaptive(light: (0.09, 0.10, 0.16), dark: (0.95, 0.95, 0.98))
-    static let background = Color.adaptive(light: (0.955, 0.958, 0.972), dark: (0.043, 0.045, 0.058))   // obsidian
-    static let backgroundLow = Color.adaptive(light: (0.925, 0.930, 0.950), dark: (0.022, 0.024, 0.032))
-    static let card = Color.adaptive(light: (1.0, 1.0, 1.0), dark: (0.078, 0.086, 0.118))           // midnight navy
-    static let cardRaised = Color.adaptive(light: (0.985, 0.985, 0.995), dark: (0.100, 0.110, 0.150))
-    static let cardBorder = Color.adaptive(light: (0.86, 0.87, 0.92), dark: (0.30, 0.32, 0.44))
-    static let iconWell = Color.adaptive(light: (0.92, 0.92, 0.98), dark: (0.15, 0.16, 0.23))
-    static let userBubble = Color.adaptive(light: (0.86, 0.85, 0.97), dark: (0.23, 0.22, 0.36))
-    static let urgent = Color.adaptive(light: (0.78, 0.26, 0.32), dark: (0.96, 0.52, 0.56))
-    static let positive = Color.adaptive(light: (0.12, 0.52, 0.42), dark: (0.46, 0.82, 0.68))
-    static let shadow = Color.adaptive(light: (0.25, 0.27, 0.40), dark: (0, 0, 0))
+    // Champagne: accents, the active tab, the waveform, the primary button.
+    static let accent = Color.adaptive(light: (0.478, 0.392, 0.282), dark: (0.722, 0.635, 0.514))      // #7A6448 / #B8A283
+    static let accentSoft = accent
+    static let champagne = Color(red: 0.675, green: 0.600, blue: 0.494)                                // #AC997E, both
+    static let accentDeep = champagne
+    static let violet = accent
+    // Forest green: charts, rings, the selected segment.
+    static let forest = Color.adaptive(light: (0.231, 0.290, 0.243), dark: (0.231, 0.290, 0.243))      // #3B4A3E
+    static let forestBar = Color.adaptive(light: (0.326, 0.380, 0.329), dark: (0.420, 0.490, 0.430))   // #536154
+    // Muted teal: the newest reference's charts, heatmap and completion ring.
+    static let teal = Color.adaptive(light: (0.251, 0.486, 0.404), dark: (0.400, 0.640, 0.560))       // #407C67
+    static let tealSoft = Color.adaptive(light: (0.808, 0.863, 0.820), dark: (0.180, 0.260, 0.230))   // #CEDCD1
+    /// Heatmap steps, empty to most focused.
+    static let heat: [Color] = [Color(red: 0.847, green: 0.886, blue: 0.843), Color(red: 0.616, green: 0.776, blue: 0.698),
+                                Color(red: 0.322, green: 0.576, blue: 0.490), Color(red: 0.204, green: 0.467, blue: 0.388)]
+    static let positive = Color.adaptive(light: (0.231, 0.290, 0.243), dark: (0.560, 0.647, 0.573))
+    static let silver = Color.adaptive(light: (0.557, 0.541, 0.514), dark: (0.631, 0.620, 0.596))      // warm grey
+    static let pink = accent
+    static let amber = Color.adaptive(light: (0.560, 0.430, 0.240), dark: (0.800, 0.690, 0.520))       // warnings
+    static let urgent = Color.adaptive(light: (0.620, 0.255, 0.204), dark: (0.851, 0.545, 0.478))      // errors only
+    // Text.
+    static let ink = Color.adaptive(light: (0.122, 0.118, 0.106), dark: (0.953, 0.941, 0.918))         // #1F1E1B / #F3F0EA
+    static let muted = Color.adaptive(light: (0.463, 0.451, 0.435), dark: (0.631, 0.620, 0.596))       // #76736F / #A19E98
+    // Grounds.
+    static let background = Color.adaptive(light: (0.969, 0.929, 0.886), dark: (0.063, 0.071, 0.063)) // #F7EDE2 / #101210
+    static let backgroundLow = background
+    static let card = Color.adaptive(light: (0.973, 0.957, 0.933), dark: (0.098, 0.102, 0.094))       // raised a step
+    static let cardRaised = card
+    static let control = Color.adaptive(light: (0.914, 0.875, 0.831), dark: (0.137, 0.141, 0.137))    // #E9DFD4 / #232423
+    /// The soft panel behind the cardholder on You.
+    static let panel = Color.adaptive(light: (0.941, 0.906, 0.863), dark: (0.098, 0.102, 0.094))      // #F0E7DC
+    static let cardBorder = Color.adaptive(light: (0.894, 0.871, 0.839), dark: (0.149, 0.153, 0.145))  // hairlines
+    static let lavender = control                                                                       // selected fills
+    static let iconWell = control
+    static let userBubble = control
+    static let shadow = Color.black
 
-    /// Always-dark graphite behind the voice screen, LYRA alarms and the Home planet.
-    static let night = Color(red: 0.050, green: 0.053, blue: 0.072)
-    static let nightLow = Color(red: 0.018, green: 0.020, blue: 0.028)
+    /// Always-black ground for the Assistant, calls and the launch screen.
+    static let night = Color(red: 0.063, green: 0.071, blue: 0.063)
+    static let nightLow = night
 
-    static let corner: CGFloat = 22
+    static let corner: CGFloat = 18
     static let spacing: CGFloat = 14
 
-    static var buttonGradient: LinearGradient {
-        LinearGradient(colors: [accent, accentDeep], startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-    /// Lavender to teal to silver: the orb's reflections, used for rings, charts and the wave.
-    static var iridescent: LinearGradient {
-        LinearGradient(colors: [accentSoft, teal, silver], startPoint: .leading, endPoint: .trailing)
-    }
-    static var waveGradient: LinearGradient { iridescent }
+    /// Kept for call sites: the primary fill is flat champagne, not a gradient.
+    static var buttonGradient: LinearGradient { LinearGradient(colors: [champagne, champagne], startPoint: .top, endPoint: .bottom) }
+    static var iridescent: LinearGradient { buttonGradient }
+    static var waveGradient: LinearGradient { buttonGradient }
 
-    /// Chart series colours: distinct in both appearances and readable on navy.
-    static let series: [Color] = [accent, teal, silver, amber, pink]
+    /// Chart series colours, from the reference's nutrition bar: forest, champagne, stone, then two quieter tones.
+    static let series: [Color] = [teal, champagne, Color(red: 0.812, green: 0.800, blue: 0.780), silver, amber]
+
+    // Type: serif for screen titles and the greeting, SF for everything else.
+    /// Serif at the reference's sizes, tied to a text style so it grows with Dynamic Type.
+    static func serif(_ size: CGFloat) -> Font {
+        let style: Font.TextStyle = size >= 30 ? .largeTitle : size >= 24 ? .title : size >= 20 ? .title2 : .title3
+        return .system(style, design: .serif, weight: .regular)
+    }
+    static let screenTitle = serif(34)
 }
 
 extension Color {
@@ -68,73 +90,65 @@ extension Color {
 
 // MARK: - Brand
 
-/// A short sound-wave line, used under the voice status.
-struct WaveShape: Shape {
-    var phase: Double = 0
-    var amplitude: Double = 1
+/// LYRA's four-point star: concave sides, the long arms vertical. The same shape is the wordmark's star, the app
+/// icon and the embroidered star on the membership card.
+struct LYRAStar: Shape {
+    /// How far the sides curve in: 0 is a diamond, 1 meets in the centre.
+    var pinch: CGFloat = 0.78
     func path(in r: CGRect) -> Path {
-        var p = Path()
-        let steps = 60
-        for i in 0...steps {
-            let x = Double(i) / Double(steps)
-            let env = sin(Double.pi * x)
-            let y = r.midY - sin(x * .pi * 4 + phase) * env * r.height * 0.42 * amplitude
-            let pt = CGPoint(x: r.minX + x * r.width, y: y)
-            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        let c = CGPoint(x: r.midX, y: r.midY)
+        let top = CGPoint(x: c.x, y: r.minY), bottom = CGPoint(x: c.x, y: r.maxY)
+        let left = CGPoint(x: c.x - r.width * 0.36, y: c.y), right = CGPoint(x: c.x + r.width * 0.36, y: c.y)
+        func ctrl(_ a: CGPoint, _ b: CGPoint) -> CGPoint {
+            let m = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+            return CGPoint(x: m.x + (c.x - m.x) * pinch, y: m.y + (c.y - m.y) * pinch)
         }
+        var p = Path()
+        p.move(to: top)
+        p.addQuadCurve(to: right, control: ctrl(top, right))
+        p.addQuadCurve(to: bottom, control: ctrl(right, bottom))
+        p.addQuadCurve(to: left, control: ctrl(bottom, left))
+        p.addQuadCurve(to: top, control: ctrl(left, top))
+        p.closeSubpath()
         return p
     }
 }
 
-struct LYRAWave: View {
-    var width: CGFloat = 64
+/// The star alone, in the current foreground colour.
+struct LYRAStarMark: View {
+    var size: CGFloat = 22
     var body: some View {
-        WaveShape()
-            .stroke(Theme.iridescent, style: StrokeStyle(lineWidth: max(width / 90, 1.5), lineCap: .round))
-            .frame(width: width, height: width * 0.16)
-            .opacity(0.8)
-            .accessibilityHidden(true)
+        LYRAStar().frame(width: size * 0.9, height: size).accessibilityHidden(true)
     }
 }
 
-/// The still orb image: LYRA's mark, the same sphere as the app icon.
+/// Kept for existing call sites.
 struct OrbMark: View {
     var size: CGFloat = 28
-    var glow = true
-    var body: some View {
-        Image("Orb").resizable().interpolation(.high).scaledToFit()
-            .frame(width: size, height: size)
-            .shadow(color: Theme.accent.opacity(glow ? 0.45 : 0), radius: size * 0.3)
-            .accessibilityHidden(true)
-    }
-}
-
-/// Kept for existing call sites: the brand mark is the orb.
-struct LYRASparkle: View {
-    var size: CGFloat = 20
-    var body: some View { OrbMark(size: size) }
+    var glow = false
+    var body: some View { LYRAStarMark(size: size).foregroundStyle(Theme.accent) }
 }
 
 struct LYRAMark: View {
     var size: CGFloat = 56
-    var body: some View { OrbMark(size: size) }
+    var body: some View { LYRAStarMark(size: size) }
 }
 
-/// The orb beside a light, softly tracked "LYRA".
+/// The star beside a light, widely tracked "LYRA", as in the reference's top-left corner.
 struct LYRAWordmark: View {
     var size: CGFloat = 17
     var stacked = false
     var body: some View {
         Group {
             if stacked {
-                VStack(spacing: size * 0.5) {
-                    OrbMark(size: size * 4)
-                    Text("LYRA").font(.system(size: size, weight: .light)).tracking(size * 0.3)
+                VStack(spacing: size * 0.9) {
+                    LYRAStarMark(size: size * 3.2)
+                    Text("LYRA").font(.system(size: size, weight: .light)).tracking(size * 0.55)
                 }
             } else {
-                HStack(spacing: size * 0.45) {
-                    OrbMark(size: size * 1.25, glow: false)
-                    Text("LYRA").font(.system(size: size, weight: .medium)).tracking(size * 0.24)
+                HStack(spacing: size * 0.7) {
+                    LYRAStarMark(size: size * 1.45)
+                    Text("LYRA").font(.system(size: size, weight: .light)).tracking(size * 0.55)
                 }
             }
         }
@@ -143,10 +157,42 @@ struct LYRAWordmark: View {
     }
 }
 
+/// The screen header from the reference: wordmark on the left, one action on the right.
+struct LYRAHeaderBar<Trailing: View>: View {
+    @ViewBuilder var trailing: Trailing
+    var body: some View {
+        HStack {
+            LYRAWordmark().foregroundStyle(Theme.ink)
+            Spacer()
+            trailing.foregroundStyle(Theme.ink)
+        }
+        .frame(height: 44)
+    }
+}
+
+/// A plain header icon button (bell, ellipsis, calendar, gear).
+struct HeaderIconButton: View {
+    var symbol: String
+    var label: String
+    var dot = false
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 19, weight: .light))
+                .frame(width: 44, height: 44)
+                .overlay(alignment: .topTrailing) {
+                    if dot { Circle().fill(Theme.accent).frame(width: 7, height: 7).offset(x: -9, y: 10) }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
 // MARK: - Surfaces
 
-/// A navy card with an optional header row. `action` adds a chevron; the whole card is then a button target
-/// in the caller.
+/// A flat card with an optional header row.
 struct Card<Content: View>: View {
     var title: String?
     var symbol: String?
@@ -158,11 +204,11 @@ struct Card<Content: View>: View {
         VStack(alignment: .leading, spacing: 10) {
             if let title {
                 HStack(spacing: 8) {
-                    if let symbol { Image(systemName: symbol).foregroundStyle(Theme.accentSoft).accessibilityHidden(true) }
+                    if let symbol { Image(systemName: symbol).foregroundStyle(Theme.accent).accessibilityHidden(true) }
                     Text(title).font(.headline).foregroundStyle(Theme.ink)
                     Spacer()
                     if let badge { Badge(text: badge) }
-                    if chevron { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
+                    if chevron { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted) }
                 }
             }
             content
@@ -173,23 +219,15 @@ struct Card<Content: View>: View {
     }
 }
 
-/// Midnight-navy glass: a faint top highlight and a hairline border that catches light like the orb's rim.
+/// A flat surface one step off the ground, with a hairline edge. No gradient, no glow.
 struct Surface: ViewModifier {
     var raised = false
     var corner: CGFloat = Theme.corner
-    @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         content
-            .background {
-                shape.fill(raised ? Theme.cardRaised : Theme.card)
-                    .overlay(shape.fill(LinearGradient(colors: [Color.white.opacity(scheme == .dark ? 0.045 : 0.6), .clear],
-                                                       startPoint: .top, endPoint: .center)))
-            }
-            .overlay(shape.strokeBorder(LinearGradient(colors: [Theme.cardBorder.opacity(scheme == .dark ? 0.55 : 1),
-                                                                Theme.cardBorder.opacity(scheme == .dark ? 0.12 : 0.5)],
-                                                       startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.7))
-            .shadow(color: Theme.shadow.opacity(scheme == .dark ? 0.45 : 0.08), radius: raised ? 16 : 10, y: raised ? 8 : 4)
+            .background(shape.fill(Theme.card))
+            .overlay(shape.strokeBorder(Theme.cardBorder, lineWidth: 0.75))
     }
 }
 
@@ -199,19 +237,23 @@ extension View {
     }
 }
 
-/// Rounded square holding a symbol.
+/// A full-width hairline, as between the reference's sections.
+struct Hairline: View {
+    var body: some View { Rectangle().fill(Theme.cardBorder).frame(height: 0.75).accessibilityHidden(true) }
+}
+
+/// A line-weight symbol, as the reference draws its icons. `filled` keeps the old champagne well for call sites.
 struct IconWell: View {
     var symbol: String
     var size: CGFloat = 44
     var filled = false
-    var tint: Color = Theme.accentSoft
+    var tint: Color = Theme.accent
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: size * 0.42, weight: .regular))
-            .foregroundStyle(filled ? .white : tint)
+            .font(.system(size: size * 0.46, weight: .light))
+            .foregroundStyle(filled ? Theme.night : tint)
             .frame(width: size, height: size)
-            .background(filled ? AnyShapeStyle(Theme.buttonGradient) : AnyShapeStyle(tint.opacity(0.14)),
-                        in: RoundedRectangle(cornerRadius: size * 0.30, style: .continuous))
+            .background { if filled { Circle().fill(Theme.champagne) } }
             .accessibilityHidden(true)
     }
 }
@@ -219,49 +261,46 @@ struct IconWell: View {
 /// Small capsule label, e.g. "Sample data", "Needs Shortcuts" or an urgency.
 struct Badge: View {
     var text: String
-    var tint: Color = .secondary
+    var tint: Color = Theme.muted
     var filled = false
     var body: some View {
         Text(text).font(.caption2.weight(.semibold))
             .padding(.horizontal, 8).padding(.vertical, 3)
-            .foregroundStyle(filled ? .white : tint)
-            .background(filled ? AnyShapeStyle(Theme.accentDeep) : AnyShapeStyle(tint.opacity(0.14)), in: Capsule())
+            .foregroundStyle(filled ? Theme.night : tint)
+            .background(filled ? AnyShapeStyle(Theme.champagne) : AnyShapeStyle(tint.opacity(0.14)), in: Capsule())
             .accessibilityLabel(text)
     }
 }
 
-/// Segmented pill bar (Today / 7D / 30D / 90D, Sentinel's filters).
+/// The reference's segmented control (Week / Month / Year): a stone track, the selected segment in forest green.
 struct PillPicker<T: Hashable & Identifiable>: View {
     var options: [T]
     var title: (T) -> String
     @Binding var selection: T
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             ForEach(options) { o in
-                Button { withAnimation(.snappy(duration: 0.25)) { selection = o } } label: {
-                    Text(title(o)).font(.subheadline.weight(selection == o ? .semibold : .regular))
+                Button { withAnimation(.snappy(duration: 0.22)) { selection = o } } label: {
+                    Text(title(o)).font(.subheadline)
                         .lineLimit(1).minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                        .foregroundStyle(selection == o ? Theme.ink : Theme.ink.opacity(0.65))
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .foregroundStyle(selection == o ? Color(red: 0.95, green: 0.93, blue: 0.89) : Theme.ink)
                         .background {
-                            if selection == o {
-                                Capsule().fill(Theme.lavender)
-                                    .overlay(Capsule().strokeBorder(Theme.accentSoft.opacity(0.45), lineWidth: 0.7))
-                            }
+                            if selection == o { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.forest) }
                         }
-                        .contentShape(Capsule())
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selection == o ? .isSelected : [])
             }
         }
-        .padding(4)
-        .surface(corner: 24)
+        .padding(2)
+        .background(Theme.control, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .sensoryFeedback(.selection, trigger: selection)
     }
 }
 
-/// Full-width lavender button ("Get Started").
+/// Full-width champagne button ("Get Started").
 struct PrimaryButton: View {
     var title: String
     var chevron = true
@@ -275,32 +314,30 @@ struct PrimaryButton: View {
             }
             .overlay(alignment: .trailing) { if chevron { Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).padding(.trailing, 18) } }
             .padding(.vertical, 15)
-            .foregroundStyle(.white)
-            .background(Theme.buttonGradient, in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.7))
-            .shadow(color: Theme.accent.opacity(0.30), radius: 14, y: 6)
+            .foregroundStyle(Theme.night)
+            .background(Theme.champagne, in: Capsule())
         }
         .buttonStyle(.plain)
     }
 }
 
-/// A round glass button for toolbars on dark imagery.
+/// A round control on the dark screens (mute, keyboard): graphite circle, light line icon.
 struct GlassCircleButton: View {
     var symbol: String
     var label: String
     var dot = false
     var dark = true
+    var size: CGFloat = 44
     var action: () -> Void
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(dark ? Color.white.opacity(0.92) : Theme.ink)
-                .frame(width: 44, height: 44)
-                .background(dark ? AnyShapeStyle(Color.white.opacity(0.08)) : AnyShapeStyle(.ultraThinMaterial), in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(dark ? 0.14 : 0.6), lineWidth: 0.7))
+                .font(.system(size: size * 0.36, weight: .light))
+                .foregroundStyle(Theme.ink)
+                .frame(width: size, height: size)
+                .background(Theme.control, in: Circle())
                 .overlay(alignment: .topTrailing) {
-                    if dot { Circle().fill(Theme.accentSoft).frame(width: 9, height: 9).offset(x: -6, y: 6) }
+                    if dot { Circle().fill(Theme.accent).frame(width: 8, height: 8).offset(x: -size * 0.12, y: size * 0.12) }
                 }
         }
         .buttonStyle(.plain)
@@ -308,55 +345,43 @@ struct GlassCircleButton: View {
     }
 }
 
-/// The page background: graphite, with faint lavender and teal light. Static: no animation.
+/// The page ground: flat obsidian or ivory, whichever the screen's appearance is.
 struct ScreenBackground: ViewModifier {
     func body(content: Content) -> some View {
         content
             .scrollContentBackground(.hidden)
-            .background { CreamBackground().ignoresSafeArea() }
+            .background { Theme.background.ignoresSafeArea() }
     }
 }
 
-/// Named for its history; it is now the graphite page background.
+/// Kept for call sites: the flat page ground.
 struct CreamBackground: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(colors: [Theme.background, Theme.backgroundLow], startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [Theme.accent.opacity(0.10), .clear], center: .topTrailing, startRadius: 0, endRadius: 420)
-            RadialGradient(colors: [Theme.teal.opacity(0.05), .clear], center: .bottomLeading, startRadius: 0, endRadius: 420)
-        }
-    }
+    var body: some View { Theme.background }
 }
 
-/// The always-dark graphite behind the voice screen and the answered alarm, with a soft lavender glow.
+/// Kept for call sites: the flat black ground of the Assistant and calls.
 struct NightBackground: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(colors: [Theme.night, Theme.nightLow], startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [Color(red: 0.42, green: 0.40, blue: 0.75).opacity(0.28), .clear],
-                           center: .center, startRadius: 0, endRadius: 380)
-        }
-    }
+    var body: some View { Theme.night }
 }
 
 extension View {
     func screenBackground() -> some View { modifier(ScreenBackground()) }
 
-    /// Inline navigation with the orb wordmark in the centre.
+    /// Inline navigation with the wordmark in the centre (pushed and presented pages).
     func lyraHeader() -> some View {
         self
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar { ToolbarItem(placement: .principal) { LYRAWordmark().foregroundStyle(Theme.ink) } }
+            .toolbar { ToolbarItem(placement: .principal) { LYRAWordmark(size: 15).foregroundStyle(Theme.ink) } }
     }
 
-    /// A screen title: large title with an optional subtitle.
+    /// A screen title: the reference's serif title with an optional subtitle.
     func titled(_ title: String, subtitle: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.largeTitle.weight(.bold)).foregroundStyle(Theme.ink)
-                if let subtitle { Text(subtitle).font(.subheadline).foregroundStyle(.secondary) }
+                Text(title).font(Theme.screenTitle).foregroundStyle(Theme.ink)
+                if let subtitle { Text(subtitle).font(.subheadline).foregroundStyle(Theme.muted) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             self
@@ -364,110 +389,88 @@ extension View {
     }
 }
 
-// MARK: - Planet sky (Home)
+// MARK: - City photograph (Home, Daily Briefing)
 
-/// Home's backdrop: deep space with a planet whose lit edge follows the time of day: a warm dawn glow, a cool
-/// daylight blue, a violet dusk or a silver night. Static: drawn once per phase, no animation.
-struct SkyView: View {
-    var phase: DayPhase
-
-    private var tint: (glow: Color, base: Color, rotation: Double) {
-        switch phase {
-        case .dawn: (Color(red: 1.0, green: 0.72, blue: 0.50), Color(red: 0.10, green: 0.09, blue: 0.16), -8)
-        case .day: (Color(red: 0.55, green: 0.72, blue: 1.0), Color(red: 0.07, green: 0.10, blue: 0.18), 0)
-        case .dusk: (Color(red: 0.80, green: 0.55, blue: 0.95), Color(red: 0.10, green: 0.07, blue: 0.17), 8)
-        case .night: (Color(red: 0.70, green: 0.74, blue: 1.0), Color(red: 0.03, green: 0.035, blue: 0.055), 0)
-        }
-    }
-
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width, h = geo.size.height
-            ZStack(alignment: .topLeading) {
-                LinearGradient(colors: [tint.base, Theme.night], startPoint: .top, endPoint: .bottom)
-                Canvas { ctx, size in
-                    for i in 0..<60 {
-                        let x = Double((i * 73 + 11) % 100) / 100 * size.width
-                        let y = Double((i * 37 + 5) % 70) / 100 * size.height
-                        let r = 0.4 + Double(i % 4) * 0.25
-                        ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r * 2, height: r * 2)),
-                                 with: .color(.white.opacity(0.18 + Double(i % 5) * 0.08)))
-                    }
-                }
-                RadialGradient(colors: [tint.glow.opacity(0.22), .clear], center: UnitPoint(x: 0.55, y: 0.45),
-                               startRadius: 0, endRadius: w * 0.8)
-                Image("Planet").resizable().interpolation(.high).scaledToFit()
-                    .frame(width: w * 1.15)
-                    .colorMultiply(tint.glow.mix(with: .white, by: 0.55))
-                    .rotationEffect(.degrees(tint.rotation))
-                    .offset(x: w * 0.28, y: -h * 0.04)
-            }
-            .frame(width: w, height: h)
-            .clipped()
-        }
-        .overlay {
-            LinearGradient(stops: [.init(color: .clear, location: 0.55),
-                                   .init(color: Theme.background.opacity(0.6), location: 0.82),
-                                   .init(color: Theme.background, location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-        }
-        .accessibilityHidden(true)
-    }
-
-    /// Text on the planet is always light.
-    var prefersLightText: Bool { true }
-}
-
-// MARK: - Landscapes (Daily Briefing)
-
-/// A scenic header for the time of day: sunrise, daylight, sunset or night mountains.
-struct LandscapeView: View {
-    var phase: DayPhase
-    var name: String {
-        switch phase { case .dawn: "Landscape-sunrise"; case .day: "Landscape-day"; case .dusk: "Landscape-sunset"; case .night: "Landscape-night" }
-    }
+/// The Toronto skyline photograph, graded for the time of day: cool and soft in the morning, clear in the
+/// afternoon, the photograph's own gold at sunset, dark blue at night. One photograph, four grades (until separate
+/// photographs for each time of day are licensed). Static: it changes only when the time of day does.
+struct CityPhoto: View {
+    var phase: DayPhase = .dusk
     var body: some View {
         // The image fills whatever frame the caller gives, without its own width pushing the layout wider.
         Color.clear
-            .overlay { Image(name).resizable().interpolation(.high).scaledToFill() }
             .overlay {
-                LinearGradient(stops: [.init(color: .black.opacity(0.25), location: 0), .init(color: .clear, location: 0.35),
-                                       .init(color: Theme.background.opacity(0.7), location: 0.85),
-                                       .init(color: Theme.background, location: 1)],
-                               startPoint: .top, endPoint: .bottom)
+                Image("Toronto").resizable().interpolation(.high).scaledToFill()
+                    .colorMultiply(grade.tint)
+                    .saturation(grade.saturation)
+                    .brightness(grade.brightness)
             }
+            .overlay { if phase == .night { LinearGradient(colors: [Color(red: 0.02, green: 0.04, blue: 0.10).opacity(0.55), .clear], startPoint: .top, endPoint: .bottom) } }
             .clipped()
-            .accessibilityHidden(true)
+            .animation(.easeInOut(duration: 0.8), value: phase)
+            .accessibilityLabel("Toronto skyline, \(phase.label)")
+    }
+
+    private var grade: (tint: Color, saturation: Double, brightness: Double) {
+        switch phase {
+        case .dawn: (Color(red: 0.96, green: 0.93, blue: 0.98), 0.85, 0.03)
+        case .day: (Color(red: 0.93, green: 0.97, blue: 1.0), 0.9, 0.06)
+        case .dusk: (.white, 1.0, 0)
+        case .night: (Color(red: 0.55, green: 0.62, blue: 0.85), 0.7, -0.22)
+        }
     }
 }
 
-// MARK: - Voice orb
+extension DayPhase {
+    var label: String { switch self { case .dawn: "morning"; case .day: "afternoon"; case .dusk: "evening"; case .night: "night" } }
+}
 
-/// The voice orb: the iridescent sphere, alive only while something is happening. Listening: it swells with the
-/// real microphone level. Speaking: it pulses with each spoken word. Thinking: it turns slowly with a shimmer.
-/// Idle, muted, with Reduce Motion, or when the app isn't active it is completely still, so it costs nothing.
-struct VoiceOrb: View {
+/// Kept for the briefing page: the city photograph with a fade into the page.
+struct LandscapeView: View {
+    var phase: DayPhase
+    var body: some View {
+        CityPhoto(phase: phase)
+            .overlay {
+                LinearGradient(stops: [.init(color: .clear, location: 0.55), .init(color: Theme.background, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+    }
+}
+
+// MARK: - Voice waveform
+
+/// The reference's horizontal champagne waveform: dozens of fine lines that fold over one another like silk.
+/// It moves only while something is happening and follows the real sound: the microphone level while listening,
+/// and while LYRA speaks, the loudness of Nicole's audio at the moment it is played (or, with Apple's voice, a
+/// pulse at each spoken word). Idle, muted, with Reduce Motion, in Low Power Mode or when the app isn't active it
+/// is drawn once and stays still, so it costs nothing.
+struct VoiceWave: View {
     var state: OrbState
-    var level: Float                // 0…1, from the microphone while listening
-    var lastWord: Date? = nil       // when LYRA last started a word (speaking)
+    var level: Float                       // 0…1, the microphone while listening
+    var lastWord: Date? = nil              // when Apple's voice last started a word (speaking)
+    var speechLevel: (() -> Float?)? = nil // Nicole's playback loudness, polled each frame while speaking
     var size: CGFloat = 240
     var label: String? = nil
+    var lines = 36
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
 
     enum OrbState: Equatable { case idle, listening, thinking, speaking, muted }
 
-    private var animating: Bool { !reduceMotion && phase == .active && state != .idle && state != .muted }
+    private var animating: Bool {
+        !reduceMotion && phase == .active && state != .idle && state != .muted && !ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
 
-    /// How "energetic" the orb is right now, 0…1.
+    /// How much the waveform swells right now, 0…1.
     func energy(at now: Date) -> Double {
         switch state {
-        case .listening: min(Double(level) * 1.8, 1)
+        case .listening: return min(Double(level) * 1.8, 1)
         case .speaking:
-            0.25 + 0.75 * exp(-max(lastWord.map { now.timeIntervalSince($0) } ?? 1, 0) * 5)
-        case .thinking: 0.3
-        case .idle, .muted: 0
+            if let l = speechLevel?() { return min(Double(l) * 2.2, 1) }
+            return 0.25 + 0.75 * exp(-max(lastWord.map { now.timeIntervalSince($0) } ?? 1, 0) * 5)
+        case .thinking: return 0.2
+        case .idle, .muted: return 0
         }
     }
 
@@ -475,36 +478,48 @@ struct VoiceOrb: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animating)) { context in
             let t = animating ? context.date.timeIntervalSinceReferenceDate : 0
             let e = animating ? energy(at: context.date) : 0
-            let spin = state == .thinking ? 40.0 : 14.0
-            ZStack {
-                // Halo: lavender and teal light that breathes with the voice.
-                Circle()
-                    .fill(RadialGradient(colors: [Theme.accent.opacity(0.35 + e * 0.3), Color(red: 0.42, green: 0.82, blue: 0.82).opacity(0.10), .clear],
-                                         center: .center, startRadius: size * 0.30, endRadius: size * (0.62 + e * 0.12)))
-                    .frame(width: size * 1.5, height: size * 1.5)
-                // A thin iridescent ring that turns while thinking.
-                Circle()
-                    .strokeBorder(AngularGradient(colors: [Theme.accentSoft, Color(red: 0.42, green: 0.82, blue: 0.82), .white.opacity(0.7), Theme.accentSoft],
-                                                  center: .center, angle: .degrees(t * spin * 2)),
-                                  lineWidth: 1.2)
-                    .frame(width: size * 1.04, height: size * 1.04)
-                    .opacity(state == .idle || state == .muted ? 0.25 : 0.65)
-                Image("Orb").resizable().interpolation(.high).scaledToFit()
-                    .frame(width: size, height: size)
-                    .hueRotation(.degrees(sin(t * 0.7) * 14 + e * 12))
-                    .rotationEffect(.degrees(t * spin))
-                    .scaleEffect(1 + e * 0.07 + (animating ? sin(t * 1.6) * 0.008 : 0))
-                    .saturation(state == .muted ? 0.3 : 1)
-                    .opacity(state == .muted ? 0.6 : 1)
-                    .shadow(color: Theme.accent.opacity(0.45), radius: size * 0.12)
-                if let label {
-                    Text(label).font(.system(size: size * 0.13, weight: .light)).tracking(size * 0.02).foregroundStyle(.white.opacity(0.92))
+            Canvas { ctx, sz in
+                for i in 0..<lines {
+                    let f = Double(i) / Double(max(lines - 1, 1))
+                    ctx.stroke(Self.strand(in: sz, fraction: f, time: t, energy: e, still: state == .muted),
+                               with: .linearGradient(Self.gradient, startPoint: .zero, endPoint: CGPoint(x: sz.width, y: 0)),
+                               lineWidth: max(0.5, sz.height / 260))
                 }
             }
-            .frame(width: size, height: size)
+            .overlay { if let label { Text(label).font(Theme.serif(size * 0.12)).foregroundStyle(Theme.ink) } }
         }
+        .frame(height: size * 0.5)
+        .opacity(state == .muted ? 0.45 : 1)
         .accessibilityElement()
         .accessibilityLabel(Self.label(state))
+    }
+
+    static let gradient = Gradient(stops: [
+        .init(color: Color(red: 0.79, green: 0.71, blue: 0.58).opacity(0.25), location: 0),
+        .init(color: Color(red: 0.86, green: 0.78, blue: 0.64), location: 0.45),
+        .init(color: Color(red: 0.72, green: 0.64, blue: 0.51), location: 0.8),
+        .init(color: Color(red: 0.72, green: 0.64, blue: 0.51).opacity(0.35), location: 1),
+    ])
+
+    /// One strand. At rest the strands make the reference's shape: low on the left, rising to a crest near the
+    /// right, the strands crossing over one another mid-way like a twisted ribbon. `energy` deepens the fold and
+    /// `time` slides it along.
+    static func strand(in size: CGSize, fraction f: Double, time: Double, energy: Double, still: Bool) -> Path {
+        let w = Double(size.width), h = Double(size.height)
+        let steps = 72
+        let drift = still ? 0 : time * (0.9 + energy * 1.6)
+        let swell = 0.10 + energy * 0.14
+        var p = Path()
+        for s in 0...steps {
+            let x = Double(s) / Double(steps)
+            let base = 0.74 - 0.50 * sin(Double.pi * x / 1.6)                                  // low left, crest near 0.8
+            let twist = (f - 0.5) * 0.80 * sin(Double.pi * (x - 0.55) / 1.1) * (1 - 0.45 * x)     // strands cross mid-way
+            let fold = sin(2 * Double.pi * (x * 0.8 + f * 0.1) + drift) * swell * (0.3 + 0.7 * sin(Double.pi * x))
+            let y = (base + twist + fold) * h
+            let pt = CGPoint(x: x * w, y: y)
+            s == 0 ? p.move(to: pt) : p.addLine(to: pt)
+        }
+        return p
     }
 
     static func label(_ s: OrbState) -> String {
@@ -518,51 +533,13 @@ struct VoiceOrb: View {
     }
 }
 
-/// The glowing ribbon under the orb and on alarm screens. Moves with the orb's state; still at rest.
-struct VoiceRibbon: View {
-    var active: Bool
-    var amplitude: Double = 0.7
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var phase
-
+/// A compact waveform for small places (the briefing's play row, the "thinking" line).
+struct LYRAWave: View {
+    var width: CGFloat = 64
+    var active = false
     var body: some View {
-        let animating = active && !reduceMotion && phase == .active
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animating)) { context in
-            let t = animating ? context.date.timeIntervalSinceReferenceDate : 0
-            Canvas { ctx, sz in
-                for layer in 0..<3 {
-                    ctx.opacity = 0.6 - Double(layer) * 0.15
-                    ctx.fill(Self.ribbon(in: sz, layer: layer, time: t, amplitude: amplitude),
-                             with: .linearGradient(Self.gradient, startPoint: .zero, endPoint: CGPoint(x: sz.width, y: 0)))
-                }
-            }
-            .blur(radius: 1.5)
-        }
-        .accessibilityHidden(true)
-    }
-
-    static let gradient = Gradient(colors: [Color(red: 0.62, green: 0.58, blue: 0.95).opacity(0.0), Color(red: 0.72, green: 0.68, blue: 0.98),
-                                            Color(red: 0.42, green: 0.82, blue: 0.82), Color(red: 0.80, green: 0.82, blue: 0.90).opacity(0.0)])
-
-    /// One band of the ribbon: a sine wave, thin at both ends, whose height follows `amplitude`.
-    static func ribbon(in size: CGSize, layer: Int, time: Double, amplitude: Double) -> Path {
-        let l = Double(layer), w = Double(size.width), h = Double(size.height), mid = h / 2
-        let steps = 80
-        var upper: [CGPoint] = [], lower: [CGPoint] = []
-        upper.reserveCapacity(steps + 1); lower.reserveCapacity(steps + 1)
-        for i in 0...steps {
-            let x = Double(i) / Double(steps)
-            let envelope = sin(Double.pi * x)
-            let phase = x * Double.pi * 2.5 + time * (1.4 + l * 0.4) + l * 0.9
-            let y = mid - sin(phase) * envelope * h * 0.22 * amplitude
-            let thickness = envelope * h * (0.03 + 0.02 * (2 - l)) * (0.6 + amplitude * 0.5)
-            upper.append(CGPoint(x: x * w, y: y - thickness))
-            lower.append(CGPoint(x: x * w, y: y + thickness))
-        }
-        var p = Path()
-        p.addLines(upper)
-        for pt in lower.reversed() { p.addLine(to: pt) }
-        p.closeSubpath()
-        return p
+        VoiceWave(state: active ? .thinking : .idle, level: 0, size: width, lines: 14)
+            .frame(width: width)
+            .accessibilityHidden(true)
     }
 }

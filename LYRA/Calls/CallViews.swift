@@ -268,7 +268,7 @@ struct LiveCallView: View {
     var body: some View {
         VStack(spacing: 28) {
             Spacer()
-            VoiceOrb(state: client.lyraSpeaking ? .speaking : (client.state == .active ? .listening : .thinking),
+            VoiceWave(state: client.lyraSpeaking ? .speaking : (client.state == .active ? .listening : .thinking),
                      level: client.lyraSpeaking ? 0.6 : 0.2, lastWord: client.lyraSpeaking ? Date() : nil, size: 220)
             VStack(spacing: 6) {
                 Text("LYRA").font(.title.weight(.semibold)).foregroundStyle(.white)
@@ -281,7 +281,7 @@ struct LiveCallView: View {
                 CallButton(symbol: client.isMuted ? "mic.slash.fill" : "mic.fill", label: client.isMuted ? "Unmute" : "Mute", tint: .white.opacity(0.14)) {
                     client.isMuted.toggle()
                 }
-                CallButton(symbol: "phone.down.fill", label: "End", tint: Theme.urgent) { client.hangUp() }
+                CallButton(symbol: "phone.down.fill", label: "End", tint: Theme.champagne) { client.hangUp() }
                 CallButton(symbol: "hand.raised.fill", label: "Interrupt", tint: .white.opacity(0.14)) { client.interrupt() }
                     .disabled(!client.lyraSpeaking)
             }
@@ -299,7 +299,8 @@ private struct CallButton: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 8) {
-                Image(systemName: symbol).font(.title2).foregroundStyle(.white).frame(width: 68, height: 68).background(tint, in: Circle())
+                Image(systemName: symbol).font(.title2).foregroundStyle(tint == Theme.champagne ? Theme.night : .white)
+                    .frame(width: 68, height: 68).background(tint, in: Circle())
                 Text(label).font(.caption).foregroundStyle(.white.opacity(0.8))
             }
         }

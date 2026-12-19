@@ -4,9 +4,11 @@ import Foundation
 // there isn't enough data to calculate it honestly, so the UI shows an empty state instead of an invented value.
 
 public enum InsightRange: String, CaseIterable, Identifiable, Sendable {
-    case today = "Today", week = "7D", month = "30D", quarter = "90D"
+    case today = "Today", week = "7D", month = "30D", quarter = "90D", year = "1Y"
     public var id: String { rawValue }
-    public var days: Int { switch self { case .today: 1; case .week: 7; case .month: 30; case .quarter: 90 } }
+    public var days: Int { switch self { case .today: 1; case .week: 7; case .month: 30; case .quarter: 90; case .year: 365 } }
+    /// The reference's segment titles. Rolling periods ending today, not calendar weeks or months.
+    public var title: String { switch self { case .today: "Today"; case .week: "Week"; case .month: "Month"; case .quarter: "Quarter"; case .year: "Year" } }
 
     /// From the start of the first day up to `now`. 7D is today plus the six days before it.
     public func interval(now: Date, calendar: Calendar) -> DateInterval {
@@ -23,7 +25,7 @@ public enum InsightRange: String, CaseIterable, Identifiable, Sendable {
     }
 
     public var comparisonLabel: String {
-        switch self { case .today: "vs. yesterday"; case .week: "vs. previous 7 days"; case .month: "vs. previous 30 days"; case .quarter: "vs. previous 90 days" }
+        switch self { case .today: "vs. yesterday"; case .week: "vs. previous 7 days"; case .month: "vs. previous 30 days"; case .quarter: "vs. previous 90 days"; case .year: "vs. previous 365 days" }
     }
 }
 
@@ -144,12 +146,13 @@ public struct ProductivityReport: Sendable, Equatable {
         buckets = Self.buckets(for: range, records: inRange, interval: interval, calendar: calendar)
     }
 
-    /// Today: 3-hour blocks. 7D and 30D: days. 90D: weeks.
+    /// Today: 3-hour blocks. 7D and 30D: days. 90D: weeks. 1Y: months (the first and last may be partial).
     static func buckets(for range: InsightRange, records: [ActivityRecord], interval: DateInterval, calendar: Calendar) -> [Bucket] {
         let (component, step): (Calendar.Component, Int) = switch range {
         case .today: (.hour, 3)
         case .week, .month: (.day, 1)
         case .quarter: (.day, 7)
+        case .year: (.month, 1)
         }
         var result: [Bucket] = []
         var start = interval.start

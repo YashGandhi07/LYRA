@@ -48,7 +48,7 @@ struct MembershipView: View {
                 }
             }
         }
-        .background(CardPalette.graphite.ignoresSafeArea())
+        .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Membership")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -95,7 +95,7 @@ struct MembershipView: View {
                 // The cards behind, as in a wallet: depth only, not separate cards.
                 ForEach([2, 1], id: \.self) { i in
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(LinearGradient(colors: [Color(white: 0.16), Color(white: 0.09)], startPoint: .top, endPoint: .bottom))
+                        .fill(Color(white: 0.12))
                         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(.white.opacity(0.06), lineWidth: 0.8))
                         .aspectRatio(1.586, contentMode: .fit)
                         .scaleEffect(1 - CGFloat(i) * 0.05)
@@ -107,14 +107,14 @@ struct MembershipView: View {
             .padding(.horizontal, 22).padding(.top, 26)
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("\(m.tier.title) card").font(.headline).foregroundStyle(.white)
+                    Text("\(m.tier.title) card").font(.headline).foregroundStyle(Theme.ink)
                     Text("Digital · LYR-•••-\(m.id.raw.suffix(1))\(store.locked ? " · Locked" : "")")
-                        .font(.caption).foregroundStyle(.white.opacity(0.6))
+                        .font(.caption).foregroundStyle(Theme.muted)
                 }
                 Spacer()
                 HStack(spacing: 5) {
-                    Capsule().fill(.white.opacity(flipped ? 0.35 : 0.95)).frame(width: flipped ? 6 : 16, height: 5)
-                    Capsule().fill(.white.opacity(flipped ? 0.95 : 0.35)).frame(width: flipped ? 16 : 6, height: 5)
+                    Capsule().fill(Theme.ink.opacity(flipped ? 0.3 : 0.9)).frame(width: flipped ? 6 : 16, height: 5)
+                    Capsule().fill(Theme.ink.opacity(flipped ? 0.9 : 0.3)).frame(width: flipped ? 16 : 6, height: 5)
                 }
                 .animation(.spring(response: 0.4), value: flipped)
                 .accessibilityLabel(flipped ? "Back of card" : "Front of card")
@@ -135,11 +135,8 @@ struct MembershipView: View {
                 .padding(.horizontal, 22).padding(.top, 26)
             if let p = store.problem { Text(p).font(.footnote).foregroundStyle(Theme.amber).padding(.horizontal) }
             Text("Your membership card is created on this device. It has your name, a membership number made just for you, and the date you joined. It is not a payment card.")
-                .font(.callout).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center).padding(.horizontal, 28)
-            Button { creating = true } label: {
-                Label("Create your membership", systemImage: "sparkles").frame(maxWidth: .infinity).padding(.vertical, 6)
-            }
-            .buttonStyle(.borderedProminent).tint(CardPalette.bronze).padding(.horizontal, 28)
+                .font(.callout).foregroundStyle(Theme.muted).multilineTextAlignment(.center).padding(.horizontal, 28)
+            PrimaryButton(title: "Create your membership", chevron: false) { creating = true }.padding(.horizontal, 28)
         }
         .padding(.bottom, 40)
     }

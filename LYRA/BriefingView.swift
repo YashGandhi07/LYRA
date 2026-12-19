@@ -87,43 +87,41 @@ struct BriefingView: View {
     // MARK: Sections
 
     private var header: some View {
-        ZStack(alignment: .bottomLeading) {
-            LandscapeView(phase: phase).frame(height: 340).frame(maxWidth: .infinity)
-                .overlay(alignment: .top) { CloudLayer(cover: weather.current?.condition.cloudCover ?? 0).frame(height: 220) }
+        VStack(alignment: .leading, spacing: 0) {
+            CityPhoto().frame(height: 230).frame(maxWidth: .infinity)
+                .overlay(alignment: .top) { CloudLayer(cover: weather.current?.condition.cloudCover ?? 0).frame(height: 160) }
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Text(model.kind == .evening ? "Evening Review" : "Daily Briefing").font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.accentSoft)
+                        .foregroundStyle(Theme.accent)
                     if model.isSimulated { Badge(text: "Sample data", tint: Theme.amber) }
                 }
-                Text(DayPhase.greeting(hour: AppClock.hour(), name: settings.displayName) + ".")
-                    .font(.system(size: 30, weight: .semibold)).foregroundStyle(.white)
+                Text(DayPhase.greeting(hour: AppClock.hour(), name: settings.displayName))
+                    .font(Theme.serif(31)).foregroundStyle(Theme.ink)
                     .lineLimit(2).minimumScaleFactor(0.7)
-                Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide))).font(.callout).foregroundStyle(.white.opacity(0.75))
+                Text(Date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year())).font(.callout).foregroundStyle(Theme.muted)
                 playButton.padding(.top, 10)
             }
-            .shadow(color: .black.opacity(0.4), radius: 8, y: 1)
-            .padding(.horizontal)
+            .padding(.horizontal, 22)
+            .padding(.top, 18)
             .padding(.bottom, 14)
         }
-        .environment(\.colorScheme, .dark)
     }
 
     private var playButton: some View {
         Button { Task { await model.speak(settings: settings) } } label: {
             HStack(spacing: 12) {
-                Image(systemName: model.isSpeaking ? "stop.fill" : "play.fill").font(.callout).foregroundStyle(.white)
+                Image(systemName: model.isSpeaking ? "stop.fill" : "play.fill").font(.callout).foregroundStyle(Theme.night)
                     .frame(width: 40, height: 40)
-                    .background(Theme.buttonGradient, in: Circle())
+                    .background(Color(red: 0.96, green: 0.94, blue: 0.91), in: Circle())
                 VStack(alignment: .leading, spacing: 1) {
                     Text(model.isSpeaking ? "Playing…" : "Listen to your briefing").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                     Text(estimate).font(.caption).foregroundStyle(.white.opacity(0.7))
                 }
-                VoiceRibbon(active: model.isSpeaking, amplitude: 0.8).frame(width: 70, height: 30).opacity(model.isSpeaking ? 1 : 0.4)
+                LYRAWave(width: 70, active: model.isSpeaking).opacity(model.isSpeaking ? 1 : 0.4)
             }
             .padding(.leading, 6).padding(.trailing, 14).padding(.vertical, 6)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.7))
+            .background(Theme.control, in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(model.isSpeaking ? "Stop briefing" : "Play briefing")

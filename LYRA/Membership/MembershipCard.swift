@@ -2,8 +2,8 @@ import CoreImage.CIFilterBuiltins
 import LYRAKit
 import SwiftUI
 
-// The LYRA membership card: original artwork (black leather grain, a LYRA star-and-L jacquard monogram, stitching,
-// champagne and bronze metal). Everything is drawn once: nothing animates while the card is idle. Dragging tilts it
+// The LYRA membership card, as in the owner's reference: black pebbled leather, a stitched edge, champagne metal
+// lettering and an embroidered LYRA star. Everything is drawn once: nothing animates while the card is idle. Dragging tilts it
 // in 3D with lighting that follows the tilt; a tap or a long swipe flips it.
 
 enum CardPalette {
@@ -30,10 +30,10 @@ private struct LeatherSurface: View {
             var seed: UInt64 = 0x4C59_5241                          // "LYRA"
             func rnd() -> Double { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Double(seed >> 11) / Double(1 << 53) }
             // Pebbled grain: many tiny soft cells, light and dark.
-            for _ in 0..<Int(size.width * size.height / 14) {
+            for _ in 0..<Int(size.width * size.height / 9) {
                 let r = 0.6 + rnd() * 1.6
                 let p = CGRect(x: rnd() * size.width, y: rnd() * size.height, width: r * 1.4, height: r)
-                ctx.fill(Path(ellipseIn: p), with: .color(rnd() > 0.5 ? .white.opacity(0.025) : .black.opacity(0.18)))
+                ctx.fill(Path(ellipseIn: p), with: .color(rnd() > 0.5 ? .white.opacity(0.035) : .black.opacity(0.22)))
             }
             guard monogram else { return }
             // Jacquard lattice: diamonds, with a four-point star (Lyra, the constellation) and an L alternating.
@@ -91,115 +91,92 @@ struct StarMark: Shape {
     func path(in r: CGRect) -> Path { LeatherSurface.star(at: CGPoint(x: r.midX, y: r.midY), radius: min(r.width, r.height) / 2) }
 }
 
-/// Woven jacquard: a tan twill ground with an original LYRA motif (four-point star and L) set on the diagonal in
-/// brown thread. Drawn once with a fixed layout.
-struct JacquardSurface: View {
-    static let ground = Color(red: 0.69, green: 0.58, blue: 0.45)
-    static let thread = Color(red: 0.36, green: 0.22, blue: 0.13)
-
-    var body: some View {
-        Canvas(rendersAsynchronously: true) { ctx, size in
-            ctx.fill(Path(CGRect(origin: .zero, size: size)),
-                     with: .linearGradient(Gradient(colors: [Self.ground, Self.ground.opacity(0.92), Color(red: 0.60, green: 0.49, blue: 0.37)]),
-                                           startPoint: .zero, endPoint: CGPoint(x: size.width, y: size.height)))
-            // Twill weave: fine diagonal ribs, light and dark.
-            var weave = Path()
-            for x in stride(from: -size.height, through: size.width, by: 2.2) {
-                weave.move(to: CGPoint(x: x, y: size.height)); weave.addLine(to: CGPoint(x: x + size.height * 0.45, y: 0))
-            }
-            ctx.stroke(weave, with: .color(.black.opacity(0.10)), lineWidth: 0.7)
-            var cross = Path()
-            for y in stride(from: 0, through: size.height, by: 2.6) { cross.move(to: CGPoint(x: 0, y: y)); cross.addLine(to: CGPoint(x: size.width, y: y)) }
-            ctx.stroke(cross, with: .color(.white.opacity(0.06)), lineWidth: 0.5)
-            // Motif on the diagonal, in raised brown thread.
-            ctx.translateBy(x: size.width / 2, y: size.height / 2)
-            ctx.rotate(by: .degrees(-18))
-            let step: CGFloat = 30, span = max(size.width, size.height) * 1.3
-            var row = 0
-            for y in stride(from: -span / 2, through: span / 2, by: step * 0.78) {
-                var col = 0
-                for x in stride(from: -span / 2 + (row % 2 == 0 ? 0 : step / 2), through: span / 2, by: step) {
-                    let c = CGPoint(x: x, y: y)
-                    if (row + col) % 2 == 0 {
-                        let star = StarMark().path(in: CGRect(x: c.x - 8, y: c.y - 8, width: 16, height: 16))
-                        ctx.fill(star.offsetBy(dx: 0.6, dy: 0.8), with: .color(.black.opacity(0.18)))
-                        ctx.fill(star, with: .color(Self.thread.opacity(0.85)))
-                    } else {
-                        var l = Path()
-                        l.move(to: CGPoint(x: c.x - 3.5, y: c.y - 8)); l.addLine(to: CGPoint(x: c.x - 3.5, y: c.y + 7))
-                        l.addLine(to: CGPoint(x: c.x + 6, y: c.y + 7))
-                        ctx.stroke(l.offsetBy(dx: 0.6, dy: 0.8), with: .color(.black.opacity(0.18)), style: StrokeStyle(lineWidth: 3.2, lineCap: .square))
-                        ctx.stroke(l, with: .color(Self.thread.opacity(0.85)), style: StrokeStyle(lineWidth: 3.2, lineCap: .square))
-                    }
-                    col += 1
-                }
-                row += 1
-            }
-        }
-    }
-}
-
-/// A stitched seam across the card, as on a leather card holder.
-private struct Seam: View {
-    var body: some View {
-        ZStack {
-            Rectangle().fill(.black.opacity(0.55)).frame(height: 1.6).offset(y: 0.8)
-            Rectangle().fill(.white.opacity(0.08)).frame(height: 0.6).offset(y: -0.6)
-            Line().stroke(CardPalette.champagne.opacity(0.45), style: StrokeStyle(lineWidth: 0.9, lineCap: .round, dash: [5, 3.5])).frame(height: 1).offset(y: -5)
-        }
-    }
-    struct Line: Shape { func path(in r: CGRect) -> Path { var p = Path(); p.move(to: CGPoint(x: 10, y: r.midY)); p.addLine(to: CGPoint(x: r.maxX - 10, y: r.midY)); return p } }
-}
-
+/// The front, as in the reference: black pebbled leather with a stitched edge, "LYRA" in champagne metal, a large
+/// embroidered star, and "Member" over the cardholder's name. The membership number lives on the back.
 struct CardFront: View {
     let membership: Membership
     let revealed: Bool
     var body: some View {
         GeometryReader { g in
-            let corner = g.size.width * 0.055, w = g.size.width, split = g.size.height * 0.46
-            ZStack(alignment: .top) {
-                JacquardSurface()
-                // Smooth black calfskin over the top of the card, with a stitched edge.
+            let corner = g.size.width * 0.055, w = g.size.width, h = g.size.height
+            ZStack(alignment: .topLeading) {
                 LeatherSurface(monogram: false)
-                    .frame(height: split)
-                    .overlay(alignment: .bottom) { Seam() }
-                    .shadow(color: .black.opacity(0.55), radius: 3, y: 2)
                 Stitching(corner: corner)
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .center) {
-                        Text(membership.tier.edition.uppercased()).font(.system(size: w * 0.026, weight: .medium)).tracking(1.6)
-                            .foregroundStyle(CardPalette.champagne.opacity(0.9))
-                            .padding(.horizontal, 8).padding(.vertical, 4)
-                            .overlay(Capsule().stroke(CardPalette.bronze.opacity(0.6), lineWidth: 0.7))
-                        Spacer()
-                        Text(revealed ? membership.id.description : "LYR-•••••-•••••-\(membership.id.raw.suffix(1))")
-                            .font(.system(size: w * 0.026, weight: .medium, design: .monospaced))
-                            .foregroundStyle(CardPalette.champagne.opacity(0.7))
-                    }
-                    Spacer(minLength: 0)
-                    Text(membership.name.uppercased()).font(.system(size: w * 0.043, weight: .regular, design: .serif)).tracking(1.8)
-                        .foregroundStyle(CardPalette.champagne).lineLimit(1).minimumScaleFactor(0.6)
-                    Text("MEMBER SINCE \(membership.createdAt.formatted(.dateTime.month(.abbreviated).year()).uppercased())")
-                        .font(.system(size: w * 0.024, weight: .medium)).tracking(1.4).foregroundStyle(CardPalette.bronze)
-                        .padding(.top, 3)
+                EmbroideredStar()
+                    .frame(width: w * 0.62, height: h * 1.02)
+                    .rotationEffect(.degrees(-12))
+                    .position(x: w * 0.72, y: h * 0.50)
+                Text("LYRA").font(.system(size: w * 0.072, weight: .regular, design: .serif)).tracking(w * 0.05)
+                    .foregroundStyle(CardPalette.metal)
+                    .shadow(color: .black.opacity(0.8), radius: 0, x: 0.6, y: 1.2)
+                    .shadow(color: .white.opacity(0.18), radius: 0, x: -0.3, y: -0.5)
+                    .padding(.leading, w * 0.10).padding(.top, h * 0.15)
+                VStack(alignment: .leading, spacing: h * 0.025) {
+                    Text("Member").font(.system(size: w * 0.032, weight: .regular)).foregroundStyle(CardPalette.champagne.opacity(0.78))
+                    Text(membership.name.uppercased()).font(.system(size: w * 0.038, weight: .medium)).tracking(w * 0.006)
+                        .foregroundStyle(CardPalette.champagne.opacity(0.95)).lineLimit(1).minimumScaleFactor(0.6)
                 }
-                .padding(.horizontal, w * 0.07).padding(.top, w * 0.06)
-                .frame(height: split - 10)
-                // Metal wordmark set into the jacquard, like a hallmark plate.
-                Text("LYRA").font(.system(size: w * 0.12, weight: .regular, design: .serif)).tracking(w * 0.018)
-                    .foregroundStyle(LinearGradient(colors: [Color(red: 0.97, green: 0.92, blue: 0.80), CardPalette.champagne, CardPalette.bronze, Color(red: 0.96, green: 0.90, blue: 0.76)],
-                                                    startPoint: .top, endPoint: .bottom))
-                    .shadow(color: Color(red: 0.16, green: 0.09, blue: 0.04).opacity(0.95), radius: 0, x: 0.8, y: 1.6)
-                    .shadow(color: .black.opacity(0.5), radius: 3, y: 2)
-                    .shadow(color: .white.opacity(0.35), radius: 0, x: -0.4, y: -0.6)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    .padding(.top, split)
+                .padding(.leading, w * 0.10)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .padding(.bottom, h * 0.14)
             }
             .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).stroke(
-                LinearGradient(colors: [.white.opacity(0.18), .clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                LinearGradient(colors: [.white.opacity(0.16), .clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
         }
         .aspectRatio(1.586, contentMode: .fit)
+    }
+}
+
+/// LYRA's star embroidered in champagne thread: each arm is two satin-stitched halves whose stitches run at
+/// different angles, so the light catches them differently, with a raised edge and a shadow on the leather.
+/// Drawn once (fixed layout); nothing animates.
+struct EmbroideredStar: View {
+    var body: some View {
+        Canvas(rendersAsynchronously: true) { ctx, size in
+            let rect = CGRect(origin: .zero, size: size)
+            let star = LYRAStar(pinch: 0.86).path(in: rect)
+            let c = CGPoint(x: rect.midX, y: rect.midY)
+            // Raised shadow on the leather.
+            ctx.fill(star.offsetBy(dx: 1.5, dy: 2.5), with: .color(.black.opacity(0.6)))
+            let tips = [CGPoint(x: c.x, y: rect.minY), CGPoint(x: c.x + rect.width * 0.36, y: c.y),
+                        CGPoint(x: c.x, y: rect.maxY), CGPoint(x: c.x - rect.width * 0.36, y: c.y)]
+            let tones: [Double] = [0.92, 0.62, 0.78, 0.50, 0.70, 0.45, 0.85, 0.58]
+            for (i, tip) in tips.enumerated() {
+                let next = tips[(i + 1) % 4], prev = tips[(i + 3) % 4]
+                for (k, side) in [prev, next].enumerated() {
+                    // A wedge from the centre to the tip, bounded by the star itself.
+                    var wedge = Path()
+                    wedge.move(to: c); wedge.addLine(to: tip)
+                    wedge.addLine(to: CGPoint(x: (tip.x + side.x) / 2 + (side.x - c.x) * 0.2, y: (tip.y + side.y) / 2 + (side.y - c.y) * 0.2))
+                    wedge.closeSubpath()
+                    var layer = ctx
+                    layer.clip(to: star)
+                    layer.clip(to: wedge)
+                    let tone = tones[i * 2 + k]
+                    layer.fill(Path(rect), with: .color(Color(red: 0.62 * tone + 0.16, green: 0.53 * tone + 0.14, blue: 0.40 * tone + 0.10)))
+                    // Satin stitches: fine parallel threads, alternately light and dark.
+                    let angle = atan2(tip.y - c.y, tip.x - c.x) + (k == 0 ? 0.55 : -0.55)
+                    let dx = cos(angle + .pi / 2), dy = sin(angle + .pi / 2)
+                    let span = max(size.width, size.height) * 1.5
+                    var light = Path(), dark = Path()
+                    var n = 0
+                    for t in stride(from: -span, through: span, by: 1.6) {
+                        let o = CGPoint(x: c.x + dx * t, y: c.y + dy * t)
+                        let a = CGPoint(x: o.x - cos(angle) * span, y: o.y - sin(angle) * span)
+                        let b = CGPoint(x: o.x + cos(angle) * span, y: o.y + sin(angle) * span)
+                        if n % 2 == 0 { light.move(to: a); light.addLine(to: b) } else { dark.move(to: a); dark.addLine(to: b) }
+                        n += 1
+                    }
+                    layer.stroke(light, with: .color(.white.opacity(0.16)), lineWidth: 0.7)
+                    layer.stroke(dark, with: .color(.black.opacity(0.22)), lineWidth: 0.7)
+                }
+            }
+            // Raised couched edge.
+            ctx.stroke(star, with: .color(Color(red: 0.36, green: 0.29, blue: 0.21)), lineWidth: 1.6)
+            ctx.stroke(star.offsetBy(dx: -0.5, dy: -0.6), with: .color(.white.opacity(0.12)), lineWidth: 0.6)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -211,12 +188,10 @@ struct CardBack: View {
             let corner = g.size.width * 0.055
             ZStack {
                 LeatherSurface(monogram: false)
-                VStack(spacing: 0) {
-                    JacquardSurface().frame(height: g.size.height * 0.2)
-                        .overlay(alignment: .top) { Seam() }.overlay(alignment: .bottom) { Seam().rotationEffect(.degrees(180)) }
-                        .padding(.top, g.size.height * 0.12)
-                    Spacer()
-                }
+                Text("LYRA").font(.system(size: g.size.width * 0.05, weight: .regular, design: .serif)).tracking(g.size.width * 0.035)
+                    .foregroundStyle(CardPalette.metal)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.leading, g.size.width * 0.075).padding(.top, g.size.height * 0.13)
                 Stitching(corner: corner)
                 HStack(alignment: .bottom, spacing: g.size.width * 0.05) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -350,5 +325,30 @@ struct MembershipCardView: View {
     private func flip() {
         withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.6, dampingFraction: 0.82)) { flipped.toggle() }
         flipCount += 1
+    }
+}
+
+/// Before a membership exists: the same leather, star and lettering, inviting the user to create their card.
+/// No name or number is shown until the user creates it.
+struct CardPlaceholder: View {
+    var name: String
+    var body: some View {
+        GeometryReader { g in
+            let corner = g.size.width * 0.055, w = g.size.width, h = g.size.height
+            ZStack(alignment: .topLeading) {
+                LeatherSurface(monogram: false)
+                Stitching(corner: corner)
+                EmbroideredStar().frame(width: w * 0.62, height: h * 1.02).rotationEffect(.degrees(-12)).position(x: w * 0.72, y: h * 0.50)
+                Text("LYRA").font(.system(size: w * 0.072, weight: .regular, design: .serif)).tracking(w * 0.05)
+                    .foregroundStyle(CardPalette.metal).padding(.leading, w * 0.10).padding(.top, h * 0.15)
+                VStack(alignment: .leading, spacing: h * 0.025) {
+                    Text("Create your card").font(.system(size: w * 0.038, weight: .medium)).foregroundStyle(CardPalette.champagne)
+                    Text(name.isEmpty ? "Tap to begin" : "For \(name)").font(.system(size: w * 0.032)).foregroundStyle(CardPalette.champagne.opacity(0.7))
+                }
+                .padding(.leading, w * 0.10).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, h * 0.14)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        }
+        .aspectRatio(1.586, contentMode: .fit)
     }
 }

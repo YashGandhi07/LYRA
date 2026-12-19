@@ -53,6 +53,10 @@ final class TalkModel {
     private var confirmationContinuation: CheckedContinuation<ConfirmationDecision, Never>?
     private var conversation: VoiceConversation?
     private let mute = MuteFlag()
+    private var nicole: NicoleSpeaker?
+
+    /// The loudness of LYRA's voice as it is played (Nicole only), for the waveform. nil otherwise.
+    func speechLevel() -> Float? { state == .speaking ? nicole?.playbackLevel() : nil }
     private let settings: AppSettings
 
     init(settings: AppSettings = .shared) { self.settings = settings }
@@ -72,6 +76,7 @@ final class TalkModel {
         })
         let session = DialogueSession(responder: OnDeviceConversation(), pipeline: pipeline, executor: AppExecution.executor())
         let inner = settings.makeSpeaker()
+        nicole = inner
         inner.onWord = { [weak self] in self?.lastWord = Date() }
         let speaker = MutableSpeaker(inner: inner, muted: mute)
         let listener = OnDeviceListener(permissions: SystemPermissions(), endpointer: SilenceEndpointer()) { [weak self] level in
@@ -167,11 +172,19 @@ final class TalkModel {
         if let c = conversation { state = await c.state }
     }
 
+    /// The Assistant's end button: stops listening and speaking now, keeps the conversation on screen.
+    func stopVoice() async {
+        await conversation?.release()
+        await conversation?.interrupt()
+        if let c = conversation { state = await c.state }
+        level = 0
+    }
+
     /// Ends the conversation and wipes its memory and the on-screen log.
     func end() async {
         voiceScreenOpen = false
         await conversation?.end()
-        conversation = nil
+        conversation = nil; nicole = nil
         messages = []; state = .idle; level = 0; startedAt = nil
         resolveConfirmation(.declined)
     }

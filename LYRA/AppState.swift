@@ -76,6 +76,8 @@ final class AppSettings {
     var showSenderInAlerts: Bool { didSet { d.set(showSenderInAlerts, forKey: "showSender") } }
     var ringForUrgentCareerNews: Bool { didSet { d.set(ringForUrgentCareerNews, forKey: "ringUrgent") } }
     var speakingStyle: SpeakingStyle { didSet { d.set(speakingStyle.rawValue, forKey: "speakingStyle") } }
+    /// The user has answered the one-time "add your name" offer (saved a name or chose Not now). Never asked again.
+    var nameAsked: Bool { didSet { d.set(nameAsked, forKey: "nameAsked") } }
 
     init() {
         // Onboarding is shown only on a real first run; a lost flag is recovered from other preferences.
@@ -92,17 +94,29 @@ final class AppSettings {
         showSenderInAlerts = d.bool(forKey: "showSender")
         ringForUrgentCareerNews = d.bool(forKey: "ringUrgent")
         speakingStyle = SpeakingStyle(rawValue: d.string(forKey: "speakingStyle") ?? "") ?? .conversational
+        nameAsked = d.bool(forKey: "nameAsked")
     }
 
     /// Finishes the first-run welcome: the optional name and the completed flag are stored together.
     func completeOnboarding(name: String) {
         Onboarding.complete(name: name, in: d)
         preferredName = Onboarding.storedName(d)
+        nameAsked = true
         onboardingComplete = true
     }
 
-    /// The name for greetings, cleaned up.
-    var displayName: String { UserName.normalized(preferredName) }
+    /// The name for greetings: the saved name, or else the first name on the membership card.
+    var displayName: String { Greeting.name(saved: preferredName, membershipName: MembershipStore.shared.membership?.name) }
+
+    /// Home's one-time offer: shown only while no name is known and the user hasn't answered it.
+    var shouldOfferName: Bool { Greeting.shouldOfferName(resolved: displayName, alreadyAsked: nameAsked) }
+
+    /// Saves the name from Home's offer (or records "Not now" with an empty name).
+    func answerNameOffer(_ name: String) {
+        let n = UserName.normalized(name)
+        if !n.isEmpty { preferredName = n }
+        nameAsked = true
+    }
 
     /// A speaker with the chosen voice, speed and speaking style: Nicole when she can say the whole reply,
     /// otherwise the chosen Apple voice for all of it.
@@ -136,7 +150,7 @@ final class AppSettings {
 
     /// Clears every stored preference (Settings → Privacy → Reset LYRA).
     func resetAll() {
-        for key in ["onboardingComplete", "preferredName", "voiceIdentifier", "speechRate", "appearance", "handsFree",
+        for key in ["onboardingComplete", "preferredName", "voiceIdentifier", "speechRate", "appearance", "handsFree", "nameAsked",
                     "showTranscript", "quietStart", "quietEnd", "maxAlerts", "showSender", "ringUrgent", "speakingStyle"] { d.removeObject(forKey: key) }
         let fresh = AppSettings()
         onboardingComplete = fresh.onboardingComplete; preferredName = fresh.preferredName; voiceIdentifier = nil
@@ -153,11 +167,11 @@ extension UserDefaults: @retroactive PreferenceStore {}
 /// The hour that picks Home's sky, the greeting and morning vs evening briefing.
 enum AppClock {
     /// Debug builds accept `-debugHour 8` so screenshots can show each sky; release builds always use the clock.
-    static func hour() -> Int {
+    static func hour(at date: Date = Date()) -> Int {
         #if DEBUG
         let d = UserDefaults.standard
         if d.object(forKey: "debugHour") != nil, (0..<24).contains(d.integer(forKey: "debugHour")) { return d.integer(forKey: "debugHour") }
         #endif
-        return Calendar.current.component(.hour, from: Date())
+        return Calendar.current.component(.hour, from: date)
     }
 }

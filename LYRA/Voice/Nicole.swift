@@ -279,7 +279,8 @@ final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
         lastUsedNicole = true; lastNote = nil
         Task { @MainActor in self.onWord?() }
         return await withCheckedContinuation { c in
-            lock.withLock { finish = c }
+            player.stop()                 // restart the player's clock at this reply's first sample (before `finish` is set)
+            lock.withLock { pending = 0; finish = c; envelope = [] }
             schedule(first)
             player.play()
             firstAudio = ContinuousClock.now - t0
@@ -299,11 +300,36 @@ final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
     }
 
     private var pending = 0, allScheduled = false
+
+    // Loudness of the reply as it is heard: one RMS value per 20 ms of audio, appended as each piece is
+    // scheduled, read back at the player's current sample position. Drives the waveform only; costs one pass
+    // over samples that were already rendered.
+    private static let window = 480                                 // 20 ms at 24 kHz
+    private var envelope: [Float] = []
+
+    /// How loud Nicole is at this moment, 0…1; nil when she isn't the one speaking (Apple's voice, or silence).
+    func playbackLevel() -> Float? {
+        guard lastUsedNicole, player.isPlaying, let node = player.lastRenderTime, node.isSampleTimeValid,
+              let t = player.playerTime(forNodeTime: node), t.sampleTime >= 0 else { return nil }
+        let i = Int(t.sampleTime) / Self.window
+        return lock.withLock { i < envelope.count ? envelope[i] : 0 }
+    }
+
+    static func envelope(of samples: [Float], window: Int = window) -> [Float] {
+        stride(from: 0, to: samples.count, by: window).map { start in
+            let end = min(start + window, samples.count)
+            var sum: Float = 0
+            for i in start..<end { sum += samples[i] * samples[i] }
+            return min(1, (sum / Float(end - start)).squareRoot() * 4)      // speech RMS sits near 0.05–0.25
+        }
+    }
     /// Time from speak() to the first sound, for measurements.
     private(set) var firstAudio: Duration?
 
     private func schedule(_ samples: [Float]) {
         let pad = samples + [Float](repeating: 0, count: 2_400)       // 0.1 s between pieces
+        let env = Self.envelope(of: pad)
+        lock.withLock { envelope += env }
         guard let buf = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: AVAudioFrameCount(pad.count)) else { return }
         buf.frameLength = AVAudioFrameCount(pad.count)
         pad.withUnsafeBufferPointer { buf.floatChannelData![0].update(from: $0.baseAddress!, count: pad.count) }

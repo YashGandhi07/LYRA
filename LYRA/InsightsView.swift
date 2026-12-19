@@ -29,8 +29,8 @@ final class InsightsModel {
         let cal = Calendar.current, now = Date()
         // Real data only. The one exception is the labelled debug screenshot mode, which uses the sample day.
         let source: any PersonalDataSource = activity.isSample ? SampleData(day: now, calendar: cal) : EventKitSource()
-        // Events for the current and previous 90 days, so every range and its comparison come from one read.
-        let span = DateInterval(start: InsightRange.quarter.previousInterval(now: now, calendar: cal).start, end: now)
+        // Events for the current and previous year, so every range and its comparison come from one read.
+        let span = DateInterval(start: InsightRange.year.previousInterval(now: now, calendar: cal).start, end: now)
         do { events = try await source.events(in: span); calendarConnected = true } catch { events = []; calendarConnected = false }
         do { reminders = try await source.reminders(); remindersConnected = true } catch { reminders = []; remindersConnected = false }
         rebuild()
@@ -49,6 +49,8 @@ final class InsightsModel {
 struct InsightsView: View {
     @State private var model = InsightsModel()
     @State private var recording = false
+    @State private var nutritionOpen = false
+    @State private var recentOpen = false
     @Environment(SentinelFeed.self) private var feed
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
@@ -56,47 +58,52 @@ struct InsightsView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 8) {
-                                Text("Insights").font(.largeTitle.weight(.bold)).foregroundStyle(Theme.ink)
-                                if model.activity.isSample { Badge(text: "Sample data", tint: Theme.amber) }
-                            }
-                            Text("What you've done, from what LYRA can actually see.").font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        GlassCircleButton(symbol: "plus", label: "Record activity") { recording = true }
+                VStack(alignment: .leading, spacing: 0) {
+                    LYRAHeaderBar {
+                        HeaderIconButton(symbol: "plus", label: "Record time you've spent") { recording = true }.padding(.trailing, -10)
                     }
-                    .padding(.top, 8)
-                    PillPicker(options: InsightRange.allCases, title: \.rawValue, selection: $model.range)
+                    .padding(.top, 4)
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text("Insights").font(Theme.screenTitle).foregroundStyle(Theme.ink).lineLimit(1).layoutPriority(1)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 8)
+                        rangeMenu.lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .padding(.top, 18)
+                    if model.activity.isSample { Badge(text: "Sample data", tint: Theme.amber).padding(.top, 6) }
                     if let r = model.report {
+                        Hairline().padding(.top, 14)
                         if !model.activity.isTracking && !model.remindersConnected && r.scheduledMeetingMinutes == 0 {
-                            gettingStarted
+                            gettingStarted.padding(.top, 16)
                         }
-                        ScoreCard(report: r, previous: model.previous)
-                        HStack(alignment: .top, spacing: 12) {
-                            TasksCard(tally: r.tasks, connected: model.remindersConnected)
+                        FocusSection(report: r, previous: model.previous, tracking: model.activity.isTracking).padding(.top, 16)
+                        Hairline().padding(.vertical, 16)
+                        FocusHistorySection(heatmap: FocusHeatmap(records: model.activity.records, now: Date(), calendar: .current)) { recentOpen = true }
+                        Hairline().padding(.vertical, 16)
+                        TasksNutritionRow(tally: r.tasks, connected: model.remindersConnected, range: r.range,
+                                          openTasks: { router.show(.tasks) }, openNutrition: { nutritionOpen = true })
+                        Hairline().padding(.vertical, 16)
+                        Text("More").font(.system(size: 21)).foregroundStyle(Theme.ink).padding(.bottom, 12)
+                        VStack(spacing: 12) {
                             TimeCard(report: r, tracking: model.activity.isTracking)
+                            BreakdownCard(report: r, calendarConnected: model.calendarConnected)
+                            GoalCard(target: $model.dailyTarget, report: r, tracking: model.activity.isTracking)
+                            RecentCard(store: model.activity, range: r.range) { model.rebuild() }
+                            careerCard
+                            NavigationLink { MetricsInfoView().screenBackground().navigationTitle("How Insights works") } label: {
+                                QuietRowLabel(symbol: "function", title: "How these numbers are calculated")
+                            }
+                            .buttonStyle(.plain)
                         }
-                        BreakdownCard(report: r, calendarConnected: model.calendarConnected)
-                        GoalCard(target: $model.dailyTarget, report: r, tracking: model.activity.isTracking)
-                        RecentCard(store: model.activity, range: r.range) { model.rebuild() }
-                        careerCard
-                        NutritionInsightCard(days: r.range.days)
-                        NavigationLink { MetricsInfoView().screenBackground().navigationTitle("How Insights works") } label: {
-                            Label("How these numbers are calculated", systemImage: "function")
-                                .font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).padding(14).surface()
-                        }
-                        .buttonStyle(.plain)
-                        if let err = model.activity.lastError { Text(err).font(.caption).foregroundStyle(Theme.urgent) }
+                        if let err = model.activity.lastError { Text(err).font(.caption).foregroundStyle(Theme.urgent).padding(.top, 8) }
                     } else {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 200)
                     }
                 }
-                .padding(.horizontal)
-                .padding(.bottom)
+                .padding(.horizontal, 22)
+                .padding(.bottom, 24)
             }
+            .scrollIndicators(.hidden)
             .screenBackground()
             #if os(iOS)
             .toolbar(.hidden, for: .navigationBar)
@@ -106,7 +113,30 @@ struct InsightsView: View {
             .refreshable { await model.load() }
             .onChange(of: scenePhase) { _, p in if p == .active { AutomationsModel.shared.finishElapsedSession(); model.rebuild() } }
             .sheet(isPresented: $recording, onDismiss: { model.rebuild() }) { RecordActivitySheet(store: model.activity) }
+            .navigationDestination(isPresented: $recentOpen) {
+                ScrollView { RecentCard(store: model.activity, range: .month) { model.rebuild() }.padding(22) }
+                    .screenBackground().navigationTitle("Recent sessions")
+            }
+            .navigationDestination(isPresented: $nutritionOpen) { NutritionView().screenBackground().navigationTitle("Health & Nutrition") }
         }
+    }
+
+    /// "Dec 13 – Dec 19 ⌄": the period shown, and the menu to change it (Week, Month, Year).
+    private var rangeMenu: some View {
+        let i = model.range.interval(now: Date(), calendar: .current)
+        let label = model.range == .year
+            ? "\(i.start.formatted(.dateTime.month(.abbreviated).year())) – \(Date().formatted(.dateTime.month(.abbreviated).year()))"
+            : "\(i.start.formatted(.dateTime.month(.abbreviated).day())) – \(Date().formatted(.dateTime.month(.abbreviated).day()))"
+        return Menu {
+            Picker("Period", selection: $model.range) {
+                ForEach([InsightRange.week, .month, .year]) { Text($0.title).tag($0) }
+            }
+        } label: {
+            HStack(spacing: 6) { Text(label); Image(systemName: "chevron.down").font(.caption.weight(.medium)) }
+                .font(Theme.serif(15)).foregroundStyle(Theme.ink)
+        }
+        .accessibilityLabel("Period: \(model.range.title), \(label)")
+        .sensoryFeedback(.selection, trigger: model.range)
     }
 
     private var gettingStarted: some View {
@@ -141,111 +171,19 @@ struct InsightsView: View {
 
 // MARK: - Cards
 
-private struct ScoreCard: View {
-    var report: ProductivityReport
-    var previous: ProductivityReport?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Productivity").font(.headline).foregroundStyle(Theme.ink)
-                    if let s = report.score {
-                        Text(s, format: .percent.precision(.fractionLength(0)))
-                            .font(.system(size: 44, weight: .semibold, design: .rounded)).foregroundStyle(Theme.ink)
-                            .contentTransition(.numericText())
-                    } else {
-                        Text("No score yet").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                if let s = report.score, let p = previous?.score {
-                    let delta = s - p
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Label(abs(delta).formatted(.percent.precision(.fractionLength(0))),
-                              systemImage: delta >= 0 ? "arrow.up.right" : "arrow.down.right")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(delta >= 0 ? Theme.positive : Theme.urgent)
-                        Text(report.range.comparisonLabel).font(.caption).foregroundStyle(.secondary)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            if report.workMinutes > 0 {
-                Chart(report.buckets) { b in
-                    BarMark(x: .value("Time", b.start, unit: unit), y: .value("Minutes", b.workMinutes))
-                        .foregroundStyle(LinearGradient(colors: [Theme.accentSoft, Theme.teal], startPoint: .top, endPoint: .bottom))
-                        .clipShape(RoundedRectangle(cornerRadius: 3))
-                }
-                .chartYAxis { AxisMarks(position: .leading) { _ in AxisGridLine().foregroundStyle(Theme.cardBorder.opacity(0.4)); AxisValueLabel() } }
-                .chartXAxis { AxisMarks(values: .automatic(desiredCount: report.range == .week ? 7 : 5)) { _ in AxisValueLabel(format: xFormat) } }
-                .frame(height: 130)
-                .accessibilityLabel("Minutes of focus, study and deep work over time")
-            }
-            Text(report.score == nil
-                 ? "The score appears once there are tasks from Reminders or time you've tracked."
-                 : "Task completion and focus time, weighted equally. Meetings don't count.")
-                .font(.caption).foregroundStyle(.secondary)
-        }
-        .padding(16)
-        .surface(raised: true)
-    }
-
-    private var unit: Calendar.Component { switch report.range { case .today: .hour; case .week, .month: .day; case .quarter: .weekOfYear } }
-    private var xFormat: Date.FormatStyle {
-        switch report.range {
-        case .today: .dateTime.hour()
-        case .week: .dateTime.weekday(.narrow)
-        case .month, .quarter: .dateTime.day().month(.abbreviated)
-        }
-    }
-}
-
 /// A progress ring with a centred label.
 struct Ring: View {
     var progress: Double
     var lineWidth: CGFloat = 10
-    var tint: AnyShapeStyle = AnyShapeStyle(AngularGradient(colors: [Theme.accentSoft, Theme.teal, Theme.accentSoft], center: .center))
+    var tint: AnyShapeStyle = AnyShapeStyle(Theme.teal)
     var body: some View {
         ZStack {
-            Circle().stroke(Theme.cardBorder.opacity(0.35), lineWidth: lineWidth)
+            Circle().stroke(Theme.control, lineWidth: lineWidth)
             Circle().trim(from: 0, to: max(0.001, min(progress, 1)))
-                .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .butt))
                 .rotationEffect(.degrees(-90))
         }
         .accessibilityHidden(true)
-    }
-}
-
-private struct TasksCard: View {
-    var tally: TaskTally
-    var connected: Bool
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Tasks").font(.headline).foregroundStyle(Theme.ink)
-            if !connected {
-                Text("Allow Reminders to count completed tasks.").font(.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
-            } else if tally.planned == 0 {
-                Text("No tasks due or completed in this period.").font(.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
-            } else {
-                ZStack {
-                    Ring(progress: tally.rate ?? 0)
-                    VStack(spacing: 0) {
-                        Text("\(tally.completed)/\(tally.planned)").font(.title3.weight(.semibold)).foregroundStyle(Theme.ink)
-                        Text("done").font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-                .frame(width: 96, height: 96)
-                .frame(maxWidth: .infinity)
-                Text("\(tally.outstanding) outstanding").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .surface()
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -460,39 +398,3 @@ struct MetricsInfoView: View {
     }
 }
 
-/// Nutrition and activity for the selected period. Kept apart from the productivity score: it never affects it.
-struct NutritionInsightCard: View {
-    var days: Int
-    var body: some View {
-        let d = NutritionStore.shared.days(days)
-        let logged = d.filter { $0.mealCount > 0 }
-        let steps = HealthKitService.shared.state == .connected ? HealthKitService.shared.weekSteps.compactMap { $0 } : []
-        NavigationLink { NutritionView().screenBackground().navigationTitle("Health & Nutrition") } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    IconWell(symbol: "heart.text.square", size: 32, tint: Theme.teal)
-                    Text("Health & Nutrition").font(.headline).foregroundStyle(Theme.ink)
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                }
-                if logged.isEmpty && steps.isEmpty {
-                    Text("Nothing logged in this period.").font(.subheadline).foregroundStyle(.secondary)
-                } else {
-                    if let kcal = NutritionHistory.averagePerLoggedDay(d, .energy) {
-                        Text("\(Int(kcal.rounded())) kcal a day on \(logged.count) logged day\(logged.count == 1 ? "" : "s")")
-                            .font(.subheadline).foregroundStyle(Theme.ink)
-                    }
-                    if let p = NutritionHistory.averagePerLoggedDay(d, .protein) {
-                        Text("\(Int(p.rounded())) g protein a day").font(.caption).foregroundStyle(.secondary)
-                    }
-                    if !steps.isEmpty, days >= 7 {
-                        Text("\(Int((steps.reduce(0, +) / Double(steps.count)).rounded()).formatted()) steps a day (last \(steps.count) days, Apple Health)")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .padding(14).surface()
-        }
-        .buttonStyle(.plain)
-    }
-}

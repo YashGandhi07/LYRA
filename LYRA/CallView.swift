@@ -29,7 +29,7 @@ struct CallView: View {
             if model.lines.isEmpty {
                 // LYRA is speaking the opening; the text appears when it finishes. Static orb: no animation cost.
                 Spacer(minLength: 0)
-                VoiceOrb(state: .idle, level: 0, size: 210, label: nil)
+                VoiceWave(state: .idle, level: 0, size: 210, label: nil)
                 Spacer(minLength: 0)
             } else {
             ScrollView {
@@ -63,10 +63,9 @@ struct CallView: View {
 
             Button { Task { await model.hangUp() } } label: {
                 VStack(spacing: 8) {
-                    Image(systemName: "phone.down.fill").font(.title2).foregroundStyle(.white)
+                    Image(systemName: "phone.down.fill").font(.title2).foregroundStyle(Theme.night)
                         .frame(width: 72, height: 72)
-                        .background(Color(red: 0.86, green: 0.27, blue: 0.27), in: Circle())
-                        .shadow(color: .red.opacity(0.35), radius: 12, y: 4)
+                        .background(Theme.champagne, in: Circle())
                     Text("Hang up").font(.subheadline).foregroundStyle(.white)
                 }
             }

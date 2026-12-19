@@ -11,6 +11,9 @@ struct SettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(WeatherService.self) private var weather
     @State private var previewer = VoicePreviewer()
+    @State private var membership = MembershipStore.shared
+    @State private var walletSheet = false
+    @State private var walletFallback = false
     #if DEBUG
     @State private var debugPage = ["health", "membership", "account", "legal", "support"].contains(UserDefaults.standard.string(forKey: "debugTab") ?? "")
         || (UserDefaults.standard.string(forKey: "debugTab") ?? "").hasPrefix("doc:")
@@ -29,14 +32,28 @@ struct SettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                header
-                voiceSection
-                preferencesSection
-                settingsSection
+            VStack(alignment: .leading, spacing: 0) {
+                LYRAHeaderBar {
+                    NavigationLink { voicePage } label: {
+                        Image(systemName: "gearshape").font(.system(size: 19, weight: .light)).frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Voice and assistant settings")
+                    .padding(.trailing, -10)
+                }
+                .padding(.top, 4)
+                Text("You").font(Theme.screenTitle).foregroundStyle(Theme.ink).padding(.top, 18).accessibilityAddTraits(.isHeader)
+                cardArea.padding(.top, 18)
+                primaryRows.padding(.top, 22)
+                Text("Settings").font(.subheadline).foregroundStyle(Theme.muted).padding(.top, 26).padding(.bottom, 2)
+                settingsRows
             }
-            .padding(.horizontal)
-            .padding(.bottom)
+            .padding(.horizontal, 22)
+            .padding(.bottom, 24)
+        }
+        .scrollIndicators(.hidden)
+        .sheet(isPresented: $walletSheet) {
+            if let m = membership.membership { WalletSheet(membership: m, locked: membership.locked).presentationDetents([.large]) }
         }
         .screenBackground()
         #if os(iOS)
@@ -60,15 +77,58 @@ struct SettingsView: View {
         .onDisappear { Task { await previewer.stop() } }
     }
 
-    private var header: some View {
-        HStack(spacing: 14) {
-            OrbMark(size: 52)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(settings.displayName.isEmpty ? "You" : settings.displayName).font(.largeTitle.weight(.bold)).foregroundStyle(Theme.ink)
-                Text("Voice, preferences and privacy.").font(.subheadline).foregroundStyle(.secondary)
+    /// The membership card, as in the reference; before one exists, the same leather inviting you to create it.
+    @ViewBuilder private var cardArea: some View {
+        if let m = membership.membership {
+            NavigationLink { MembershipView() } label: {
+                CardFront(membership: m, revealed: false)
+                    .overlay { if membership.locked { RoundedRectangle(cornerRadius: 18).fill(.black.opacity(0.4)).overlay(Image(systemName: "lock.fill").foregroundStyle(.white)) } }
+                    .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("LYRA membership card for \(m.name). Opens Membership.")
+        } else {
+            NavigationLink { MembershipView() } label: {
+                CardPlaceholder(name: settings.displayName).shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Create your LYRA membership card")
+        }
+    }
+
+    /// The reference's four rows.
+    private var primaryRows: some View {
+        VStack(spacing: 0) {
+            NavigationLink { MembershipView() } label: {
+                QuietRowLabel(symbol: "sparkle", title: "Membership", detail: membership.membership.map { "LYRA \($0.tier.title)" } ?? "Create your card")
+            }
+            Hairline().padding(.leading, 40)
+            Button { if membership.membership != nil { walletSheet = true } else { walletFallback = true } } label: {
+                QuietRowLabel(symbol: "wallet.bifold", title: "Wallet", detail: "Cards, passes, and keys")
+            }
+            Hairline().padding(.leading, 40)
+            NavigationLink { SecurityPrivacyView(talk: talk, call: call).screenBackground().navigationTitle("Security & Privacy") } label: {
+                QuietRowLabel(symbol: "checkmark.shield", title: "Security & Privacy", detail: "Data, permissions, and on-device AI")
+            }
+            Hairline().padding(.leading, 40)
+            NavigationLink { SupportCentreView().screenBackground().navigationTitle("Support") } label: {
+                QuietRowLabel(symbol: "lifepreserver", title: "Support", detail: "Get help and share feedback")
             }
         }
-        .padding(.top, 8)
+        .buttonStyle(.plain)
+        .navigationDestination(isPresented: $walletFallback) { MembershipView() }
+    }
+
+    private var voicePage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                voiceSection
+                preferencesSection
+            }
+            .padding(.horizontal, 22).padding(.vertical)
+        }
+        .screenBackground()
+        .navigationTitle("Voice & Assistant")
     }
 
     private var voiceSection: some View {
@@ -131,26 +191,19 @@ struct SettingsView: View {
         }
     }
 
-    private var settingsSection: some View {
-        section("Settings") {
-            VStack(spacing: 0) {
-                row("person.crop.circle", "Account", value: settings.displayName.isEmpty ? nil : settings.displayName) { AccountView() }
-                row("heart.text.square", "Health & Nutrition") { NutritionView() }
-                row("wallet.pass", "Membership", value: MembershipStore.shared.membership?.tier.title) { MembershipView() }
-                row("person", "Personalisation") { PersonalizationView() }
-                row("cloud.sun", "Weather", value: weather.isEnabled ? "On" : "Off") { WeatherSettingsView() }
-                row("bell", "Notifications & Alerts") { AlertsSettingsView() }
-                row("phone", "Calls") { CallsSettingsView() }
-                row("mic.badge.plus", "Siri & Shortcuts") { IntegrationsView() }
-                row("checkmark.shield", "Privacy & Permissions") { PermissionsView(talk: talk, call: call) }
-                row("lock", "Your Data") { PrivacyView(talk: talk) }
-                row("bolt", "Battery & Performance") { BatteryView(talk: talk) }
-                row("stethoscope", "System Health") { HealthView(talk: talk) }
-                row("hand.raised", "Privacy & Legal") { LegalCentreView() }
-                row("questionmark.circle", "Help & Support") { SupportCentreView() }
-                row("info.circle", "About LYRA", last: true) { AboutView(talk: talk) }
-            }
-            .surface()
+    private var settingsRows: some View {
+        VStack(spacing: 0) {
+            row("person.crop.circle", "Account", value: settings.displayName.isEmpty ? nil : settings.displayName) { AccountView() }
+            row("waveform", "Voice & Assistant") { voicePage }
+            row("fork.knife", "Health & Nutrition") { NutritionView() }
+            row("person", "Personalisation") { PersonalizationView() }
+            row("cloud.sun", "Weather", value: weather.isEnabled ? "On" : "Off") { WeatherSettingsView() }
+            row("bell", "Notifications & Alerts") { AlertsSettingsView() }
+            row("phone", "Calls") { CallsSettingsView() }
+            row("mic.badge.plus", "Siri & Shortcuts") { IntegrationsView() }
+            row("bolt", "Battery & Performance") { BatteryView(talk: talk) }
+            row("stethoscope", "System Health") { HealthView(talk: talk) }
+            row("info.circle", "About LYRA", last: true) { AboutView(talk: talk) }
         }
     }
 
@@ -164,10 +217,10 @@ struct SettingsView: View {
     private func row<D: View>(_ symbol: String, _ title: String, value: String? = nil, last: Bool = false, @ViewBuilder destination: @escaping () -> D) -> some View {
         VStack(spacing: 0) {
             NavigationLink { destination().screenBackground().navigationTitle(title) } label: {
-                SettingsRowLabel(symbol: symbol, title: title, value: value, chevron: true)
+                QuietRowLabel(symbol: symbol, title: title, value: value)
             }
             .buttonStyle(.plain)
-            if !last { Divider().padding(.leading, 56) }
+            if !last { Hairline().padding(.leading, 40) }
         }
     }
 
@@ -214,6 +267,9 @@ struct VoiceSettingsView: View {
     @Bindable var talk: TalkModel
     @Environment(AppSettings.self) private var settings
     @State private var previewer = VoicePreviewer()
+    @State private var membership = MembershipStore.shared
+    @State private var walletSheet = false
+    @State private var walletFallback = false
     @State private var showAll = false
 
     private var voices: [VoiceDescriptor] {
@@ -621,5 +677,32 @@ final class VoicePreviewer {
     func stop() async {
         await speaker?.stop()
         speaker = nil; playing = nil
+    }
+}
+
+/// You → Security & Privacy: what LYRA can see, what it keeps, and the legal pages, in one place.
+struct SecurityPrivacyView: View {
+    @Bindable var talk: TalkModel
+    @Bindable var call: CallModel
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("LYRA's assistant runs on this device with Apple's on-device model. Conversations aren't sent to a cloud AI and are forgotten when you start a new one. Calendar, Reminders, Health and the microphone are used only after you allow them, and only for what you ask.")
+                    .font(.callout).foregroundStyle(Theme.muted).padding(.bottom, 12)
+                link("hand.raised", "Permissions", "Calendar, Reminders, Health, microphone, notifications") { PermissionsView(talk: talk, call: call) }
+                Hairline().padding(.leading, 40)
+                link("lock", "Your Data", "Export or erase what LYRA stores") { PrivacyView(talk: talk) }
+                Hairline().padding(.leading, 40)
+                link("person.badge.key", "Account & App Lock", "Sign-in, Face ID lock") { AccountView() }
+                Hairline().padding(.leading, 40)
+                link("doc.text", "Privacy & Legal", "Privacy policy, terms, licences") { LegalCentreView() }
+            }
+            .padding(.horizontal, 22).padding(.vertical)
+        }
+    }
+
+    private func link<D: View>(_ symbol: String, _ title: String, _ detail: String, @ViewBuilder _ d: @escaping () -> D) -> some View {
+        NavigationLink { d().screenBackground().navigationTitle(title) } label: { QuietRowLabel(symbol: symbol, title: title, detail: detail) }
+            .buttonStyle(.plain)
     }
 }

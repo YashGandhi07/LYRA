@@ -45,7 +45,7 @@ final class LYRACallClient: NSObject {
         config.maximumCallsPerCallGroup = 1
         config.supportedHandleTypes = [.generic]
         config.includesCallsInRecents = true                  // call LYRA back from Phone → Recents
-        if let image = UIImage(named: "Orb"), let data = image.pngData() { config.iconTemplateImageData = data }
+        if let image = UIImage(named: "CallIcon"), let data = image.pngData() { config.iconTemplateImageData = data }
         provider = CXProvider(configuration: config)
         super.init()
         provider.setDelegate(self, queue: nil)

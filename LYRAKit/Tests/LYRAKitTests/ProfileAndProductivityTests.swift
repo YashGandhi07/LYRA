@@ -138,6 +138,10 @@ final class MemoryPreferences: PreferenceStore {
         #expect(report(.week).buckets.last?.workMinutes == 60)
         #expect(report(.month).buckets.count == 30)
         #expect(report(.quarter).buckets.count == 13)        // 90 days in weeks
+        let year = report(.year)                              // 365 days in months: 12 or 13 with partial ends
+        #expect((12...13).contains(year.buckets.count))
+        #expect(year.buckets.reduce(0) { $0 + $1.workMinutes } == 90)
+        #expect(InsightRange.year.days == 365 && InsightRange.year.title == "Year" && InsightRange.week.title == "Week")
         #expect(report(.week).buckets.reduce(0) { $0 + $1.workMinutes } == 90)
     }
 

@@ -39,3 +39,6 @@ scratch/
 # Nicole model files (third-party, never committed; see scripts/install-nicole.sh)
 LYRA/Nicole.bundle/
 *.mlmodelc/
+
+# Cropped from the owner's private design reference: kept local until publication is approved.
+LYRA/Assets.xcassets/Toronto.imageset/toronto.jpg

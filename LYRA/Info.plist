@@ -6,6 +6,8 @@
 	<dict>
 		<key>UIColorName</key>
 		<string>LaunchBackground</string>
+		<key>UIImageName</key>
+		<string>LaunchMark</string>
 	</dict>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>LYRA sets alarms only when you ask, to wake you with your briefing. They ring as alarms, never as phone calls.</string>

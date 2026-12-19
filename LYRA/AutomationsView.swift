@@ -43,7 +43,7 @@ struct AutomationsView: View {
                     Text("Routines are ordinary notifications scheduled on this device. LYRA doesn't run in the background, listen, or use AI for them.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, 22)
                 .padding(.bottom)
             }
             .screenBackground()
@@ -56,15 +56,12 @@ struct AutomationsView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Automations").font(.largeTitle.weight(.bold)).foregroundStyle(Theme.ink)
-                Text("Routines LYRA runs for you, on this device.").font(.subheadline).foregroundStyle(.secondary)
-            }
-            Spacer()
-            GlassCircleButton(symbol: "plus", label: "New routine", dark: true) { adding = true }
+        VStack(alignment: .leading, spacing: 0) {
+            LYRAHeaderBar { HeaderIconButton(symbol: "plus", label: "New routine") { adding = true }.padding(.trailing, -10) }
+                .padding(.top, 4)
+            Text("Automations").font(Theme.screenTitle).foregroundStyle(Theme.ink).padding(.top, 18).accessibilityAddTraits(.isHeader)
+            Text("Routines LYRA runs for you, on this device.").font(.subheadline).foregroundStyle(Theme.muted).padding(.top, 4)
         }
-        .padding(.top, 8)
     }
 
     /// Focus Mode and Study sessions: a timer here, a notification at the end, and the time saved to Insights.

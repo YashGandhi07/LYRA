@@ -502,6 +502,17 @@ public enum NutritionHistory {
         }
     }
 
+    /// Where the energy came from: protein and carbohydrate at 4 kcal/g, fat at 9 kcal/g (Atwater factors),
+    /// averaged over logged days, as shares that add up to 1. nil without all three macros logged. This is a
+    /// calculation from logged grams, so it can differ from the logged calorie total.
+    public static func macroEnergyShare(_ days: [NutritionDay]) -> (protein: Double, carbohydrate: Double, fat: Double)? {
+        guard let p = averagePerLoggedDay(days, .protein), let c = averagePerLoggedDay(days, .carbohydrate),
+              let f = averagePerLoggedDay(days, .fat) else { return nil }
+        let pe = p * 4, ce = c * 4, fe = f * 9, total = pe + ce + fe
+        guard total > 0 else { return nil }
+        return (pe / total, ce / total, fe / total)
+    }
+
     /// Average per logged day (days with nothing logged are left out, not counted as zero-calorie days).
     public static func averagePerLoggedDay(_ days: [NutritionDay], _ n: Nutrient) -> Double? {
         let logged = days.filter { $0.mealCount > 0 }
