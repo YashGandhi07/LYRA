@@ -20,15 +20,32 @@ final class CardholderStore {
     @ObservationIgnored private var working: Set<String> = []
     /// Bumped when a processed picture becomes ready, so views redraw with it.
     private(set) var revision = 0
+    @ObservationIgnored private var sealedButUnreadable = false
 
     init(directory: URL? = nil) {
         let base = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("LYRA")
         dir = base.appendingPathComponent("Cardholder")
-        if let data = try? Data(contentsOf: dir.appendingPathComponent("state.json")),
-           let s = try? JSONDecoder().decode(CardholderState.self, from: data) {
+        let sealed = dir.appendingPathComponent("state.enc"), legacy = dir.appendingPathComponent("state.json")
+        if let data = try? Data(contentsOf: sealed), let open = WalletVault.open(data),
+           let s = try? JSONDecoder().decode(CardholderState.self, from: open) {
             state = s
+        } else if let data = try? Data(contentsOf: legacy), let s = try? JSONDecoder().decode(CardholderState.self, from: data) {
+            state = s                                            // older plaintext file: sealed by save(), then removed
+            if save() { sealLegacyFiles() }
         } else {
             state = CardholderState()
+            // A sealed file we can't open yet (Keychain unavailable before first unlock) must never be overwritten.
+            sealedButUnreadable = FileManager.default.fileExists(atPath: sealed.path)
+        }
+    }
+
+    /// Encrypts pictures saved before the vault existed.
+    private func sealLegacyFiles() {
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where f.hasSuffix(".jpg") || f.hasSuffix(".png") {
+            let url = dir.appendingPathComponent(f)
+            if let raw = try? Data(contentsOf: url), !WalletVault.isSealed(raw), let sealed = try? WalletVault.seal(raw) {
+                try? sealed.write(to: url, options: Self.writeOptions)
+            }
         }
     }
 
@@ -118,7 +135,7 @@ final class CardholderStore {
             CGImageDestinationAddImage(dest, img, nil)
             if CGImageDestinationFinalize(dest) {
                 try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                try? (data as Data).write(to: dir.appendingPathComponent(file), options: Self.writeOptions)
+                if let sealed = try? WalletVault.seal(data as Data) { try? sealed.write(to: dir.appendingPathComponent(file), options: Self.writeOptions) }
             }
         }
         cache[file] = img
@@ -170,13 +187,19 @@ final class CardholderStore {
         save()
     }
 
-    /// Sets (or with nil data, removes) the picture on a personal card's face.
+    /// How many areas were covered on the last imported card picture.
+    private(set) var lastRedactions = 0
+
+    /// Sets (or with nil data, removes) the picture on a card's face. Numbers, dates, codes and barcodes in the
+    /// picture are covered on this device before it is saved.
     func setFace(_ data: Data?, for id: String) -> String? {
         guard var card = state.cards.first(where: { $0.id == id }), !card.isBuiltIn else { return nil }
         if let old = card.faceImage { try? FileManager.default.removeItem(at: dir.appendingPathComponent(old)); cache[old] = nil }
         card.faceImage = nil
         if let data {
-            guard let img = Self.decode(data, maxPixel: 1200) else { return "That picture couldn't be opened." }
+            guard let raw = Self.decode(data, maxPixel: 1200) else { return "That picture couldn't be opened." }
+            let (img, count) = CardPhotoRedactor.redact(raw)
+            lastRedactions = count
             let file = "card-\(UUID().uuidString).jpg"
             guard write(img, file) else { return "The picture couldn't be saved on this device." }
             card.faceImage = file
@@ -189,15 +212,18 @@ final class CardholderStore {
     // MARK: Storage
 
     private func finish(_ p: CardholderProblem?) -> String? {
-        if p == nil { save() }
-        return p?.message
+        if let p { return p.message }
+        return save() ? nil : "This change couldn't be saved securely on this device, so it will be lost when LYRA closes."
     }
 
-    private func save() {
+    @discardableResult private func save() -> Bool {
+        guard !sealedButUnreadable else { return false }
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try JSONEncoder().encode(state).write(to: dir.appendingPathComponent("state.json"), options: Self.writeOptions)
-        } catch {}
+            try WalletVault.seal(JSONEncoder().encode(state)).write(to: dir.appendingPathComponent("state.enc"), options: Self.writeOptions)
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent("state.json"))
+            return true
+        } catch { return false }
     }
 
     private static var writeOptions: Data.WritingOptions {
@@ -215,7 +241,7 @@ final class CardholderStore {
         guard CGImageDestinationFinalize(dest) else { return false }
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try (data as Data).write(to: dir.appendingPathComponent(file), options: Self.writeOptions)
+            try WalletVault.seal(data as Data).write(to: dir.appendingPathComponent(file), options: Self.writeOptions)
             cache[file] = img
             return true
         } catch { return false }
@@ -223,8 +249,11 @@ final class CardholderStore {
 
     private func loadFile(_ file: String) -> CGImage? {
         if let c = cache[file] { return c }
-        guard let src = CGImageSourceCreateWithURL(dir.appendingPathComponent(file) as CFURL, nil),
-              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        let url = dir.appendingPathComponent(file)
+        guard let raw = try? Data(contentsOf: url) else { return nil }
+        let plain = WalletVault.open(raw) ?? raw
+        guard let src = CGImageSourceCreateWithData(plain as CFData, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        if !WalletVault.isSealed(raw), let sealed = try? WalletVault.seal(raw) { try? sealed.write(to: url, options: Self.writeOptions) }   // migrate
         cache[file] = img
         return img
     }

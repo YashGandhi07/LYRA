@@ -53,7 +53,10 @@ import Testing
 
     @Test func moreCardsShareTheSameSpace() {
         let g = HolderGeometry.reference
-        #expect(g.cardTop(index: 0, of: 8) == g.cardTop)
+        #expect(abs(g.cardTop(index: 0, of: 3) - g.cardTop) < 1e-12)          // three cards: exactly the reference
+        let six = (0..<6).map { g.cardTop(index: $0, of: 6) }
+        #expect(abs((six[1] - six[0]) - 0.1 * g.cardHeight) < 1e-9)            // readable bands with more cards
+        #expect(g.cardTop(index: 0, of: 12) >= -0.12 - 1e-9)                    // never far above the picture
         #expect(g.cardTop(index: 7, of: 8) < g.pocketLine)
         #expect(g.cardTop(index: 12, of: 8) == g.cardTop(index: 7, of: 8))  // out of range clamps
     }
@@ -77,7 +80,7 @@ import Testing
 
     @Test func addsPersonalCardsUpToTheLimit() {
         var s = CardholderState()
-        for i in 0..<5 { #expect(s.add(DeckCard(kind: .personal, title: "Card \(i)", colour: .cognac)) == nil) }
+        for i in 0..<9 { #expect(s.add(DeckCard(kind: .personal, title: "Card \(i)", colour: .cognac)) == nil) }
         #expect(s.cards.count == CardholderState.maxCards)
         #expect(s.add(DeckCard(kind: .personal, title: "One more", colour: .navy)) == .full)
     }
@@ -95,6 +98,35 @@ import Testing
         #expect(s.add(DeckCard(kind: .personal, title: "Gym", colour: .noir, note: "4111-1111-1111")) == .looksLikeCardNumber)
         #expect(s.add(DeckCard(kind: .personal, title: String(repeating: "a", count: 25), colour: .noir)) == .tooLong(field: "name", limit: 24))
         #expect(s.add(DeckCard(kind: .personal, title: "Library", subtitle: "Member 2024 · Locker 12", colour: .noir)) == nil)
+    }
+
+    @Test func paymentProfilesKeepOnlyTheLastFour() {
+        var s = CardholderState()
+        let ok = DeckCard(kind: .payment, title: "Everyday", colour: .navy, issuer: "RBC", network: .visa, funding: .debit, last4: "4821")
+        #expect(s.add(ok) == nil)
+        #expect(s.cards.last?.last4 == "4821")
+        #expect(s.add(DeckCard(kind: .payment, title: "Card", colour: .navy, last4: "482")) == .badLastFour)
+        #expect(s.add(DeckCard(kind: .payment, title: "Card", colour: .navy, last4: "4111111111111111")) == .badLastFour)
+        #expect(s.add(DeckCard(kind: .payment, title: "Card", colour: .navy, identifier: "123")) == .numberNotAllowed)
+        #expect(s.add(DeckCard(kind: .payment, title: "Card", colour: .navy, note: "PIN 1234")) == .secretCode)
+        #expect(s.add(DeckCard(kind: .payment, title: "Card", colour: .navy, note: "cvv: 123")) == .secretCode)
+    }
+
+    @Test func otherCardsKeepNumbersButNoPaymentFields() {
+        var s = CardholderState()
+        #expect(s.add(DeckCard(kind: .loyalty, title: "Optimum", colour: .bordeaux, network: .visa, last4: "1234", identifier: "6037 1234 5678 9012")) == nil)
+        let c = s.cards.last!
+        #expect(c.identifier == "6037 1234 5678 9012" && c.last4 == nil && c.network == nil)
+        #expect(s.add(DeckCard(kind: .student, title: "UofT", colour: .navy, identifier: "<script>")) == .badIdentifier)
+        #expect(c.bandLabel == "LOYALTY" && c.hasPrivateDetails)
+    }
+
+    @Test func redactionCoversNumbersAndDates() {
+        #expect(CardRedaction.isSensitive("4111 1111"))
+        #expect(CardRedaction.isSensitive("VALID THRU 04/29"))
+        #expect(CardRedaction.isSensitive("CVV 123"))
+        #expect(!CardRedaction.isSensitive("YASH GANDHI"))
+        #expect(!CardRedaction.isSensitive("Member 24"))
     }
 
     @Test func builtInCardsHideButDoNotDelete() {

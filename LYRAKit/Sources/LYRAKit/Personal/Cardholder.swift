@@ -70,8 +70,11 @@ public struct HolderGeometry: Codable, Equatable, Sendable {
             let fanned = max(0, min(count, lips.count) - 1 - index)
             return lip(index: index, of: count) - rise - Self.slotFan * Double(fanned) - 0.02 * Double(extra)
         }
-        let step = (pocketLine - cardTop) / Double(count)
-        return cardTop + step * Double(max(0, min(index, count - 1)))
+        // Each card keeps a readable band (10% of its height); with many cards the back ones stand higher, up to a
+        // little above the picture, rather than shrinking into slivers.
+        let natural = (pocketLine - cardTop) / Double(count)
+        let step = max(natural, min(0.1 * cardHeight, (pocketLine + 0.12) / Double(count)))
+        return pocketLine - step * Double(count - max(0, min(index, count - 1)))
     }
 
     /// Where a card stands when pulled clear of its slot: its bottom edge just above the lip.
@@ -173,32 +176,118 @@ public enum CardColour: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// One card in the holder. The membership, account and security cards are LYRA's and open real pages; personal
-/// cards are the owner's own (a name, a colour or picture, an optional private note). None is a payment card.
+/// Finishes for a card's surface.
+public enum CardTexture: String, Codable, CaseIterable, Sendable {
+    case matte, leather, brushed, linen
+    public var name: String { switch self { case .matte: "Matte"; case .leather: "Leather"; case .brushed: "Brushed metal"; case .linen: "Linen" } }
+}
+
+/// Payment networks, for the label on a payment card profile (plain text, no logos).
+public enum CardNetwork: String, Codable, CaseIterable, Sendable {
+    case visa, mastercard, amex, interac, discover, unionPay, other
+    public var name: String {
+        switch self {
+        case .visa: "Visa"; case .mastercard: "Mastercard"; case .amex: "American Express"; case .interac: "Interac"
+        case .discover: "Discover"; case .unionPay: "UnionPay"; case .other: "Other"
+        }
+    }
+}
+
+public enum CardFunding: String, Codable, CaseIterable, Sendable {
+    case credit, debit, prepaid
+    public var name: String { rawValue.capitalized }
+}
+
+/// One card in the holder. Membership, account and security are LYRA's own and open real pages. The rest are the
+/// owner's card profiles: a record of a card, kept encrypted on this device only. A payment card profile holds the
+/// bank, network, type, nickname and last four digits, never the full number, CVV, PIN or banking credentials, and
+/// it can't pay: paying is Apple Wallet's job.
 public struct DeckCard: Codable, Equatable, Identifiable, Sendable {
-    public enum Kind: String, Codable, Sendable { case membership, account, security, personal }
+    public enum Kind: String, Codable, CaseIterable, Sendable {
+        case membership, account, security
+        case payment, student, club, loyalty, gift
+        case personal                                       // a custom card
+
+        public var name: String {
+            switch self {
+            case .membership: "LYRA membership"; case .account: "Account"; case .security: "Security"
+            case .payment: "Credit or debit card"; case .student: "Student ID"; case .club: "Membership card"
+            case .loyalty: "Loyalty card"; case .gift: "Gift card"; case .personal: "Custom card"
+            }
+        }
+        /// The kinds an owner can add.
+        public static let addable: [Kind] = [.payment, .student, .club, .loyalty, .gift, .personal]
+        public var isBuiltIn: Bool { self == .membership || self == .account || self == .security }
+    }
+
     public var id: String
     public var kind: Kind
+    /// Nickname shown on the card.
     public var title: String
     public var subtitle: String
     public var colour: CardColour
-    /// File name of an imported picture used as the card's face (personal cards).
+    /// File name of an imported picture used as the card's face (redacted on import).
     public var faceImage: String?
-    /// Private note on the back of a personal card; shown only after Face ID.
+    /// Private note on the back; shown only after Face ID.
     public var note: String
     public var hidden: Bool
+    /// Bank, school, club or store.
+    public var issuer: String?
+    public var network: CardNetwork?
+    public var funding: CardFunding?
+    /// Payment cards: the last four digits only.
+    public var last4: String?
+    /// Student, membership, loyalty or gift card number; shown only after Face ID. Never on payment cards.
+    public var identifier: String?
+    public var texture: CardTexture?
 
     public init(id: String = UUID().uuidString, kind: Kind, title: String, subtitle: String = "", colour: CardColour,
-                faceImage: String? = nil, note: String = "", hidden: Bool = false) {
+                faceImage: String? = nil, note: String = "", hidden: Bool = false, issuer: String? = nil,
+                network: CardNetwork? = nil, funding: CardFunding? = nil, last4: String? = nil, identifier: String? = nil,
+                texture: CardTexture? = nil) {
         self.id = id; self.kind = kind; self.title = title; self.subtitle = subtitle; self.colour = colour
-        self.faceImage = faceImage; self.note = note; self.hidden = hidden
+        self.faceImage = faceImage; self.note = note; self.hidden = hidden; self.issuer = issuer; self.network = network
+        self.funding = funding; self.last4 = last4; self.identifier = identifier; self.texture = texture
     }
 
-    public var isBuiltIn: Bool { kind != .personal }
+    public var isBuiltIn: Bool { kind.isBuiltIn }
+    public var isPayment: Bool { kind == .payment }
+    /// Whether the card holds anything that needs Face ID to show.
+    public var hasPrivateDetails: Bool { !(last4 ?? "").isEmpty || !(identifier ?? "").isEmpty || !note.isEmpty }
+
+    /// The label in the band that shows above the slot.
+    public var bandLabel: String {
+        switch kind {
+        case .payment:
+            return [network?.name, funding?.name].compactMap { $0 }.joined(separator: " · ").uppercased().nonEmpty ?? "PAYMENT CARD"
+        case .student: return "STUDENT ID"
+        case .club: return "MEMBERSHIP"
+        case .loyalty: return "LOYALTY"
+        case .gift: return "GIFT CARD"
+        case .personal: return subtitle.isEmpty ? "PERSONAL" : subtitle.uppercased()
+        case .membership: return "LYRA"
+        case .account: return "ACCOUNT"
+        case .security: return "SECURITY"
+        }
+    }
+}
+
+extension String { var nonEmpty: String? { isEmpty ? nil : self } }
+
+/// Which recognised text in an imported card photo to cover: anything with digits that could be a number, date,
+/// code or account (three or more digits, or a date like 04/29). Names and words stay.
+public enum CardRedaction {
+    public static func isSensitive(_ text: String) -> Bool {
+        let digits = text.filter { $0.isASCII && $0.isNumber }.count
+        if digits >= 3 { return true }
+        let t = text.replacingOccurrences(of: " ", with: "")
+        return t.range(of: #"\d{1,2}/\d{2,4}"#, options: .regularExpression) != nil
+    }
 }
 
 public enum CardholderProblem: Error, Equatable, Sendable {
     case full, emptyTitle, tooLong(field: String, limit: Int), looksLikeCardNumber, builtInCannotBeDeleted, notFound
+    case badLastFour, secretCode, numberNotAllowed, badIdentifier
 
     public var message: String {
         switch self {
@@ -208,13 +297,17 @@ public enum CardholderProblem: Error, Equatable, Sendable {
         case .looksLikeCardNumber: "That looks like a card number. LYRA's cards aren't payment cards, so card numbers aren't stored here."
         case .builtInCannotBeDeleted: "LYRA's own cards can be hidden but not deleted."
         case .notFound: "That card is no longer in the holder."
+        case .badLastFour: "Enter exactly the last four digits."
+        case .secretCode: "PINs, CVVs and security codes are never stored in LYRA."
+        case .numberNotAllowed: "Payment cards keep only the last four digits."
+        case .badIdentifier: "Card numbers can use letters, digits, spaces and dashes, up to 32 characters."
         }
     }
 }
 
 /// Everything the owner has chosen: the design, imported designs, and the cards in order (backmost first).
 public struct CardholderState: Codable, Equatable, Sendable {
-    public static let maxCards = 8
+    public static let maxCards = 12
     public static let titleLimit = 24, subtitleLimit = 40, noteLimit = 280
 
     public var designID: String
@@ -236,18 +329,36 @@ public struct CardholderState: Codable, Equatable, Sendable {
     public var design: HolderDesign { designs.first { $0.id == designID } ?? HolderDesign.bundled[0] }
     public var visibleCards: [DeckCard] { cards.filter { !$0.hidden } }
 
-    /// Checks a personal card's text; returns the cleaned card.
+    /// Checks an owner's card; returns the cleaned card.
     public static func validated(_ card: DeckCard) -> Result<DeckCard, CardholderProblem> {
         var c = card
-        c.title = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        c.subtitle = card.subtitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        c.note = card.note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trim = { (t: String) in t.trimmingCharacters(in: .whitespacesAndNewlines) }
+        c.title = trim(card.title); c.subtitle = trim(card.subtitle); c.note = trim(card.note)
+        c.issuer = card.issuer.map(trim).flatMap { $0.isEmpty ? nil : $0 }
+        c.last4 = card.last4.map(trim).flatMap { $0.isEmpty ? nil : $0 }
+        c.identifier = card.identifier.map(trim).flatMap { $0.isEmpty ? nil : $0 }
         if c.title.isEmpty { return .failure(.emptyTitle) }
         if c.title.count > titleLimit { return .failure(.tooLong(field: "name", limit: titleLimit)) }
         if c.subtitle.count > subtitleLimit { return .failure(.tooLong(field: "line under the name", limit: subtitleLimit)) }
+        if (c.issuer ?? "").count > 30 { return .failure(.tooLong(field: "issuer", limit: 30)) }
         if c.note.count > noteLimit { return .failure(.tooLong(field: "note", limit: noteLimit)) }
-        if [c.title, c.subtitle, c.note].contains(where: looksLikeCardNumber) { return .failure(.looksLikeCardNumber) }
+        if [c.title, c.subtitle, c.note, c.issuer ?? ""].contains(where: looksLikeCardNumber) { return .failure(.looksLikeCardNumber) }
+        if [c.title, c.subtitle, c.note, c.issuer ?? ""].contains(where: mentionsSecretCode) { return .failure(.secretCode) }
+        if c.kind == .payment {
+            if c.identifier != nil { return .failure(.numberNotAllowed) }
+            if let l = c.last4, !(l.count == 4 && l.allSatisfy({ $0.isASCII && $0.isNumber })) { return .failure(.badLastFour) }
+        } else {
+            c.last4 = nil; c.network = nil; c.funding = nil
+            if let id = c.identifier, id.count > 32 || !id.allSatisfy({ ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == " " || $0 == "-" }) {
+                return .failure(.badIdentifier)
+            }
+        }
         return .success(c)
+    }
+
+    /// True for text that records a PIN, CVV or security code ("PIN 1234", "cvv: 123").
+    public static func mentionsSecretCode(_ text: String) -> Bool {
+        text.range(of: #"(?i)\b(pin|cvv2?|cvc2?|csc|security code)\b\W{0,3}\d{3,6}"#, options: .regularExpression) != nil
     }
 
     /// True for text containing 12 or more digits in a row (spaces and dashes between them allowed), the shape of a
@@ -262,10 +373,10 @@ public struct CardholderState: Codable, Equatable, Sendable {
         return false
     }
 
-    /// Adds a personal card at the front of the holder.
+    /// Adds an owner's card at the front of the holder (never one of LYRA's own kinds).
     public mutating func add(_ card: DeckCard) -> CardholderProblem? {
         guard cards.count < Self.maxCards else { return .full }
-        var c = card; c.kind = .personal
+        var c = card; if c.kind.isBuiltIn { c.kind = .personal }
         switch Self.validated(c) {
         case .failure(let p): return p
         case .success(let ok): cards.append(ok); return nil
@@ -281,7 +392,7 @@ public struct CardholderState: Codable, Equatable, Sendable {
         }
         switch Self.validated(card) {
         case .failure(let p): return p
-        case .success(let ok): cards[i] = ok; cards[i].kind = .personal; return nil
+        case .success(let ok): cards[i] = ok; if ok.kind.isBuiltIn { cards[i].kind = .personal }; return nil
         }
     }
 

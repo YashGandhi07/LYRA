@@ -3,6 +3,8 @@
 # Usage: scripts/check-release-hooks.sh <path to Release LYRA binary>
 set -euo pipefail
 bin=$1
+# A missing or unreadable binary must fail, not pass silently.
+[ -f "$bin" ] && strings -a "$bin" >/dev/null || { echo "release-hooks: not a readable binary: $bin" >&2; exit 2; }
 hooks="debugTab debugSheet debugMembershipName debugUnlock debugInsights debugSamples debugCall debugCallPairing debugCallDial debugCallHangUpAfter debugCallPurpose debugCallUtterances debugVoice debugHour debugChat debugNicole debugNicoleMinutes debugHolderCard"
 found=0
 for h in $hooks; do

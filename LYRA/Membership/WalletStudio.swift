@@ -44,14 +44,14 @@ struct WalletStudioView: View {
 
             Section {
                 ForEach(holder.allCards) { c in
-                    Button { editing = c } label: { cardRow(c) }.buttonStyle(.plain)
+                    NavigationLink { CardDetailView(cardID: c.id) } label: { cardRow(c) }
                 }
                 .onMove { holder.move(from: $0, to: $1) }
                 if holder.allCards.count < CardholderState.maxCards {
-                    Button { adding = true } label: { Label("Add a card", systemImage: "plus") }
+                    Button { adding = true } label: { Label("Add a card", systemImage: "plus.rectangle.on.rectangle") }
                 }
             } header: { Text("Cards, back to front") } footer: {
-                Text("Up to \(CardholderState.maxCards) cards. Personal cards hold a name, a colour or picture, and an optional note shown only after \(DeviceAuth.biometryName). They aren't payment cards, so card numbers aren't accepted.")
+                Text("Up to \(CardholderState.maxCards) cards: credit and debit card profiles, student IDs, membership, loyalty, gift and custom cards. Everything is encrypted on this device and never sent to LYRA's account server or the assistant. Details show only after \(DeviceAuth.biometryName).")
             }
         }
         .navigationTitle("Wallet Studio")
@@ -107,11 +107,10 @@ struct WalletStudioView: View {
             RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(red: r, green: g, blue: b)).frame(width: 38, height: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(c.title).foregroundStyle(Theme.ink)
-                Text(c.isBuiltIn ? "LYRA card" : (c.subtitle.isEmpty ? "Personal card" : c.subtitle)).font(.caption).foregroundStyle(Theme.muted)
+                Text(c.isBuiltIn ? "LYRA card" : c.kind.name).font(.caption).foregroundStyle(Theme.muted)
             }
             Spacer()
             if c.hidden { Text("Hidden").font(.caption).foregroundStyle(Theme.muted) }
-            Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.muted)
         }
         .contentShape(Rectangle())
     }
@@ -163,27 +162,65 @@ struct FitDesignView: View {
     }
 }
 
-/// Adds or edits a card. LYRA's own cards change colour and visibility only; personal cards are fully editable.
+/// Adds or edits a card. LYRA's own cards change colour, finish and visibility only. Payment card profiles take the
+/// bank, network, type, nickname and last four digits: there is no field for a full number, CVV or PIN.
 struct CardEditorView: View {
     let original: DeckCard?
     @State private var card: DeckCard
     @State private var holder = CardholderStore.shared
     @State private var pick: PhotosPickerItem?
     @State private var problem: String?
+    @State private var notice: String?
     @State private var confirmDelete = false
     @Environment(\.dismiss) private var dismiss
 
     init(card: DeckCard?) {
         original = card
-        _card = State(initialValue: card ?? DeckCard(kind: .personal, title: "", colour: .cognac))
+        _card = State(initialValue: card ?? DeckCard(kind: .payment, title: "", colour: .noir, texture: .matte))
+    }
+
+    private func text(_ key: WritableKeyPath<DeckCard, String?>) -> Binding<String> {
+        Binding(get: { card[keyPath: key] ?? "" }, set: { card[keyPath: key] = $0 })
     }
 
     var body: some View {
         Form {
+            Section {
+                DeckCardFace(card: card, width: 300).frame(height: 300 / HolderGeometry.cardAspect).frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear).accessibilityHidden(true)
+            }
+            if original == nil {
+                Section("Type") {
+                    Picker("Card type", selection: $card.kind) {
+                        ForEach(DeckCard.Kind.addable, id: \.self) { Text($0.name).tag($0) }
+                    }
+                }
+            }
             if !card.isBuiltIn {
                 Section("Card") {
-                    TextField("Name", text: $card.title)
-                    TextField("Line under the name (optional)", text: $card.subtitle)
+                    TextField("Nickname", text: $card.title)
+                    TextField(card.isPayment ? "Bank" : (card.kind == .student ? "School" : "Issuer (optional)"), text: text(\.issuer))
+                    if card.kind == .personal { TextField("Line under the name (optional)", text: $card.subtitle) }
+                }
+                if card.isPayment {
+                    Section {
+                        Picker("Network", selection: Binding(get: { card.network ?? .visa }, set: { card.network = $0 })) {
+                            ForEach(CardNetwork.allCases, id: \.self) { Text($0.name).tag($0) }
+                        }
+                        Picker("Card type", selection: Binding(get: { card.funding ?? .debit }, set: { card.funding = $0 })) {
+                            ForEach(CardFunding.allCases, id: \.self) { Text($0.name).tag($0) }
+                        }
+                        TextField("Last four digits", text: text(\.last4))
+                            #if os(iOS)
+                            .keyboardType(.numberPad)
+                            #endif
+                    } header: { Text("Payment card profile") } footer: {
+                        Text("Only the last four digits are kept. Never enter the full number, CVV or PIN. This profile can't make payments: use Apple Wallet to pay.")
+                    }
+                } else if card.kind != .personal {
+                    Section {
+                        TextField(card.kind == .student ? "Student number" : "Card number (optional)", text: text(\.identifier))
+                    } footer: { Text("Shown only after \(DeviceAuth.biometryName). Don't store PINs or security codes.") }
                 }
             }
             Section("Colour") {
@@ -191,28 +228,33 @@ struct CardEditorView: View {
                     ForEach(CardColour.allCases, id: \.self) { c in
                         let (r, g, b) = c.rgb
                         Button { card.colour = c } label: {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(red: r, green: g, blue: b))
-                                .frame(height: 34)
+                            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(red: r, green: g, blue: b)).frame(height: 34)
                                 .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(card.colour == c ? Theme.accent : .clear, lineWidth: 2))
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(c.name + (card.colour == c ? ", selected" : ""))
+                        .buttonStyle(.plain).accessibilityLabel(c.name + (card.colour == c ? ", selected" : ""))
                     }
                 }
                 .padding(.vertical, 4)
+                if card.kind != .membership {
+                    Picker("Finish", selection: Binding(get: { card.texture ?? .matte }, set: { card.texture = $0 })) {
+                        ForEach(CardTexture.allCases, id: \.self) { Text($0.name).tag($0) }
+                    }
+                }
             }
             if !card.isBuiltIn {
                 if let original {
                     Section {
-                        PhotosPicker(selection: $pick, matching: .images) { Label(original.faceImage == nil ? "Add a picture" : "Change picture", systemImage: "photo") }
-                        if original.faceImage != nil {
+                        PhotosPicker(selection: $pick, matching: .images) { Label(original.faceImage == nil ? "Use a picture" : "Change picture", systemImage: "photo") }
+                        if card.faceImage != nil {
                             Button("Remove picture", role: .destructive) { problem = holder.setFace(nil, for: original.id); refresh() }
                         }
-                    } header: { Text("Picture") } footer: { Text("Your own picture on the card's face. Don't import bank or payment cards.") }
+                    } header: { Text("Picture") } footer: {
+                        Text("Numbers, dates, codes and barcodes in the picture are covered on this device before it's saved.")
+                    }
                 }
                 Section {
                     TextField("Note (optional)", text: $card.note, axis: .vertical).lineLimit(3...6)
-                } header: { Text("Private note") } footer: { Text("Shown on the back only after \(DeviceAuth.biometryName).") }
+                } header: { Text("Private note") } footer: { Text("Shown only after \(DeviceAuth.biometryName). PINs and security codes are refused.") }
             } else {
                 Section { Toggle("Show in the holder", isOn: Binding(get: { !card.hidden }, set: { card.hidden = !$0 })) }
             }
@@ -239,18 +281,19 @@ struct CardEditorView: View {
                 let data = try? await item.loadTransferable(type: Data.self)
                 pick = nil
                 problem = data == nil ? "That picture couldn't be opened." : holder.setFace(data, for: id)
+                if problem == nil, holder.lastRedactions > 0 { notice = "Covered \(holder.lastRedactions) area\(holder.lastRedactions == 1 ? "" : "s") with numbers or codes." }
                 refresh()
             }
         }
-        .alert("Card", isPresented: .init(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+        .alert("Card", isPresented: .init(get: { problem != nil || notice != nil }, set: { if !$0 { problem = nil; notice = nil } })) {
             Button("OK", role: .cancel) {}
-        } message: { Text(problem ?? "") }
+        } message: { Text(problem ?? notice ?? "") }
         .confirmationDialog("Delete this card?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete card", role: .destructive) { if let id = original?.id { problem = holder.delete(id); if problem == nil { dismiss() } } }
         }
     }
 
-    /// Picks up the saved picture while keeping unsaved text edits.
+    /// Picks up the saved picture while keeping unsaved edits.
     private func refresh() {
         guard let saved = holder.allCards.first(where: { $0.id == card.id }) else { return }
         card.faceImage = saved.faceImage

@@ -18,6 +18,21 @@ Designer brands: LYRA ships no designer patterns, logos or lettering, and does n
 import a photo of a holder they own; it stays on their device. Bundling any brand's artwork in a public release
 would need that brand's permission.
 
+## Personal digital cardholder
+
+| Part | Status |
+|---|---|
+| Card types: credit and debit card profiles, student IDs, membership, loyalty, gift and custom cards (up to 12) | built; model tested |
+| Create (type-aware form), detail screen, edit, reorder, hide, delete with confirmation; colours, finishes (matte, leather, brushed metal, linen) and pictures | built, Simulator |
+| Payment card profiles keep only bank, network, credit/debit/prepaid, nickname and last four digits; no field for the full number, CVV, PIN or banking credentials; text that records a PIN or security code, or 12+ digits in a row, is refused | tested (`CardholderTests`) |
+| Encrypted storage: AES-256-GCM, key generated on the device and kept in the Keychain (this device only, after first unlock), plus iOS Data Protection; older plaintext files sealed on first launch; a file that can't be opened yet is never overwritten; failed saves are reported | built; migration and sealing checked in the Simulator (signed build) |
+| Private details (last four, card numbers, notes) only after Face ID / passcode, on the card back and the detail screen | built |
+| Imported card pictures: numbers, dates, codes and barcodes covered on the device (Vision text and barcode recognition) before saving | built; rule tested, recognition not yet checked on the iPhone |
+| Kept out of the account server and the assistant: nothing in the cardholder is sent anywhere or exposed to the on-device model or App Intents | by design (no such code path) |
+| Payment profiles can't pay and say so; "Open Apple Wallet" opens Apple's own card setup (`PKPassLibrary.openPaymentSetup`) | built |
+
+No paid service is needed for any of this.
+
 ## Apple Wallet pass (PassKit)
 
 The membership page adds a **signed** `.pkpass` with Apple's own Add to Wallet sheet (`PKAddPassesViewController`)

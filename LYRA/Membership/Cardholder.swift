@@ -136,54 +136,9 @@ struct CardholderView: View {
         .rotation3DEffect(.degrees(presented ? turn : 0), axis: (0, 1, 0), perspective: 0.5)
     }
 
-    @ViewBuilder private func face(_ c: DeckCard, width: CGFloat) -> some View {
-        switch c.kind {
-        case .membership:
-            if let m = store.membership { CardFront(membership: m, revealed: false) } else { CardPlaceholder(name: settings.displayName) }
-        case .account:
-            PlainCard(colour: c.colour, label: "ACCOUNT", title: settings.displayName.isEmpty ? "Add your name" : settings.displayName,
-                      detail: "Your LYRA account", symbol: "person.crop.circle", width: width)
-        case .security:
-            PlainCard(colour: c.colour, label: "SECURITY", title: lock.enabled ? "\(DeviceAuth.biometryName) lock on" : "App lock off",
-                      detail: "On-device AI · nothing sent to a cloud AI", symbol: "faceid", width: width)
-        case .personal:
-            if let img = holder.face(c) {
-                RoundedRectangle(cornerRadius: width * 0.055, style: .continuous).fill(.black)
-                    .overlay { Image(decorative: img, scale: 1).resizable().scaledToFill() }
-                    .clipShape(RoundedRectangle(cornerRadius: width * 0.055, style: .continuous))
-                    .overlay(alignment: .bottomLeading) {
-                        Text(c.title).font(.system(size: width * 0.05, weight: .semibold)).foregroundStyle(.white)
-                            .shadow(color: .black.opacity(0.6), radius: 3).padding(width * 0.06)
-                    }
-            } else {
-                PlainCard(colour: c.colour, label: c.subtitle.isEmpty ? "PERSONAL" : c.subtitle.uppercased(), title: c.title,
-                          detail: "Personal card · not a payment card", symbol: "sparkle", width: width)
-            }
-        }
-    }
+    private func face(_ c: DeckCard, width: CGFloat) -> some View { DeckCardFace(card: c, width: width) }
 
-    @ViewBuilder private func back(_ c: DeckCard, width: CGFloat) -> some View {
-        switch c.kind {
-        case .membership:
-            // The number stays hidden here; revealing it needs Face ID in Membership.
-            if let m = store.membership { CardBack(membership: m, revealed: false) }
-            else { PlainCard(colour: c.colour, label: "MEMBERSHIP", title: "No card yet", detail: "Create it in Membership", symbol: "sparkle", width: width) }
-        case .account:
-            PlainCard(colour: c.colour, label: "ACCOUNT", title: store.membership.map { "Member since \($0.memberSince(calendar: .current))" } ?? "No membership yet",
-                      detail: "Card details opens your account", symbol: "info.circle", width: width)
-        case .security:
-            PlainCard(colour: c.colour, label: "SECURITY", title: store.locked ? "Membership card locked" : "Membership card unlocked",
-                      detail: "Card details opens Security & privacy", symbol: store.locked ? "lock.fill" : "lock.open", width: width)
-        case .personal:
-            if c.note.isEmpty {
-                PlainCard(colour: c.colour, label: "NOTE", title: "No note", detail: "Add one in Wallet Studio", symbol: "note.text", width: width)
-            } else if noteOpen == c.id {
-                PlainCard(colour: c.colour, label: "PRIVATE NOTE", title: c.note, detail: "", symbol: "lock.open", width: width, wrapsTitle: true)
-            } else {
-                PlainCard(colour: c.colour, label: "PRIVATE NOTE", title: "Hidden", detail: "\(DeviceAuth.biometryName) to view", symbol: "lock.fill", width: width)
-            }
-        }
-    }
+    private func back(_ c: DeckCard, width: CGFloat) -> some View { DeckCardBack(card: c, width: width, revealed: noteOpen == c.id) }
 
     @ViewBuilder private func menu(_ c: DeckCard) -> some View {
         Button { holder.bring(c.id, toFront: true) } label: { Label("Move to front", systemImage: "square.3.layers.3d.top.filled") }
@@ -233,9 +188,9 @@ struct CardholderView: View {
 
     private func flip(_ c: DeckCard) {
         let showingBack = !flipped
-        if showingBack, c.kind == .personal, !c.note.isEmpty, noteOpen != c.id {
+        if showingBack, !c.isBuiltIn, c.hasPrivateDetails, noteOpen != c.id {
             Task {
-                if await DeviceAuth.confirm("View the private note on \(c.title)") == .allowed { noteOpen = c.id; turnCard() }
+                if await DeviceAuth.confirm("View the details on \(c.title)") == .allowed { noteOpen = c.id; turnCard() }
             }
             return
         }
@@ -313,11 +268,13 @@ struct PlainCard: View {
     var symbol: String
     var width: CGFloat
     var wrapsTitle = false
+    var texture: CardTexture? = nil
     var body: some View {
         let (r, g, b) = colour.rgb
         let shape = RoundedRectangle(cornerRadius: width * 0.055, style: .continuous)
         let ink = colour == .stone ? Color(red: 0.16, green: 0.15, blue: 0.13) : CardPalette.champagne
         shape.fill(Color(red: r, green: g, blue: b))
+            .overlay { CardTextureOverlay(texture: texture ?? .matte).clipShape(shape) }
             .overlay { LinearGradient(colors: [.white.opacity(0.05), .black.opacity(0.18)], startPoint: .top, endPoint: .bottom).clipShape(shape) }
             // The label sits in the top band, the only part showing while the card stands in a slot.
             .overlay(alignment: .topLeading) {

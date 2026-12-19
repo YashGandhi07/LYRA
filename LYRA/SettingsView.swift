@@ -90,6 +90,8 @@ struct SettingsView: View {
             CardholderView(selected: $holderCard, onEdit: { studioCard = $0 })
                 .zIndex(1)
                 .sheet(item: $studioCard) { c in NavigationStack { CardEditorView(card: c) } }
+                .contextMenu { Button { studioOpen = true } label: { Label("Wallet Studio", systemImage: "wallet.bifold") } }
+                .navigationDestination(isPresented: $studioOpen) { WalletStudioView() }
         } else if let m = membership.membership {
             NavigationLink { MembershipView() } label: {
                 CardFront(membership: m, revealed: false).shadow(color: .black.opacity(0.35), radius: 14, y: 8)
@@ -117,7 +119,7 @@ struct SettingsView: View {
             switch holderCard?.kind {
             case .account: AccountView().screenBackground().navigationTitle("Account")
             case .security: SecurityPrivacyView(talk: talk, call: call).screenBackground().navigationTitle("Security & privacy")
-            case .personal: WalletStudioView()
+            case .some(let k) where !k.isBuiltIn: CardDetailView(cardID: holderCard?.id ?? "")
             default: MembershipView()
             }
         }
