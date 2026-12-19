@@ -1,0 +1,266 @@
+import Foundation
+
+// The owner's cardholder on You: a photographed holder (a bundled original design or the owner's own imported
+// artwork) with LYRA's cards standing in its pocket. This file holds the data and the arithmetic; the app draws it.
+//
+// Every design is one image plus where its pocket is. The cards are live views placed by `HolderGeometry`, so any
+// photograph of a card holder can be used: the app hides whatever cards the photo shows and stands LYRA's cards in
+// the same place.
+
+/// Where things are in a design's image, as fractions of its width (x) and height (y).
+public struct HolderGeometry: Codable, Equatable, Sendable {
+    /// Image width / height.
+    public var aspect: Double
+    /// The cards' left and right edges.
+    public var cardLeft: Double
+    public var cardRight: Double
+    /// Top edge of the backmost card when every card is in the pocket.
+    public var cardTop: Double
+    /// Top edge of the holder's back panel (above it is background).
+    public var backTop: Double
+    /// The pocket's lip: cards disappear behind everything below this line.
+    public var pocketLine: Double
+
+    public init(aspect: Double, cardLeft: Double, cardRight: Double, cardTop: Double, backTop: Double, pocketLine: Double) {
+        self.aspect = aspect; self.cardLeft = cardLeft; self.cardRight = cardRight
+        self.cardTop = cardTop; self.backTop = backTop; self.pocketLine = pocketLine
+    }
+
+    /// Measured on the approved reference (a 900 x 818 crop): cards 121-779 px wide, backmost card top 44 px,
+    /// back panel 113 px, pocket lip 253 px. LYRA's bundled designs are rendered to the same proportions.
+    public static let reference = HolderGeometry(aspect: 900.0 / 818.0, cardLeft: 121.0 / 900, cardRight: 779.0 / 900,
+                                                 cardTop: 44.0 / 818, backTop: 113.0 / 818, pocketLine: 253.0 / 818)
+
+    /// ISO/IEC 7810 ID-1 card proportions (85.60 x 53.98 mm).
+    public static let cardAspect = 85.60 / 53.98
+
+    /// Card width as a fraction of the image width.
+    public var cardWidth: Double { cardRight - cardLeft }
+    /// Card height as a fraction of the image height.
+    public var cardHeight: Double { cardWidth * aspect / Self.cardAspect }
+
+    /// Top edge (fraction of height) of card `index` of `count`, backmost first. The cards share the space between
+    /// `cardTop` and the pocket lip evenly, so the frontmost card shows as much as each step: three cards in the
+    /// reference stand 70 px apart and the front one shows 70 px.
+    public func cardTop(index: Int, of count: Int) -> Double {
+        guard count > 0 else { return cardTop }
+        let step = (pocketLine - cardTop) / Double(count)
+        return cardTop + step * Double(max(0, min(index, count - 1)))
+    }
+
+    /// Where a card stands when pulled clear of the pocket: its bottom edge just above the lip.
+    public var clearTop: Double { pocketLine - cardHeight - 0.004 }
+
+    /// Puts every value in a usable range and order (used for imported artwork, whose guides the owner sets):
+    /// cards at least 30% wide, the lip below the top card by at least 6%, background above the back panel.
+    public func clamped() -> HolderGeometry {
+        var g = self
+        g.aspect = min(max(aspect, 0.5), 3)
+        g.cardLeft = min(max(cardLeft, 0), 0.6)
+        g.cardRight = min(max(cardRight, g.cardLeft + 0.3), 1)
+        g.pocketLine = min(max(pocketLine, 0.12), 0.9)
+        g.cardTop = min(max(cardTop, 0), g.pocketLine - 0.06)
+        g.backTop = min(max(backTop, g.cardTop), g.pocketLine)
+        return g
+    }
+}
+
+/// A cardholder design: bundled original artwork, or the owner's imported image (kept on the device only).
+public struct HolderDesign: Codable, Equatable, Identifiable, Sendable {
+    public enum Source: Codable, Equatable, Sendable {
+        case bundled(asset: String)
+        case imported(file: String)
+    }
+    public var id: String
+    public var name: String
+    public var source: Source
+    public var geometry: HolderGeometry
+    /// Imported photographs usually show cards of their own: when true the app paints over them (background above
+    /// the back panel, the photo's own leather below it) so only LYRA's live cards show.
+    public var hidesPhotographedCards: Bool
+
+    public init(id: String, name: String, source: Source, geometry: HolderGeometry, hidesPhotographedCards: Bool) {
+        self.id = id; self.name = name; self.source = source; self.geometry = geometry
+        self.hidesPhotographedCards = hidesPhotographedCards
+    }
+
+    public var isImported: Bool { if case .imported = source { true } else { false } }
+
+    /// LYRA's own designs, rendered by scripts/make-cardholder.swift: original artwork, no lettering or monogram.
+    public static let bundled: [HolderDesign] = [
+        HolderDesign(id: "weave", name: "Noir weave", source: .bundled(asset: "CardholderWeave"), geometry: .reference(aspect: 1320.0 / 1200), hidesPhotographedCards: false),
+        HolderDesign(id: "leather", name: "Noir leather", source: .bundled(asset: "CardholderLeather"), geometry: .reference(aspect: 1320.0 / 1200), hidesPhotographedCards: false),
+    ]
+}
+
+extension HolderGeometry {
+    /// The reference proportions for an image of a slightly different aspect.
+    public static func reference(aspect: Double) -> HolderGeometry { var g = reference; g.aspect = aspect; return g }
+}
+
+/// Leather colours for cards: the three from the reference, and a few more.
+public enum CardColour: String, Codable, CaseIterable, Sendable {
+    case noir, olive, taupe, cognac, navy, bordeaux, forest, stone
+    public var name: String {
+        switch self {
+        case .noir: "Noir"; case .olive: "Olive"; case .taupe: "Taupe"; case .cognac: "Cognac"
+        case .navy: "Navy"; case .bordeaux: "Bordeaux"; case .forest: "Forest"; case .stone: "Stone"
+        }
+    }
+    /// sRGB, 0-1.
+    public var rgb: (Double, Double, Double) {
+        switch self {
+        case .noir: (0.098, 0.110, 0.122)
+        case .olive: (0.290, 0.275, 0.235)
+        case .taupe: (0.424, 0.361, 0.325)
+        case .cognac: (0.478, 0.302, 0.188)
+        case .navy: (0.122, 0.157, 0.231)
+        case .bordeaux: (0.341, 0.129, 0.153)
+        case .forest: (0.165, 0.243, 0.196)
+        case .stone: (0.588, 0.561, 0.522)
+        }
+    }
+}
+
+/// One card in the holder. The membership, account and security cards are LYRA's and open real pages; personal
+/// cards are the owner's own (a name, a colour or picture, an optional private note). None is a payment card.
+public struct DeckCard: Codable, Equatable, Identifiable, Sendable {
+    public enum Kind: String, Codable, Sendable { case membership, account, security, personal }
+    public var id: String
+    public var kind: Kind
+    public var title: String
+    public var subtitle: String
+    public var colour: CardColour
+    /// File name of an imported picture used as the card's face (personal cards).
+    public var faceImage: String?
+    /// Private note on the back of a personal card; shown only after Face ID.
+    public var note: String
+    public var hidden: Bool
+
+    public init(id: String = UUID().uuidString, kind: Kind, title: String, subtitle: String = "", colour: CardColour,
+                faceImage: String? = nil, note: String = "", hidden: Bool = false) {
+        self.id = id; self.kind = kind; self.title = title; self.subtitle = subtitle; self.colour = colour
+        self.faceImage = faceImage; self.note = note; self.hidden = hidden
+    }
+
+    public var isBuiltIn: Bool { kind != .personal }
+}
+
+public enum CardholderProblem: Error, Equatable, Sendable {
+    case full, emptyTitle, tooLong(field: String, limit: Int), looksLikeCardNumber, builtInCannotBeDeleted, notFound
+
+    public var message: String {
+        switch self {
+        case .full: "The holder takes up to \(CardholderState.maxCards) cards."
+        case .emptyTitle: "Give the card a name."
+        case .tooLong(let field, let limit): "Keep the \(field) to \(limit) characters."
+        case .looksLikeCardNumber: "That looks like a card number. LYRA's cards aren't payment cards, so card numbers aren't stored here."
+        case .builtInCannotBeDeleted: "LYRA's own cards can be hidden but not deleted."
+        case .notFound: "That card is no longer in the holder."
+        }
+    }
+}
+
+/// Everything the owner has chosen: the design, imported designs, and the cards in order (backmost first).
+public struct CardholderState: Codable, Equatable, Sendable {
+    public static let maxCards = 8
+    public static let titleLimit = 24, subtitleLimit = 40, noteLimit = 280
+
+    public var designID: String
+    public var importedDesigns: [HolderDesign]
+    public var cards: [DeckCard]
+
+    public init(designID: String = "weave", importedDesigns: [HolderDesign] = [], cards: [DeckCard] = CardholderState.defaultCards) {
+        self.designID = designID; self.importedDesigns = importedDesigns; self.cards = cards
+    }
+
+    /// As in the reference: black membership card at the back, olive account card, taupe security card in front.
+    public static let defaultCards: [DeckCard] = [
+        DeckCard(id: "membership", kind: .membership, title: "Membership", colour: .noir),
+        DeckCard(id: "account", kind: .account, title: "Account", colour: .olive),
+        DeckCard(id: "security", kind: .security, title: "Security", colour: .taupe),
+    ]
+
+    public var designs: [HolderDesign] { HolderDesign.bundled + importedDesigns }
+    public var design: HolderDesign { designs.first { $0.id == designID } ?? HolderDesign.bundled[0] }
+    public var visibleCards: [DeckCard] { cards.filter { !$0.hidden } }
+
+    /// Checks a personal card's text; returns the cleaned card.
+    public static func validated(_ card: DeckCard) -> Result<DeckCard, CardholderProblem> {
+        var c = card
+        c.title = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        c.subtitle = card.subtitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        c.note = card.note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if c.title.isEmpty { return .failure(.emptyTitle) }
+        if c.title.count > titleLimit { return .failure(.tooLong(field: "name", limit: titleLimit)) }
+        if c.subtitle.count > subtitleLimit { return .failure(.tooLong(field: "line under the name", limit: subtitleLimit)) }
+        if c.note.count > noteLimit { return .failure(.tooLong(field: "note", limit: noteLimit)) }
+        if [c.title, c.subtitle, c.note].contains(where: looksLikeCardNumber) { return .failure(.looksLikeCardNumber) }
+        return .success(c)
+    }
+
+    /// True for text containing 12 or more digits in a row (spaces and dashes between them allowed), the shape of a
+    /// payment card number.
+    public static func looksLikeCardNumber(_ text: String) -> Bool {
+        var run = 0
+        for ch in text {
+            if ch.isASCII && ch.isNumber { run += 1; if run >= 12 { return true } }
+            else if ch == " " || ch == "-" { continue }
+            else { run = 0 }
+        }
+        return false
+    }
+
+    /// Adds a personal card at the front of the holder.
+    public mutating func add(_ card: DeckCard) -> CardholderProblem? {
+        guard cards.count < Self.maxCards else { return .full }
+        var c = card; c.kind = .personal
+        switch Self.validated(c) {
+        case .failure(let p): return p
+        case .success(let ok): cards.append(ok); return nil
+        }
+    }
+
+    public mutating func update(_ card: DeckCard) -> CardholderProblem? {
+        guard let i = cards.firstIndex(where: { $0.id == card.id }) else { return .notFound }
+        if cards[i].isBuiltIn {
+            // LYRA's cards keep their kind and name; only colour and visibility change.
+            cards[i].colour = card.colour; cards[i].hidden = card.hidden
+            return nil
+        }
+        switch Self.validated(card) {
+        case .failure(let p): return p
+        case .success(let ok): cards[i] = ok; cards[i].kind = .personal; return nil
+        }
+    }
+
+    public mutating func delete(id: String) -> CardholderProblem? {
+        guard let i = cards.firstIndex(where: { $0.id == id }) else { return .notFound }
+        if cards[i].isBuiltIn { return .builtInCannotBeDeleted }
+        cards.remove(at: i)
+        return nil
+    }
+
+    public mutating func move(from source: IndexSet, to destination: Int) {
+        let moving = source.sorted().map { cards[$0] }
+        var rest = cards.enumerated().filter { !source.contains($0.offset) }.map(\.element)
+        let before = source.filter { $0 < destination }.count
+        rest.insert(contentsOf: moving, at: max(0, min(rest.count, destination - before)))
+        cards = rest
+    }
+
+    public mutating func addDesign(_ design: HolderDesign) {
+        var d = design; d.geometry = d.geometry.clamped()
+        importedDesigns.append(d)
+        designID = d.id
+    }
+
+    /// Removes an imported design; returns its file name so the caller can delete the image.
+    public mutating func removeDesign(id: String) -> String? {
+        guard let i = importedDesigns.firstIndex(where: { $0.id == id }) else { return nil }
+        let d = importedDesigns.remove(at: i)
+        if designID == id { designID = HolderDesign.bundled[0].id }
+        if case .imported(let file) = d.source { return file }
+        return nil
+    }
+}

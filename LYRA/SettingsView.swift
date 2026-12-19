@@ -15,7 +15,9 @@ struct SettingsView: View {
     @State private var walletSheet = false
     @State private var walletFallback = false
     @State private var detailsOpen = false
-    @State private var holderCard: HolderCard?
+    @State private var holderCard: DeckCard?
+    @State private var studioCard: DeckCard?
+    @State private var studioOpen = false
     @AppStorage("you.cardholder") private var cardholderTheme = true
     #if DEBUG
     @State private var debugPage = ["health", "membership", "account", "legal", "support"].contains(UserDefaults.standard.string(forKey: "debugTab") ?? "")
@@ -51,8 +53,9 @@ struct SettingsView: View {
         .scrollIndicators(.hidden)
         #if DEBUG
         .onAppear {                                              // screenshots only: -debugHolderCard 0|1|2
-            if let i = UserDefaults.standard.object(forKey: "debugHolderCard") as? Int ?? Int(UserDefaults.standard.string(forKey: "debugHolderCard") ?? "") {
-                holderCard = HolderCard(rawValue: i)
+            if let i = UserDefaults.standard.object(forKey: "debugHolderCard") as? Int ?? Int(UserDefaults.standard.string(forKey: "debugHolderCard") ?? ""),
+               CardholderStore.shared.cards.indices.contains(i) {
+                holderCard = CardholderStore.shared.cards[i]
             }
         }
         #endif
@@ -84,10 +87,9 @@ struct SettingsView: View {
     /// The cardholder (the owner's personal theme, on by default) or, with it off, the membership card alone.
     @ViewBuilder private var cardArea: some View {
         if cardholderTheme {
-            CardholderView(selected: $holderCard)
-                .frame(height: 330)
-                .padding(.vertical, 12)
-                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            CardholderView(selected: $holderCard, onEdit: { studioCard = $0 })
+                .zIndex(1)
+                .sheet(item: $studioCard) { c in NavigationStack { CardEditorView(card: c) } }
         } else if let m = membership.membership {
             NavigationLink { MembershipView() } label: {
                 CardFront(membership: m, revealed: false).shadow(color: .black.opacity(0.35), radius: 14, y: 8)
@@ -112,9 +114,10 @@ struct SettingsView: View {
         }
         .buttonStyle(.plain)
         .navigationDestination(isPresented: $detailsOpen) {
-            switch holderCard {
+            switch holderCard?.kind {
             case .account: AccountView().screenBackground().navigationTitle("Account")
             case .security: SecurityPrivacyView(talk: talk, call: call).screenBackground().navigationTitle("Security & privacy")
+            case .personal: WalletStudioView()
             default: MembershipView()
             }
         }
@@ -224,6 +227,7 @@ struct SettingsView: View {
             row("waveform", "Voice & Assistant") { voicePage }
             row("fork.knife", "Health & Nutrition") { NutritionView() }
             row("person", "Personalisation") { PersonalizationView() }
+            row("wallet.bifold", "Wallet Studio") { WalletStudioView() }
             row("cloud.sun", "Weather", value: weather.isEnabled ? "On" : "Off") { WeatherSettingsView() }
             row("bell", "Notifications & Alerts") { AlertsSettingsView() }
             row("phone", "Calls") { CallsSettingsView() }

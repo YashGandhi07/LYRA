@@ -1,0 +1,107 @@
+import Foundation
+import Testing
+@testable import LYRAKit
+
+@Suite struct CardholderGeometryTests {
+    @Test func referenceStacksThreeCardsSeventyPixelsApart() {
+        let g = HolderGeometry.reference
+        let tops = (0..<3).map { g.cardTop(index: $0, of: 3) * 818 }
+        #expect(abs(tops[0] - 44) < 0.5)
+        #expect(abs(tops[1] - 113.7) < 1)                 // measured 113
+        #expect(abs(tops[2] - 183.3) < 1)                 // measured 183
+        #expect(abs((g.pocketLine * 818 - tops[2]) - (tops[1] - tops[0])) < 0.01)   // the front card shows one step
+    }
+
+    @Test func cardsKeepIDOneProportions() {
+        let g = HolderGeometry.reference
+        let widthPx = g.cardWidth * 900, heightPx = g.cardHeight * 818
+        #expect(abs(widthPx / heightPx - HolderGeometry.cardAspect) < 0.001)
+    }
+
+    @Test func pulledCardClearsThePocket() {
+        let g = HolderGeometry.reference
+        #expect(g.clearTop + g.cardHeight < g.pocketLine)
+    }
+
+    @Test func moreCardsShareTheSameSpace() {
+        let g = HolderGeometry.reference
+        #expect(g.cardTop(index: 0, of: 8) == g.cardTop)
+        #expect(g.cardTop(index: 7, of: 8) < g.pocketLine)
+        #expect(g.cardTop(index: 12, of: 8) == g.cardTop(index: 7, of: 8))  // out of range clamps
+    }
+
+    @Test func clampingRepairsBadGuides() {
+        let bad = HolderGeometry(aspect: 9, cardLeft: 0.7, cardRight: 0.5, cardTop: 0.8, backTop: 0.95, pocketLine: 0.05).clamped()
+        #expect(bad.aspect == 3)
+        #expect(bad.cardRight - bad.cardLeft >= 0.3 - 1e-9)
+        #expect(bad.cardTop < bad.pocketLine)
+        #expect(bad.backTop >= bad.cardTop && bad.backTop <= bad.pocketLine)
+    }
+}
+
+@Suite struct CardholderStateTests {
+    @Test func defaultsMatchTheReference() {
+        let s = CardholderState()
+        #expect(s.cards.map(\.kind) == [.membership, .account, .security])
+        #expect(s.cards.map(\.colour) == [.noir, .olive, .taupe])
+        #expect(s.design.id == "weave")
+    }
+
+    @Test func addsPersonalCardsUpToTheLimit() {
+        var s = CardholderState()
+        for i in 0..<5 { #expect(s.add(DeckCard(kind: .personal, title: "Card \(i)", colour: .cognac)) == nil) }
+        #expect(s.cards.count == CardholderState.maxCards)
+        #expect(s.add(DeckCard(kind: .personal, title: "One more", colour: .navy)) == .full)
+    }
+
+    @Test func addingCannotForgeABuiltInCard() {
+        var s = CardholderState()
+        #expect(s.add(DeckCard(kind: .membership, title: "Gym", colour: .forest)) == nil)
+        #expect(s.cards.last?.kind == .personal)
+    }
+
+    @Test func refusesCardNumbersAndBadText() {
+        var s = CardholderState()
+        #expect(s.add(DeckCard(kind: .personal, title: "  ", colour: .noir)) == .emptyTitle)
+        #expect(s.add(DeckCard(kind: .personal, title: "Visa", subtitle: "4111 1111 1111 1111", colour: .noir)) == .looksLikeCardNumber)
+        #expect(s.add(DeckCard(kind: .personal, title: "Gym", colour: .noir, note: "4111-1111-1111")) == .looksLikeCardNumber)
+        #expect(s.add(DeckCard(kind: .personal, title: String(repeating: "a", count: 25), colour: .noir)) == .tooLong(field: "name", limit: 24))
+        #expect(s.add(DeckCard(kind: .personal, title: "Library", subtitle: "Member 2024 · Locker 12", colour: .noir)) == nil)
+    }
+
+    @Test func builtInCardsHideButDoNotDelete() {
+        var s = CardholderState()
+        #expect(s.delete(id: "membership") == .builtInCannotBeDeleted)
+        var m = s.cards[0]; m.hidden = true; m.title = "Renamed"
+        #expect(s.update(m) == nil)
+        #expect(s.cards[0].title == "Membership")      // name kept
+        #expect(s.visibleCards.count == 2)
+    }
+
+    @Test func movesCardsLikeAList() {
+        var s = CardholderState()
+        s.move(from: IndexSet(integer: 2), to: 0)
+        #expect(s.cards.map(\.id) == ["security", "membership", "account"])
+        s.move(from: IndexSet(integer: 0), to: 3)
+        #expect(s.cards.map(\.id) == ["membership", "account", "security"])
+    }
+
+    @Test func importedDesignsSelectAndRemove() {
+        var s = CardholderState()
+        s.addDesign(HolderDesign(id: "mine", name: "Mine", source: .imported(file: "mine.jpg"),
+                                 geometry: HolderGeometry(aspect: 1, cardLeft: 0.9, cardRight: 0.1, cardTop: 0.5, backTop: 0.2, pocketLine: 0.3),
+                                 hidesPhotographedCards: true))
+        #expect(s.design.id == "mine")
+        #expect(s.design.geometry.cardRight > s.design.geometry.cardLeft)   // clamped on the way in
+        #expect(s.removeDesign(id: "mine") == "mine.jpg")
+        #expect(s.design.id == "weave")
+        #expect(s.removeDesign(id: "weave") == nil)                        // bundled designs stay
+    }
+
+    @Test func stateRoundTripsThroughJSON() throws {
+        var s = CardholderState()
+        _ = s.add(DeckCard(kind: .personal, title: "Library", colour: .bordeaux, note: "Locker 12"))
+        let back = try JSONDecoder().decode(CardholderState.self, from: JSONEncoder().encode(s))
+        #expect(back == s)
+    }
+}

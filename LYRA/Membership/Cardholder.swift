@@ -1,105 +1,152 @@
 import LYRAKit
 import SwiftUI
 
-// The owner's optional personal theme for You: a leather cardholder with LYRA's own cards in its pocket. Original
-// artwork drawn in code: black pebbled leather, a stitched pocket, and a woven lower panel in an abstract basket
-// weave. No lettering or monogram on the holder, and no third-party marks. The cards are LYRA's: the membership
-// card, an account card and a security card. None of them is a payment or third-party card.
+// The cardholder on You: a photographed holder (LYRA's original designs, or the owner's private imported artwork)
+// with live cards standing in its pocket. The picture is drawn twice: once behind the cards and once, cut at the
+// pocket lip, in front of them, so the cards really sit inside the pocket.
 //
-// Each card can be pulled out of the pocket, flipped and put back. Nothing animates at rest; motion happens only
-// while the user interacts, and Reduce Motion replaces the flip and slide with a fade.
-
-enum HolderCard: Int, CaseIterable, Identifiable {
-    case membership, account, security
-    var id: Int { rawValue }
-    var title: String { switch self { case .membership: "Membership card"; case .account: "Account card"; case .security: "Security card" } }
-    /// The card's leather colour, from the reference: black, olive, taupe.
-    var colour: Color {
-        switch self {
-        case .membership: Color(red: 0.098, green: 0.110, blue: 0.122)
-        case .account: Color(red: 0.290, green: 0.275, blue: 0.235)
-        case .security: Color(red: 0.424, green: 0.361, blue: 0.325)
-        }
-    }
-}
+// Pulling a card out is two moves, as with a real holder: it slides up from behind the lip until it clears the
+// pocket, then comes forward and settles in front. Putting it back reverses that. Tap a presented card to flip it,
+// swipe sideways for the next card, swipe down (or tap the holder) to put it back. Nothing moves at rest; with
+// Reduce Motion the moves become fades.
 
 struct CardholderView: View {
-    @Binding var selected: HolderCard?
+    @Binding var selected: DeckCard?
+    /// For previews in Wallet Studio: a design being adjusted, drawn without interaction.
+    var previewDesign: HolderDesign?
+    var onEdit: ((DeckCard) -> Void)?
+
     @Environment(AppSettings.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var holder = CardholderStore.shared
     @State private var store = MembershipStore.shared
     @State private var lock = AppLock.shared
+    @State private var phase: Phase = .resting
     @State private var flipped = false
-    @State private var drag: CGFloat = 0
     @State private var turn: Double = 0
+    @State private var drag: CGSize = .zero
+    @State private var noteOpen: String?
+    @State private var busy = false
+
+    enum Phase { case resting, clearBehind, clearFront, presented }
+
+    private var interactive: Bool { previewDesign == nil }
 
     var body: some View {
-        GeometryReader { g in
-            let w = min(g.size.width * 0.78, 300), h = w * 0.84
-            let cardW = w * 0.84, cardH = cardW / 1.586
-            let holderTop = g.size.height - h
+        let design = previewDesign ?? holder.design
+        let g = design.geometry
+        let cards = holder.cards
+        GeometryReader { geo in
+            let W = geo.size.width, H = W / g.aspect
+            let cw = g.cardWidth * W, ch = g.cardHeight * H
+            let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
             ZStack(alignment: .topLeading) {
-                // Back panel of the holder, visible at the sides above the pocket.
-                HolderLeather(seed: 7).frame(width: w, height: h * 0.87)
-                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: w * 0.05, bottomLeadingRadius: w * 0.07, bottomTrailingRadius: w * 0.07, topTrailingRadius: w * 0.05, style: .continuous))
-                    .offset(x: (g.size.width - w) / 2, y: holderTop + h * 0.13)
-                // The cards, back to front. A pulled card rises out above the pocket.
-                ForEach(HolderCard.allCases) { c in
-                    let resting = holderTop + h * (-0.17 + 0.10 * Double(c.rawValue))
-                    let pulled = holderTop + h * 0.30 - cardH - 10 + max(0, drag)
-                    face(c, width: cardW)
-                        .frame(width: cardW, height: cardH)
-                        .shadow(color: .black.opacity(selected == c ? 0.35 : 0.2), radius: selected == c ? 10 : 3, y: selected == c ? 6 : 1)
-                        .opacity(selected != nil && selected != c ? 0.75 : 1)
-                        .offset(x: (g.size.width - cardW) / 2, y: selected == c ? pulled : resting)
-                        .onTapGesture { tap(c) }
-                        .gesture(selected == c ? returnDrag : nil)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(c.title + (selected == c ? (flipped ? ", back, pulled out" : ", pulled out") : ", in the pocket"))
-                        .accessibilityHint(selected == c ? "Double-tap to flip. Swipe down to put it back." : "Double-tap to pull it out.")
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction(named: "Put back") { putBack() }
-                }
-                // The pocket front and the woven panel, over the cards.
-                HolderFront(width: w, height: h)
-                    .offset(x: (g.size.width - w) / 2, y: holderTop + h * 0.30)
-                    .allowsHitTesting(selected != nil)
+                photo(holder.backImage(design), W, H)
+                    .clipShape(shape)
                     .onTapGesture { putBack() }
                     .accessibilityHidden(true)
+                ForEach(Array(cards.enumerated()), id: \.element.id) { i, card in
+                    let isSel = selected?.id == card.id
+                    let lifted = isSel && phase != .resting
+                    cardView(card, width: cw, height: ch, presented: isSel && phase == .presented)
+                        .frame(width: cw, height: ch)
+                        .shadow(color: .black.opacity(lifted ? 0.38 : 0.22), radius: lifted ? 14 : 2.5, y: lifted ? 8 : 1)
+                        .scaleEffect(isSel && phase == .presented ? 1.04 : 1)
+                        .offset(x: g.cardLeft * W + (isSel ? drag.width : 0), y: y(card, i, cards.count, g, H, ch))
+                        .zIndex(isSel && (phase == .presented || phase == .clearFront) ? 100 : Double(i))
+                        .onTapGesture { tap(card) }
+                        .gesture(isSel && phase == .presented ? presentedDrag(cards) : nil)
+                        .contextMenu { if interactive { menu(card) } }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(label(card, selected: isSel))
+                        .accessibilityHint(isSel ? "Double-tap to flip." : "Double-tap to pull it out.")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction(named: "Put back") { putBack() }
+                        .accessibilityAction(named: "Move to front") { holder.bring(card.id, toFront: true) }
+                }
+                // Occlusion where the cards go into the pocket.
+                LinearGradient(colors: [.clear, .black.opacity(0.32)], startPoint: .top, endPoint: .bottom)
+                    .frame(width: cw, height: max(6, H * 0.018))
+                    .offset(x: g.cardLeft * W, y: g.pocketLine * H - max(6, H * 0.018))
+                    .zIndex(60).allowsHitTesting(false)
+                photo(holder.image(design), W, H)
+                    .mask(alignment: .top) { VStack(spacing: 0) { Color.clear.frame(height: g.pocketLine * H); Color.black } }
+                    .clipShape(shape)
+                    .contentShape(Rectangle().offset(y: g.pocketLine * H))
+                    .onTapGesture { putBack() }
+                    .zIndex(70)
+                    .accessibilityHidden(true)
             }
+            .frame(width: W, height: H, alignment: .topLeading)
         }
-        .sensoryFeedback(.impact(weight: .medium, intensity: 0.8), trigger: selected)
+        .aspectRatio(g.aspect, contentMode: .fit)
+        .allowsHitTesting(interactive)
+        .sensoryFeedback(.impact(weight: .medium, intensity: 0.7), trigger: phase == .presented)
         .sensoryFeedback(.impact(weight: .light), trigger: flipped)
-        .onDisappear { selected = nil; flipped = false }
+        .onChange(of: selected?.id) { _, id in if id == nil { phase = .resting; flipped = false; drag = .zero } }
+        .onAppear { if selected != nil { phase = .presented } }   // a card chosen before the view appeared (screenshots)
+        .onDisappear { selected = nil; phase = .resting; flipped = false; noteOpen = nil }
+    }
+
+    // MARK: Layout
+
+    @ViewBuilder private func photo(_ img: CGImage?, _ W: CGFloat, _ H: CGFloat) -> some View {
+        if let img {
+            Image(decorative: img, scale: 1).resizable().interpolation(.high).frame(width: W, height: H)
+        } else {
+            Rectangle().fill(Theme.panel).frame(width: W, height: H)
+        }
+    }
+
+    private func y(_ card: DeckCard, _ i: Int, _ n: Int, _ g: HolderGeometry, _ H: CGFloat, _ ch: CGFloat) -> CGFloat {
+        guard selected?.id == card.id else { return g.cardTop(index: i, of: n) * H }
+        switch phase {
+        case .resting: return g.cardTop(index: i, of: n) * H
+        case .clearBehind, .clearFront: return g.clearTop * H
+        case .presented: return (H - ch) / 2 + H * 0.05 + max(0, drag.height)
+        }
     }
 
     // MARK: Cards
 
-    @ViewBuilder private func face(_ c: HolderCard, width: CGFloat) -> some View {
-        let showBack = selected == c && flipped
+    @ViewBuilder private func cardView(_ c: DeckCard, width: CGFloat, height: CGFloat, presented: Bool) -> some View {
+        let showBack = presented && flipped
         ZStack {
-            front(c, width: width).opacity(showBack ? 0 : 1)
+            face(c, width: width).opacity(showBack ? 0 : 1)
             back(c, width: width).opacity(showBack ? 1 : 0)
         }
-        // Two-stage turn: edge-on at 90°, the face swaps out of sight, then the other side turns in. Never mirrored.
-        .rotation3DEffect(.degrees(selected == c ? turn : 0), axis: (0, 1, 0), perspective: 0.5)
+        .overlay { CardSheen(width: width) }
+        .rotation3DEffect(.degrees(presented ? turn : 0), axis: (0, 1, 0), perspective: 0.5)
     }
 
-    @ViewBuilder private func front(_ c: HolderCard, width: CGFloat) -> some View {
-        switch c {
+    @ViewBuilder private func face(_ c: DeckCard, width: CGFloat) -> some View {
+        switch c.kind {
         case .membership:
             if let m = store.membership { CardFront(membership: m, revealed: false) } else { CardPlaceholder(name: settings.displayName) }
         case .account:
             PlainCard(colour: c.colour, label: "ACCOUNT", title: settings.displayName.isEmpty ? "Add your name" : settings.displayName,
-                      detail: "Local account on this iPhone", symbol: "person.crop.circle", width: width)
+                      detail: "Your LYRA account", symbol: "person.crop.circle", width: width)
         case .security:
-            PlainCard(colour: c.colour, label: "SECURITY", title: lock.enabled ? "Face ID lock on" : "Face ID lock off",
+            PlainCard(colour: c.colour, label: "SECURITY", title: lock.enabled ? "\(DeviceAuth.biometryName) lock on" : "App lock off",
                       detail: "On-device AI · nothing sent to a cloud AI", symbol: "faceid", width: width)
+        case .personal:
+            if let img = holder.face(c) {
+                RoundedRectangle(cornerRadius: width * 0.055, style: .continuous).fill(.black)
+                    .overlay { Image(decorative: img, scale: 1).resizable().scaledToFill() }
+                    .clipShape(RoundedRectangle(cornerRadius: width * 0.055, style: .continuous))
+                    .overlay(alignment: .bottomLeading) {
+                        Text(c.title).font(.system(size: width * 0.05, weight: .semibold)).foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.6), radius: 3).padding(width * 0.06)
+                    }
+            } else {
+                PlainCard(colour: c.colour, label: c.subtitle.isEmpty ? "PERSONAL" : c.subtitle.uppercased(), title: c.title,
+                          detail: "Personal card · not a payment card", symbol: "sparkle", width: width)
+            }
         }
     }
 
-    @ViewBuilder private func back(_ c: HolderCard, width: CGFloat) -> some View {
-        switch c {
+    @ViewBuilder private func back(_ c: DeckCard, width: CGFloat) -> some View {
+        switch c.kind {
         case .membership:
             // The number stays hidden here; revealing it needs Face ID in Membership.
             if let m = store.membership { CardBack(membership: m, revealed: false) }
@@ -108,152 +155,145 @@ struct CardholderView: View {
             PlainCard(colour: c.colour, label: "ACCOUNT", title: store.membership.map { "Member since \($0.memberSince(calendar: .current))" } ?? "No membership yet",
                       detail: "Card details opens your account", symbol: "info.circle", width: width)
         case .security:
-            PlainCard(colour: c.colour, label: "SECURITY", title: store.locked ? "Card locked" : "Card unlocked",
+            PlainCard(colour: c.colour, label: "SECURITY", title: store.locked ? "Membership card locked" : "Membership card unlocked",
                       detail: "Card details opens Security & privacy", symbol: store.locked ? "lock.fill" : "lock.open", width: width)
+        case .personal:
+            if c.note.isEmpty {
+                PlainCard(colour: c.colour, label: "NOTE", title: "No note", detail: "Add one in Wallet Studio", symbol: "note.text", width: width)
+            } else if noteOpen == c.id {
+                PlainCard(colour: c.colour, label: "PRIVATE NOTE", title: c.note, detail: "", symbol: "lock.open", width: width, wrapsTitle: true)
+            } else {
+                PlainCard(colour: c.colour, label: "PRIVATE NOTE", title: "Hidden", detail: "\(DeviceAuth.biometryName) to view", symbol: "lock.fill", width: width)
+            }
         }
+    }
+
+    @ViewBuilder private func menu(_ c: DeckCard) -> some View {
+        Button { holder.bring(c.id, toFront: true) } label: { Label("Move to front", systemImage: "square.3.layers.3d.top.filled") }
+        Button { holder.bring(c.id, toFront: false) } label: { Label("Move to back", systemImage: "square.3.layers.3d.bottom.filled") }
+        if let onEdit { Button { onEdit(c) } label: { Label("Customize card", systemImage: "paintbrush") } }
+    }
+
+    private func label(_ c: DeckCard, selected: Bool) -> String {
+        let name = "\(c.title) card"
+        if !selected { return name + ", in the holder" }
+        return name + (flipped ? ", back, pulled out" : ", pulled out")
     }
 
     // MARK: Interaction
 
-    private var motion: Animation { reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.55, dampingFraction: 0.82) }
-
-    private func tap(_ c: HolderCard) {
-        if selected == c { flip() }
-        else { withAnimation(motion) { flipped = false; turn = 0; selected = c } }
+    private func tap(_ c: DeckCard) {
+        guard interactive, !busy else { return }
+        if selected?.id == c.id { if phase == .presented { flip(c) } }
+        else if selected != nil { putBack() }
+        else { pull(c) }
     }
 
-    private func flip() {
-        guard !reduceMotion else { withAnimation(.easeInOut(duration: 0.2)) { flipped.toggle() }; return }
-        withAnimation(.easeIn(duration: 0.16)) { turn = 90 } completion: {
-            flipped.toggle()
-            turn = -90
-            withAnimation(.easeOut(duration: 0.22)) { turn = 0 }
+    private func pull(_ c: DeckCard) {
+        flipped = false; turn = 0; noteOpen = nil
+        if reduceMotion { withAnimation(.easeInOut(duration: 0.2)) { selected = c; phase = .presented }; return }
+        busy = true
+        selected = c; phase = .resting
+        withAnimation(.easeOut(duration: 0.26)) { phase = .clearBehind } completion: {
+            phase = .clearFront
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) { phase = .presented } completion: { busy = false }
         }
     }
 
     private func putBack() {
-        guard selected != nil else { return }
-        withAnimation(motion) { flipped = false; selected = nil; drag = 0 }
+        guard interactive, selected != nil, !busy else { return }
+        noteOpen = nil
+        if reduceMotion {
+            withAnimation(.easeInOut(duration: 0.2)) { flipped = false; phase = .resting; drag = .zero } completion: { selected = nil }
+            return
+        }
+        busy = true
+        withAnimation(.easeIn(duration: 0.22)) { flipped = false; turn = 0; drag = .zero; phase = .clearFront } completion: {
+            phase = .clearBehind
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.9)) { phase = .resting } completion: { selected = nil; busy = false }
+        }
     }
 
-    private var returnDrag: some Gesture {
-        DragGesture(minimumDistance: 8)
-            .onChanged { v in drag = max(0, v.translation.height) }
-            .onEnded { v in if v.translation.height > 60 || v.predictedEndTranslation.height > 140 { putBack() } else { withAnimation(motion) { drag = 0 } } }
+    private func flip(_ c: DeckCard) {
+        let showingBack = !flipped
+        if showingBack, c.kind == .personal, !c.note.isEmpty, noteOpen != c.id {
+            Task {
+                if await DeviceAuth.confirm("View the private note on \(c.title)") == .allowed { noteOpen = c.id; turnCard() }
+            }
+            return
+        }
+        if !showingBack { noteOpen = nil }
+        turnCard()
+    }
+
+    /// Edge-on at 90°, swap faces out of sight, turn the other side in: never mirrored.
+    private func turnCard() {
+        guard !reduceMotion else { withAnimation(.easeInOut(duration: 0.2)) { flipped.toggle() }; return }
+        withAnimation(.easeIn(duration: 0.15)) { turn = 90 } completion: {
+            flipped.toggle(); turn = -90
+            withAnimation(.easeOut(duration: 0.22)) { turn = 0 }
+        }
+    }
+
+    private func presentedDrag(_ cards: [DeckCard]) -> some Gesture {
+        DragGesture(minimumDistance: 10)
+            .onChanged { v in drag = CGSize(width: v.translation.width * 0.6, height: max(0, v.translation.height)) }
+            .onEnded { v in
+                let dx = v.translation.width, dy = v.translation.height
+                if dy > 70 || v.predictedEndTranslation.height > 160 { putBack(); return }
+                if abs(dx) > 70, let cur = selected, let i = cards.firstIndex(where: { $0.id == cur.id }), cards.count > 1 {
+                    let next = cards[(i + (dx < 0 ? 1 : cards.count - 1)) % cards.count]
+                    flipped = false; turn = 0; noteOpen = nil
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) { drag = .zero; selected = next; phase = .presented }
+                    return
+                }
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { drag = .zero }
+            }
     }
 }
 
-/// A plain leather card for the account and security cards: a small label, a title, one line of detail.
-private struct PlainCard: View {
-    var colour: Color
+/// The soft light a studio key puts on a matte card: a faint highlight along the top edge, fading down.
+private struct CardSheen: View {
+    var width: CGFloat
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: width * 0.055, style: .continuous)
+        ZStack {
+            LinearGradient(colors: [.white.opacity(0.10), .white.opacity(0.0)], startPoint: .top, endPoint: .init(x: 0.5, y: 0.35))
+            shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.03)], startPoint: .top, endPoint: .bottom), lineWidth: 0.7)
+        }
+        .clipShape(shape)
+        .allowsHitTesting(false)
+    }
+}
+
+/// A plain leather card: a small label, a title, one line of detail.
+struct PlainCard: View {
+    var colour: CardColour
     var label: String
     var title: String
     var detail: String
     var symbol: String
     var width: CGFloat
+    var wrapsTitle = false
     var body: some View {
-        RoundedRectangle(cornerRadius: width * 0.055, style: .continuous)
-            .fill(colour)
-            .overlay { HolderLeather(seed: 3, strength: 0.6).clipShape(RoundedRectangle(cornerRadius: width * 0.055, style: .continuous)).opacity(0.5) }
+        let (r, g, b) = colour.rgb
+        let shape = RoundedRectangle(cornerRadius: width * 0.055, style: .continuous)
+        let ink = colour == .stone ? Color(red: 0.16, green: 0.15, blue: 0.13) : CardPalette.champagne
+        shape.fill(Color(red: r, green: g, blue: b))
+            .overlay { LinearGradient(colors: [.white.opacity(0.05), .black.opacity(0.18)], startPoint: .top, endPoint: .bottom).clipShape(shape) }
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(label).font(.system(size: width * 0.04, weight: .medium)).tracking(1.5).foregroundStyle(CardPalette.champagne.opacity(0.75))
-                    Text(title).font(.system(size: width * 0.06, weight: .medium)).foregroundStyle(CardPalette.champagne).lineLimit(1).minimumScaleFactor(0.7)
-                    Text(detail).font(.system(size: width * 0.042)).foregroundStyle(CardPalette.champagne.opacity(0.7)).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(label).font(.system(size: width * 0.038, weight: .medium)).tracking(1.4).foregroundStyle(ink.opacity(0.75))
+                    Text(title).font(.system(size: width * (wrapsTitle ? 0.045 : 0.06), weight: .medium)).foregroundStyle(ink)
+                        .lineLimit(wrapsTitle ? 4 : 1).minimumScaleFactor(0.7)
+                    if !detail.isEmpty {
+                        Text(detail).font(.system(size: width * 0.04)).foregroundStyle(ink.opacity(0.7)).lineLimit(1).minimumScaleFactor(0.7)
+                    }
                 }
                 .padding(width * 0.07)
             }
             .overlay(alignment: .topTrailing) {
-                Image(systemName: symbol).font(.system(size: width * 0.07, weight: .light)).foregroundStyle(CardPalette.champagne.opacity(0.8)).padding(width * 0.07)
+                Image(systemName: symbol).font(.system(size: width * 0.065, weight: .light)).foregroundStyle(ink.opacity(0.8)).padding(width * 0.07)
             }
-            .overlay(RoundedRectangle(cornerRadius: width * 0.055, style: .continuous).stroke(.white.opacity(0.08), lineWidth: 0.8))
-    }
-}
-
-/// The pocket front (pebbled leather with a stitched top edge) and the woven lower panel, with stitched edges.
-private struct HolderFront: View {
-    var width: CGFloat
-    var height: CGFloat
-    var body: some View {
-        let pocketH = height * 0.26, wovenH = height * 0.44
-        VStack(spacing: 0) {
-            HolderLeather(seed: 11).frame(height: pocketH)
-                .overlay(alignment: .top) { StitchLine().padding(.top, 5) }
-                .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.08)).frame(height: 0.8) }
-            WovenPanel().frame(height: wovenH)
-                .overlay(alignment: .top) { Rectangle().fill(.black.opacity(0.5)).frame(height: 1.2) }
-        }
-        .frame(width: width)
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: width * 0.07, bottomTrailingRadius: width * 0.07, topTrailingRadius: 3, style: .continuous))
-        .overlay {
-            UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: width * 0.07, bottomTrailingRadius: width * 0.07, topTrailingRadius: 3, style: .continuous)
-                .inset(by: 4).stroke(.black.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [3.5, 2.5]))
-        }
-        .shadow(color: .black.opacity(0.35), radius: 8, y: 6)
-    }
-}
-
-private struct StitchLine: View {
-    var body: some View {
-        GeometryReader { g in
-            Path { p in p.move(to: CGPoint(x: 8, y: 0)); p.addLine(to: CGPoint(x: g.size.width - 8, y: 0)) }
-                .stroke(Color(white: 0.06), style: StrokeStyle(lineWidth: 1.1, dash: [3.5, 2.5]))
-        }
-        .frame(height: 1.2)
-    }
-}
-
-/// Black pebbled leather: a fixed seed, so the grain is identical on every render. Drawn once.
-struct HolderLeather: View {
-    var seed: UInt64 = 1
-    var strength: Double = 1
-    var body: some View {
-        Canvas(rendersAsynchronously: true) { ctx, size in
-            ctx.fill(Path(CGRect(origin: .zero, size: size)),
-                     with: .linearGradient(Gradient(colors: [Color(white: 0.11), Color(white: 0.06)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
-            var s = seed &* 0x9E37_79B9_7F4A_7C15
-            func rnd() -> Double { s = s &* 6364136223846793005 &+ 1442695040888963407; return Double(s >> 11) / Double(1 << 53) }
-            for _ in 0..<Int(size.width * size.height / 7) {
-                let r = 1.0 + rnd() * 2.4
-                let rect = CGRect(x: rnd() * size.width, y: rnd() * size.height, width: r * 1.3, height: r)
-                ctx.fill(Path(ellipseIn: rect), with: .color(rnd() > 0.45 ? .white.opacity(0.045 * strength) : .black.opacity(0.35 * strength)))
-            }
-        }
-    }
-}
-
-/// The woven lower panel: an original two-colour basket weave (sand ground, slate-and-charcoal threads), with fine
-/// vertical ribs. Abstract: no letters, logos or monogram.
-private struct WovenPanel: View {
-    var body: some View {
-        Canvas(rendersAsynchronously: true) { ctx, size in
-            let sand = Color(red: 0.70, green: 0.62, blue: 0.51), sandLight = Color(red: 0.82, green: 0.75, blue: 0.62)
-            let charcoal = Color(red: 0.16, green: 0.16, blue: 0.17), slate = Color(red: 0.36, green: 0.42, blue: 0.50)
-            ctx.fill(Path(CGRect(origin: .zero, size: size)),
-                     with: .linearGradient(Gradient(colors: [sandLight, sand]), startPoint: .zero, endPoint: CGPoint(x: size.width, y: size.height)))
-            // Basket weave: alternating 2x2 blocks of horizontal and vertical charcoal threads.
-            let cell: CGFloat = 9
-            var row = 0
-            for y in stride(from: 0, to: size.height, by: cell) {
-                var col = 0
-                for x in stride(from: 0, to: size.width, by: cell) {
-                    let horizontal = (row + col) % 2 == 0
-                    for k in 0..<3 {
-                        let o = CGFloat(k) * cell / 3 + cell / 6
-                        var p = Path()
-                        if horizontal { p.move(to: CGPoint(x: x + 1, y: y + o)); p.addLine(to: CGPoint(x: x + cell - 1, y: y + o)) }
-                        else { p.move(to: CGPoint(x: x + o, y: y + 1)); p.addLine(to: CGPoint(x: x + o, y: y + cell - 1)) }
-                        ctx.stroke(p, with: .color(charcoal.opacity(0.72)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                        ctx.stroke(p.offsetBy(dx: -0.5, dy: -0.5), with: .color(slate.opacity(0.55)), lineWidth: 0.7)
-                    }
-                    col += 1
-                }
-                row += 1
-            }
-            // Fine vertical ribs of the ground fabric.
-            var ribs = Path()
-            for x in stride(from: 0, to: size.width, by: 1.6) { ribs.move(to: CGPoint(x: x, y: 0)); ribs.addLine(to: CGPoint(x: x, y: size.height)) }
-            ctx.stroke(ribs, with: .color(.white.opacity(0.06)), lineWidth: 0.5)
-        }
     }
 }
