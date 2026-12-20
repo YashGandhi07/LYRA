@@ -30,12 +30,41 @@ def deliver(to: str, mail: "emails.Email") -> None:
     if cfg.email_backend == "console":
         log.warning("development email to %s***: %s", to[:2], mail.subject)
         return
+    if cfg.email_backend == "resend":
+        return send_resend(mail, cfg.email_from, to, cfg.resend_api_key)
     msg = emails.build(mail, cfg.smtp_from, to)
     with smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=15) as s:
         s.starttls()
         if cfg.smtp_user:
             s.login(cfg.smtp_user, cfg.smtp_password)
         s.send_message(msg)
+
+
+RESEND_URL = "https://api.resend.com/emails"
+
+
+def resend_payload(mail: "emails.Email", sender: str, to: str) -> dict:
+    import base64
+    return {"from": sender, "to": [to], "subject": mail.subject, "html": mail.html, "text": mail.text,
+            "headers": {"Auto-Submitted": "auto-generated"},
+            "attachments": [{"filename": "lyra.png", "content": base64.b64encode(emails.STAR).decode(),
+                             "content_id": "lyra-star", "content_type": "image/png"}]}
+
+
+def send_resend(mail: "emails.Email", sender: str, to: str, key: str) -> None:
+    """Resend's HTTP API (no SDK): the same branded HTML and text, the star attached inline as cid:lyra-star."""
+    import json
+    import urllib.error
+    import urllib.request
+    req = urllib.request.Request(RESEND_URL, data=json.dumps(resend_payload(mail, sender, to)).encode(), method="POST",
+                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                          "User-Agent": "lyra-account-server/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            if r.status >= 300:
+                raise RuntimeError(f"Resend answered {r.status}")
+    except urllib.error.HTTPError as e:            # the body names the problem (unverified domain, quota); no secrets in it
+        raise RuntimeError(f"Resend answered {e.code}: {e.read()[:200].decode(errors='replace')}") from None
 
 
 def send_code(email: str, purpose: str, code: str, name: str | None = None) -> None:

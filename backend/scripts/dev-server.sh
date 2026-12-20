@@ -22,12 +22,16 @@ else
 fi
 LYRA_MIGRATION_DATABASE_URL="postgresql+psycopg://lyra@/lyra?host=$PWD/$D&port=$PGPORT" .venv/bin/alembic upgrade head
 export LYRA_ENV=development LYRA_EMAIL_BACKEND=console LYRA_DEV_NOTIFY=true
-if [ -f $D/smtp-user ] && SMTP_PW=$(security find-generic-password -s lyra-dev-smtp -a "$(cat $D/smtp-user)" -w 2>/dev/null); then
+if [ -f $D/resend-from ] && RESEND_KEY=$(security find-generic-password -s lyra-dev-resend -a resend -w 2>/dev/null); then
+  export LYRA_EMAIL_BACKEND=resend LYRA_DEV_NOTIFY=false LYRA_RESEND_API_KEY="$RESEND_KEY" LYRA_EMAIL_FROM="$(cat $D/resend-from)"
+  echo "Email: real, through Resend, from $(cat $D/resend-from)"
+elif [ -f $D/smtp-user ] && SMTP_PW=$(security find-generic-password -s lyra-dev-smtp -a "$(cat $D/smtp-user)" -w 2>/dev/null); then
+  # A LYRA-only Gmail account for development (never a personal address): scripts/set-email.sh
   export LYRA_EMAIL_BACKEND=smtp LYRA_DEV_NOTIFY=false LYRA_SMTP_HOST=smtp.gmail.com LYRA_SMTP_PORT=587
   export LYRA_SMTP_USER="$(cat $D/smtp-user)" LYRA_SMTP_FROM="LYRA <$(cat $D/smtp-user)>" LYRA_SMTP_PASSWORD="$SMTP_PW"
-  echo "Email: real, sent from $(cat $D/smtp-user) through Gmail"
+  echo "Email: real, through a development Gmail account"
 else
-  echo "Email: development (codes shown on this Mac). Run scripts/set-email.sh for real email."
+  echo "Email: development (codes shown on this Mac). scripts/set-resend.sh sets up real email."
 fi
 export LYRA_DATABASE_URL="postgresql+psycopg://lyra_app:$APP_PW@/lyra?host=$PWD/$D&port=$PGPORT"
 echo "Account server on http://$(scutil --get LocalHostName).local:$PORT (Ctrl-C to stop)"

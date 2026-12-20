@@ -1,5 +1,5 @@
 #!/bin/bash
-# Real email for the development account server, free: sends LYRA's codes from your own Gmail account through
+# Development fallback only: a LYRA-only Gmail account (never your personal address); LYRA uses Resend. Sends through
 # Google's SMTP server with an app password (needs 2-Step Verification; create one at
 # myaccount.google.com/apppasswords). Paste the password exactly as Google shows it: spaces, non-breaking spaces and
 # line breaks are removed. It is typed hidden, never printed or logged, never passed on a command line, and stored

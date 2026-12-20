@@ -19,7 +19,9 @@ class Settings(BaseSettings):
     code_minutes: int = 10
     code_attempts: int = 5
     reauth_minutes: int = 10                       # how recent a sign-in must be for account deletion without a password
-    email_backend: str = "console"                 # console (development only) | smtp | memory (tests only)
+    email_backend: str = "console"                 # console (development only) | resend | smtp | memory (tests only)
+    resend_api_key: str = ""                       # Resend (resend.com), sending-access key
+    email_from: str = ""                           # "LYRA <hello@your-domain>"; Resend needs a verified domain
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""
@@ -34,8 +36,10 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def production_rules(self):
         if self.env == "production":
-            if self.email_backend != "smtp":
-                raise ValueError("production needs LYRA_EMAIL_BACKEND=smtp")
+            if self.email_backend not in ("resend", "smtp"):
+                raise ValueError("production needs LYRA_EMAIL_BACKEND=resend or smtp")
+            if self.email_backend == "resend" and not (self.resend_api_key and self.email_from):
+                raise ValueError("production with Resend needs LYRA_RESEND_API_KEY and LYRA_EMAIL_FROM")
             if not self.database_url.startswith("postgresql"):
                 raise ValueError("production needs PostgreSQL")
         if self.dev_notify and self.env != "development":

@@ -13,7 +13,8 @@ history stay on the customer's devices and have no API here.
 | Devices: list, sign out one device, sign out all others | Tested |
 | Profile and preferences (name, look, home layout; 8 KB limit), export, deletion | Tested |
 | Sign in with Apple: identity token checked against Apple's keys, audience and issuer; an email that already has an account is never linked automatically | Tested with a test key; the app button needs the paid Developer Program |
-| Real email (Gmail SMTP with an app password kept in the macOS Keychain) | Verified: a code reached the owner's inbox |
+| Transactional email through Resend's HTTP API (free tier: 3,000 a month, 100 a day), branded HTML, text part, inline star | Built and tested with a mocked API; waits for a Resend account and a verified LYRA domain |
+| Until then | Codes shown on the developer's Mac; optional LYRA-only development Gmail (never a personal address) |
 | Hosting | Runs on the developer's Mac for testing (`backend/scripts/dev-server.sh`); public hosting needs approval |
 
 ## Running it
@@ -22,7 +23,7 @@ history stay on the customer's devices and have no API here.
 cd backend
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 scripts/dev-server.sh            # PostgreSQL in .devdata (git-ignored), API on http://<mac>.local:8000
-scripts/set-email.sh             # optional: real email from your Gmail (app password into the Keychain)
+scripts/set-resend.sh            # real email through Resend (API key into the Keychain)
 ```
 
 Debug builds of the app use the Mac's address from `Local.xcconfig` (`LYRA_DEV_SERVER`, git-ignored); Release builds
@@ -158,3 +159,9 @@ sequenceDiagram
 enumeration resistance, password rules, codes and their attempt limit, refresh rotation and reuse, devices, row-level
 security, two-factor and recovery codes, recovery, deletion, rate limits, size limit and headers, forged and `none`
 tokens, Sign in with Apple, and the email-first flow. CI runs them on every push.
+
+## Sending domain
+
+Customer email must come from a LYRA domain verified in Resend (SPF and DKIM records it provides, plus a DMARC
+record), never from a personal mailbox. Use a subdomain such as `mail.<domain>` for sending so the main domain's
+reputation stays separate. Then: `scripts/set-resend.sh --from "LYRA <hello@<domain>>"`. No domain has been bought.
