@@ -58,6 +58,7 @@ struct LYRAApp: App {
                 .environment(ActivityStore.shared)
                 .environment(WeatherService.shared)
                 .environment(call)
+                .environment(talk)
                 .environment(HealthKitService.shared)
                 .environment(NutritionStore.shared)
         }

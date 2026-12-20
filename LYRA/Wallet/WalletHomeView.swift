@@ -6,12 +6,15 @@ import SwiftUI
 // images (never bundled or committed); cards are encrypted on this device and open only after Face ID.
 
 struct WalletHomeView: View {
+    @Environment(TalkModel.self) private var talk
+    @Environment(CallModel.self) private var call
     @State private var holder = CardholderStore.shared
     @State private var membership = MembershipStore.shared
     @State private var selected: DeckCard?
     @State private var editing: DeckCard?
     @State private var adding = false
     @State private var details = false
+    @State private var detailCard: DeckCard?
     @State private var walletSheet = false
 
     var body: some View {
@@ -20,7 +23,9 @@ struct WalletHomeView: View {
             CardholderView(selected: $selected, onEdit: { editing = $0 })
                 .zIndex(1)
             HStack(spacing: 12) {
-                StoneSecondaryButton(title: "Card details", symbol: "info.circle", outlined: true) { details = true }
+                StoneSecondaryButton(title: "Card details", symbol: "info.circle", outlined: true) {
+                    if let c = selected { detailCard = c } else { details = true }   // the card that's out, else Membership
+                }
                 Button { adding = true } label: {
                     Label("Add card", systemImage: "plus").font(.system(size: 16)).foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 44).background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.accent))
@@ -52,8 +57,14 @@ struct WalletHomeView: View {
         }
         .sheet(item: $editing) { c in NavigationStack { CardEditorView(card: c) } }
         .sheet(isPresented: $adding) { NavigationStack { CardEditorView(card: nil) } }
-        .navigationDestination(isPresented: $details) {
-            if let c = selected, !c.kind.isBuiltIn { CardDetailView(cardID: c.id) } else { MembershipView() }
+        .navigationDestination(isPresented: $details) { MembershipView() }
+        .navigationDestination(item: $detailCard) { c in
+            switch c.kind {
+            case .account: AccountView().screenBackground().navigationTitle("Account")
+            case .security: SecurityPrivacyView(talk: talk, call: call).screenBackground().navigationTitle("Security & privacy")
+            case let k where !k.isBuiltIn: CardDetailView(cardID: c.id)
+            default: MembershipView()
+            }
         }
         .sheet(isPresented: $walletSheet) { if let m = membership.membership { WalletSheet(membership: m) } }
     }
@@ -171,3 +182,5 @@ struct WaveformBars: View {
         .accessibilityHidden(true)
     }
 }
+
+extension DeckCard: @retroactive Hashable { public func hash(into h: inout Hasher) { h.combine(id) } }

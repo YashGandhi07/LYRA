@@ -112,7 +112,7 @@ struct CardholderView: View {
         photo(picture, W, H)
             .mask(alignment: .top) { VStack(spacing: 0) { Color.clear.frame(height: lip); Color.black } }
             .clipShape(shape)
-            .contentShape(Rectangle().offset(y: lip))
+            .contentShape(Path(CGRect(x: 0, y: lip, width: W, height: max(0, H - lip))))   // only the leather below the lip, never past the holder
             .onTapGesture { putBack() }
             .accessibilityHidden(true)
     }
