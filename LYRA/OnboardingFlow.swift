@@ -28,6 +28,7 @@ struct OnboardingFlow: View {
     @State private var speechModel: String?
     @State private var busy = false
     @State private var message: String?
+    @State private var resendAt = Date.distantPast
     @State private var legalDoc: String?
     @FocusState private var focus: Bool
 
@@ -185,10 +186,13 @@ struct OnboardingFlow: View {
                 .keyboardType(.emailAddress).textInputAutocapitalization(.never)
                 #endif
             if usePassword { field("Password", $password, secure: true).textContentType(.password) }
-            primary("Continue", enabled: email.contains("@")) {
+            primary("Continue", enabled: AccountClient.looksLikeEmail(email)) {
                 run {
                     if usePassword { handle(try await client.login(email: email, password: password)) }
-                    else { try await client.emailStart(email: email); code = ""; go(.code) }
+                    else {
+                        email = AccountClient.clean(email)
+                        try await client.emailStart(email: email); code = ""; resendAt = .now + 30; go(.code)
+                    }
                 }
             }
             link(usePassword ? "Email me a code instead" : "Use a password instead") { usePassword.toggle() }
@@ -231,7 +235,19 @@ struct OnboardingFlow: View {
                 primary("Verify email", enabled: code.count == 6) {
                     run { handle(try await client.emailVerify(email: email, code: code)) }
                 }
-                link("Resend code") { run { try await client.emailStart(email: email); message = "A new code is on its way." } }
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    let wait = Int(resendAt.timeIntervalSince(ctx.date).rounded(.up))
+                    if wait > 0 {
+                        Text("Resend code in \(wait) s").font(.subheadline).foregroundStyle(Self.ink.opacity(0.45))
+                            .padding(.top, 14).monospacedDigit()
+                    } else {
+                        link("Resend code") {
+                            run { try await client.emailStart(email: email); code = ""; resendAt = .now + 30; message = "A new code is on its way. Only the newest code works." }
+                        }
+                    }
+                }
+                Text("No email after a minute? Check Junk or Spam, and Promotions in Gmail. Work and school addresses can take a few minutes.")
+                    .font(.footnote).foregroundStyle(Self.ink.opacity(0.55)).padding(.top, 14)
                 link("Change email") { go(.email) }
             }
         }

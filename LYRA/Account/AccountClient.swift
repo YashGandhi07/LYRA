@@ -56,31 +56,43 @@ final class AccountClient {
     // MARK: Sign-in flows
 
     func register(email: String, password: String, name: String) async throws {
-        _ = try await send("POST", "/v1/auth/register", ["email": email, "password": password, "display_name": name], auth: false)
+        _ = try await send("POST", "/v1/auth/register", ["email": Self.clean(email), "password": password, "display_name": name], auth: false)
     }
+    /// Addresses as typed or pasted: surrounding spaces and line breaks removed. Any provider is accepted; the
+    /// server does the full check.
+    static func clean(_ email: String) -> String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// A light check before sending: something@domain.tld, no spaces. Works for every provider.
+    static func looksLikeEmail(_ email: String) -> Bool {
+        let e = clean(email), parts = e.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, !e.contains(" ") else { return false }
+        let labels = parts[1].split(separator: ".", omittingEmptySubsequences: false)
+        return labels.count >= 2 && labels.allSatisfy { !$0.isEmpty }
+    }
+
     func emailStart(email: String) async throws {
-        _ = try await send("POST", "/v1/auth/email", ["email": email], auth: false)
+        _ = try await send("POST", "/v1/auth/email", ["email": Self.clean(email)], auth: false)
     }
     func emailVerify(email: String, code: String) async throws -> SignIn {
-        try await signIn(send("POST", "/v1/auth/email/verify", ["email": email, "code": code, "device": device], auth: false))
+        try await signIn(send("POST", "/v1/auth/email/verify", ["email": Self.clean(email), "code": code, "device": device], auth: false))
     }
     func requestCode(email: String, purpose: String) async throws {
-        _ = try await send("POST", "/v1/auth/code", ["email": email, "purpose": purpose], auth: false)
+        _ = try await send("POST", "/v1/auth/code", ["email": Self.clean(email), "purpose": purpose], auth: false)
     }
     func verifyEmail(email: String, code: String) async throws -> SignIn {
-        try await signIn(send("POST", "/v1/auth/verify-email", ["email": email, "code": code, "device": device], auth: false))
+        try await signIn(send("POST", "/v1/auth/verify-email", ["email": Self.clean(email), "code": code, "device": device], auth: false))
     }
     func login(email: String, password: String) async throws -> SignIn {
-        try await signIn(send("POST", "/v1/auth/login", ["email": email, "password": password, "device": device], auth: false))
+        try await signIn(send("POST", "/v1/auth/login", ["email": Self.clean(email), "password": password, "device": device], auth: false))
     }
     func login(email: String, code: String) async throws -> SignIn {
-        try await signIn(send("POST", "/v1/auth/login/code", ["email": email, "code": code, "device": device], auth: false))
+        try await signIn(send("POST", "/v1/auth/login/code", ["email": Self.clean(email), "code": code, "device": device], auth: false))
     }
     func secondFactor(token: String, code: String) async throws {
         _ = try await signIn(send("POST", "/v1/auth/mfa", ["mfa_token": token, "code": code], auth: false))
     }
     func resetPassword(email: String, code: String, newPassword: String) async throws {
-        _ = try await send("POST", "/v1/auth/reset-password", ["email": email, "code": code, "new_password": newPassword], auth: false)
+        _ = try await send("POST", "/v1/auth/reset-password", ["email": Self.clean(email), "code": code, "new_password": newPassword], auth: false)
     }
 
     // MARK: Account
@@ -173,7 +185,12 @@ final class AccountClient {
         }
         guard (200..<300).contains(status) else {
             let detail = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["detail"]
-            throw Failure(message: (detail as? String) ?? "The account server answered with an error (\(status)).")
+            if let text = detail as? String { throw Failure(message: text) }
+            switch status {
+            case 422: throw Failure(message: "Check the email address and try again.")
+            case 429: throw Failure(message: "Too many attempts. Please wait a few minutes and try again.")
+            default: throw Failure(message: "The account server answered with an error (\(status)).")
+            }
         }
         return data
     }

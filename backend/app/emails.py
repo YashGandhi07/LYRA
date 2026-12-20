@@ -3,6 +3,7 @@ wordmark, serif headings. Table layout with inline styles for Apple Mail, Gmail 
 clients that support it; a plain-text part for everything. The star is attached inline (cid:lyra-star)."""
 from dataclasses import dataclass
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid, parseaddr
 from datetime import datetime
 from html import escape
 from pathlib import Path
@@ -138,6 +139,10 @@ def build(mail: Email, sender: str, to: str) -> EmailMessage:
     """The message as sent: plain text, then HTML with the star attached inline."""
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = sender, to, mail.subject
+    # Headers receiving providers' filters expect on legitimate automated mail.
+    msg["Date"] = formatdate(localtime=False)
+    msg["Message-ID"] = make_msgid(domain=parseaddr(sender)[1].rpartition("@")[2] or "lyra.local")
+    msg["Auto-Submitted"] = "auto-generated"          # RFC 3834: no auto-replies or vacation responses back
     msg.set_content(mail.text)
     msg.add_alternative(mail.html, subtype="html")
     msg.get_payload()[1].add_related(STAR, maintype="image", subtype="png", cid="<lyra-star>", filename="lyra.png")
