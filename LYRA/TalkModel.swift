@@ -315,4 +315,8 @@ struct MutableSpeaker: SpeechOutput {
     }
     func stop() async { await inner.stop() }
     func setStyle(_ style: DeliveryStyle) async { inner.style = style }
+    func speak(pieces: AsyncStream<String>) async -> SpeechEnd {
+        if muted.isOn { for await _ in pieces {}; return .finished }
+        return await inner.speak(pieces: pieces)
+    }
 }

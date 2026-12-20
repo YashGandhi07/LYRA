@@ -224,7 +224,10 @@ actor NicoleEngine {
                   let gold = try json("us_gold.json") as? [String: Any], let silver = try json("us_silver.json") as? [String: Any] else { throw NicoleError.badOutput }
             // Never the GPU: on iPhone 18 Pro (iOS 27.2.1) the GPU compiler aborts the process on this model
             // ("axes in perm tensor must be unique", a failed assertion that can't be caught). CPU + Neural Engine only.
-            let cfg = MLModelConfiguration(); cfg.computeUnits = .cpuAndNeuralEngine
+            // CPU only: Apple's on-device language model runs on the Neural Engine, and sharing it made Nicole wait
+            // for the whole reply to be written (measured on the iPhone: first audio only after the reply ended).
+            // On the CPU she renders while the model is still writing.
+            let cfg = MLModelConfiguration(); cfg.computeUnits = .cpuOnly
             model = try MLModel(contentsOf: dir.appending(path: "kokoro_5s.mlmodelc"), configuration: cfg)
             dictionary = PronunciationDictionary(gold: gold, silver: silver)
             vocab = v; style = try Self.style(dir: dir, voice: NicoleEngine.voiceName)
@@ -342,6 +345,59 @@ final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
 
     private var pending = 0, allScheduled = false
 
+    /// Streaming: each checked piece of the reply is planned, rendered and queued as it arrives, so Nicole starts
+    /// talking before the reply is fully written. A piece Nicole can't pronounce is said in Apple's voice once the
+    /// audio before it has played (streaming makes an occasional mix unavoidable; it is recorded in the trace).
+    func speak(pieces: AsyncStream<String>) async -> SpeechEnd {
+        lock.withLock { stopped = false; pending = 0; allScheduled = false }
+        let t0 = ContinuousClock.now
+        let style = self.style
+        pitch.pitch = style.pitchCents
+        player.volume = min(style.gain, 1)
+        guard VoiceAudioSession.forSpeaking() else { return .interrupted }
+        do { if !engine.isRunning { try engine.start() } } catch {
+            VoiceTrace.note("speak.nicole.engineError", String(describing: error))
+            var all: [String] = []
+            for await p in pieces { all.append(p) }
+            return await apple.speak(all.joined(separator: " "))
+        }
+        VoiceTrace.note("speak.stream.start", style.rawValue)
+        lastUsedNicole = true; lastNote = nil
+        return await withCheckedContinuation { c in
+            player.stop()
+            lock.withLock { pending = 0; finish = c; envelope = [] }
+            firstAudio = nil
+            Task.detached { [self] in
+                var started = false, count = 0
+                for await text in pieces {
+                    if lock.withLock({ stopped }) { break }
+                    count += 1
+                    switch await NicoleEngine.shared.plan(text, use: use) {
+                    case .success(let parts):
+                        for part in parts {
+                            if lock.withLock({ stopped }) { break }
+                            guard let a = await NicoleEngine.shared.renderPiece(part, speed: speed, style: style) else { continue }
+                            schedule(a)
+                            if !started {
+                                started = true; player.play(); firstAudio = ContinuousClock.now - t0
+                                VoiceTrace.note("speak.stream.firstAudio", "\(t0.duration(to: .now))")
+                                Task { @MainActor in self.onWord?() }
+                            }
+                        }
+                    case .failure(let e):
+                        VoiceTrace.note("speak.stream.applePiece", e.note)
+                        while lock.withLock({ pending > 0 && !stopped }) { try? await Task.sleep(for: .milliseconds(40)) }
+                        if lock.withLock({ stopped }) { break }
+                        _ = await apple.speak(text)
+                    }
+                }
+                VoiceTrace.note("speak.stream.end", "\(count) pieces")
+                let done = lock.withLock { allScheduled = true; return pending == 0 }
+                if done { end(lock.withLock { stopped } ? .interrupted : .finished) }
+            }
+        }
+    }
+
     // Loudness of the reply as it is heard: one RMS value per 20 ms of audio, appended as each piece is
     // scheduled, read back at the player's current sample position. Drives the waveform only; costs one pass
     // over samples that were already rendered.
@@ -368,7 +424,7 @@ final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
     private(set) var firstAudio: Duration?
 
     private func schedule(_ samples: [Float]) {
-        let pad = samples + [Float](repeating: 0, count: 2_400)       // 0.1 s between pieces
+        let pad = samples                                             // pauses already added by renderPiece
         let env = Self.envelope(of: pad)
         lock.withLock { envelope += env }
         guard let buf = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: AVAudioFrameCount(pad.count)) else { return }

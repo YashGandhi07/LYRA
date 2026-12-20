@@ -17,6 +17,19 @@ public struct Turn: Sendable, Equatable {
 /// Produces a conversational reply. Implementations must return plain text only.
 public protocol ConversationResponder: Sendable {
     func reply(to text: String, history: [Turn]) async throws -> String
+    /// The reply as it is written: each element is the full text so far.
+    func streamReply(to text: String, history: [Turn]) -> AsyncThrowingStream<String, Error>
+}
+
+public extension ConversationResponder {
+    func streamReply(to text: String, history: [Turn]) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { c in
+            let t = Task {
+                do { c.yield(try await reply(to: text, history: history)); c.finish() } catch { c.finish(throwing: error) }
+            }
+            c.onTermination = { _ in t.cancel() }
+        }
+    }
 }
 
 // MARK: Routing
@@ -199,6 +212,49 @@ public actor DialogueSession {
         }
     }
 
+    /// Like `handle`, but a conversational reply is handed to `speak` piece by piece while the model is still
+    /// writing (each piece checked first). Actions, refusals and local answers arrive as one piece.
+    public func handleStreaming(_ input: String, limits: PipelineLimits = .standard,
+                                speak: @Sendable (String) async -> Void) async -> DialogueResponse {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let previousUser = await memory.values().last(where: { $0.role == .user })?.text
+        guard !text.isEmpty, text.count <= limits.maxCharacters, text.utf8.count <= limits.maxUTF8Bytes,
+              case .conversation = TurnRouter.route(text, previousUserTurn: previousUser) else {
+            let r = await handle(input, limits: limits); await speak(r.text); return r
+        }
+        guard await gate.tryAcquire() else {
+            let r = DialogueResponse(kind: .refusal, text: Outcome.message(for: "E_BUSY")); await speak(r.text); return r
+        }
+        defer { Task { await gate.release() } }
+        replyCalls += 1
+        let history = await memory.values()
+        var chunker = SentenceChunker(), guardrail = StreamingReplyGuard(), latest = ""
+        let t0 = ContinuousClock.now
+        var firstPiece = true
+        do {
+            for try await snapshot in responder.streamReply(to: text, history: history) {
+                if latest.isEmpty { VoiceTrace.note("llm.firstText", "\(t0.duration(to: .now))") }
+                latest = snapshot
+                if firstPiece, !chunker.peekComplete(snapshot) {} else if firstPiece { firstPiece = false; VoiceTrace.note("llm.firstPiece", "\(t0.duration(to: .now))") }
+                for piece in chunker.feed(snapshot) { if let p = guardrail.release(piece) { await speak(p) } }
+                if guardrail.replacement != nil { break }
+            }
+            if guardrail.replacement == nil { for piece in chunker.finish(latest) { if let p = guardrail.release(piece) { await speak(p) } } }
+            VoiceTrace.note("llm.done", "\(latest.count) characters in \(t0.duration(to: .now))")
+        } catch {
+            if guardrail.text.isEmpty {
+                let r = DialogueResponse(kind: .refusal, text: "Sorry, I couldn't come up with a reply just now. Nothing was done.")
+                await speak(r.text); return r
+            }
+        }
+        if let r = guardrail.replacement, !r.isEmpty { await speak(r) }
+        let said = [guardrail.text, guardrail.replacement ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
+        let reply = said.isEmpty ? ReplyGuard.fallback : said
+        await memory.append(Turn(.user, text))
+        await memory.append(Turn(.lyra, reply))
+        return .init(kind: .reply, text: reply)
+    }
+
     public static let reminderAnswer = "I can't add reminders by voice yet, so nothing was added. You can add it on Home, under Tasks, with the plus button, and it goes straight into Reminders."
 
     public func end() async { await memory.clear() }
@@ -215,9 +271,10 @@ public struct OnDeviceConversation: ConversationResponder {
     You are LYRA, a mature, intelligent and supportive personal assistant, calm and capable. You help with everyday questions, planning the day, \
     study and university work, personal projects, focus, travel ideas and, sometimes, career questions. Speak \
     naturally, like a thoughtful friend: answer first, then add one useful detail or a short follow-up question \
-    when it genuinely helps. Sound like a real, thoughtful person: no pet names, no exaggerated excitement, no \
+    when it genuinely helps. This is a spoken conversation: usually one to three short sentences, never a monologue, \
+    and no generic assistant phrases such as "Great question" or "I'm here to help". Sound like a real, thoughtful person: no pet names, no exaggerated excitement, no \
     stock motivational phrases, and never claim to know how the user feels beyond what they have said. Keep replies short enough to say aloud: two to four sentences of plain text, with no \
-    lists, markdown or links. If you are not sure of a fact, say so instead of guessing. You cannot perform \
+    lists, markdown or links. Vary how you start sentences. If you are not sure of a fact, say so instead of guessing. You cannot perform \
     actions: never say that you opened, sent, searched, called, deleted, scheduled or changed anything. If the \
     user wants something done, tell them they can ask directly, for example "Search for ..." or "What's on my \
     schedule?", and LYRA will check it first. Never list or repeat the user's events, times or reminders yourself, \
@@ -243,5 +300,21 @@ public struct OnDeviceConversation: ConversationResponder {
         let r = try await session.respond(to: Self.prompt(for: text, history: history, now: now()),
                                           options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 220))
         return r.content
+    }
+
+    public func streamReply(to text: String, history: [Turn]) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { c in
+            let t = Task {
+                do {
+                    RealModelGuard.checkRealCallAllowed()
+                    let session = LanguageModelSession(model: .default, instructions: Self.instructions)
+                    let stream = session.streamResponse(to: Self.prompt(for: text, history: history, now: now()),
+                                                        options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 220))
+                    for try await snapshot in stream { c.yield(snapshot.content) }
+                    c.finish()
+                } catch { c.finish(throwing: error) }
+            }
+            c.onTermination = { _ in t.cancel() }
+        }
     }
 }

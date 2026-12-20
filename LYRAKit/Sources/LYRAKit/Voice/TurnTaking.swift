@@ -107,16 +107,23 @@ public actor VoiceConversation {
 
     private func respond(to heard: String) async -> DialogueResponse {
         state = TurnTaking.next(state, .heard(heard)).0                   // thinking
+        let output = self.output
+        let style = DeliveryStyle.choose(userText: heard)
+        await output.setStyle(style)
+        // Streaming: the first checked piece starts playing while the model is still writing the rest.
+        let (pieces, feed) = AsyncStream<String>.makeStream()
+        let task = Task { await output.speak(pieces: pieces) }
+        speaking = task
+        state = TurnTaking.next(state, .replyReady).0                     // speaking (as soon as audio is ready)
         let r: DialogueResponse
-        if let local = await localAnswer?(heard) { r = DialogueResponse(kind: .reply, text: local) }
-        else { r = await session.handle(heard) }
+        if let local = await localAnswer?(heard) {
+            r = DialogueResponse(kind: .reply, text: local); feed.yield(local)
+        } else {
+            r = await session.handleStreaming(heard) { feed.yield($0) }
+        }
+        feed.finish()
         transcript.append(Turn(.user, heard)); transcript.append(Turn(.lyra, r.text))
         if transcript.count > DialogueSession.memoryTurns { transcript.removeFirst(transcript.count - DialogueSession.memoryTurns) }
-        state = TurnTaking.next(state, .replyReady).0                     // speaking
-        let output = self.output, text = r.text
-        let style = DeliveryStyle.choose(userText: heard)
-        let task = Task { await output.setStyle(style); return await output.speak(text) }
-        speaking = task
         Task { [weak self] in
             _ = await task.value
             await self?.speechDone(task)

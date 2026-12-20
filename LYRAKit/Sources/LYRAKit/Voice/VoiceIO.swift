@@ -14,10 +14,17 @@ public protocol SpeechOutput: Sendable {
     func stop() async
     /// The delivery for the next reply (speed, pauses, energy). Voices that can't vary simply ignore it.
     func setStyle(_ style: DeliveryStyle) async
+    /// Speaks pieces as they arrive (streaming replies). Default: waits for all, then speaks them together.
+    func speak(pieces: AsyncStream<String>) async -> SpeechEnd
 }
 
 public extension SpeechOutput {
     func setStyle(_ style: DeliveryStyle) async {}
+    func speak(pieces: AsyncStream<String>) async -> SpeechEnd {
+        var all: [String] = []
+        for await p in pieces { all.append(p) }
+        return all.isEmpty ? .finished : await speak(all.joined(separator: " "))
+    }
 }
 
 public enum ListenError: Error, Equatable, Sendable {
