@@ -19,13 +19,16 @@ smtp_check() {   # $1 = address; password comes from the Keychain on stdin to Py
 import smtplib, sys
 user, pw = sys.argv[1], sys.stdin.read().strip()
 try:
-    with smtplib.SMTP("smtp.gmail.com", 587, timeout=15) as s:
-        s.starttls(); s.login(user, pw)
-    print("Gmail accepted the app password.")
-except smtplib.SMTPAuthenticationError:
-    print("Gmail rejected the address or app password. Create a new app password and run this again."); sys.exit(1)
+    s = smtplib.SMTP("smtp.gmail.com", 587, timeout=15); s.starttls()
 except Exception as e:
     print(f"Couldn'"'"'t reach Gmail ({type(e).__name__}). Check your connection."); sys.exit(1)
+try:
+    s.login(user, pw); s.quit()
+    print("Gmail accepted the app password.")
+except Exception:
+    # A wrong password gives an authentication error; Gmail may also simply hang up. Either way: not accepted.
+    print("Gmail didn'"'"'t accept that address and app password. Check the address, create a new app password, and run this again.")
+    sys.exit(1)
 ' "$1"
 }
 
