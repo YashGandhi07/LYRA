@@ -1,0 +1,33 @@
+# Development stack: PostgreSQL, migrations, API on http://localhost:8000 (docs at /docs). Free, local only.
+# Copy .env.example to .env first and fill in the secrets (scripts/new-secrets.sh prints a set).
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: lyra
+      POSTGRES_DB: lyra
+      POSTGRES_PASSWORD: ${LYRA_OWNER_DB_PASSWORD:?set it in .env}
+      LYRA_APP_DB_PASSWORD: ${LYRA_APP_DB_PASSWORD:?set it in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./db:/docker-entrypoint-initdb.d:ro
+    ports: ["127.0.0.1:5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lyra"]
+      interval: 2s
+      retries: 30
+  migrate:
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      LYRA_MIGRATION_DATABASE_URL: postgresql+psycopg://lyra:${LYRA_OWNER_DB_PASSWORD}@db:5432/lyra
+    depends_on: { db: { condition: service_healthy } }
+  api:
+    build: .
+    env_file: .env
+    environment:
+      LYRA_DATABASE_URL: postgresql+psycopg://lyra_app:${LYRA_APP_DB_PASSWORD}@db:5432/lyra
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+volumes:
+  pgdata:

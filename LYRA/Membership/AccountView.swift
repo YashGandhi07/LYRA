@@ -34,6 +34,7 @@ struct AccountView: View {
             } header: { Text("Profile") } footer: { Text("Used in greetings and on your card. Stored on this device only.") }
 
             Section("Account") {
+                nav("LYRA account", "person.badge.key") { AccountServerView() }
                 nav("Membership", "wallet.pass") { MembershipView().navigationTitle("Membership") }
                 nav("Security", "lock.shield") { SecuritySettingsView().navigationTitle("Security") }
                 nav("Notifications", "bell") { AlertsSettingsView().navigationTitle("Notifications & Alerts") }

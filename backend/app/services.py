@@ -1,0 +1,127 @@
+"""Email delivery, rate limits, one-time codes, the security log, Apple identity tokens and session issue."""
+import logging
+import smtplib
+import uuid
+from datetime import timedelta
+from email.message import EmailMessage
+
+import jwt
+from fastapi import HTTPException, Request
+from sqlalchemy import select, text, update
+from sqlalchemy.orm import Session
+
+from . import security as sec
+from .config import settings
+from .db import scoped
+from .models import AuthEvent, DeviceSession, User, VerificationCode
+
+log = logging.getLogger("lyra")
+SENT: list[tuple[str, str, str]] = []        # memory backend (tests only): (email, purpose, code)
+
+SUBJECTS = {"verify_email": "Verify your email for LYRA", "login": "Your LYRA sign-in code",
+            "reset_password": "Reset your LYRA password"}
+
+
+def send_code(email: str, purpose: str, code: str) -> None:
+    cfg = settings()
+    if cfg.email_backend == "memory":
+        SENT.append((email, purpose, code))
+    elif cfg.email_backend == "console":
+        log.warning("development email to %s***: %s code %s", email[:2], purpose, code)   # never in production
+    else:
+        msg = EmailMessage()
+        msg["From"], msg["To"], msg["Subject"] = cfg.smtp_from, email, SUBJECTS[purpose]
+        msg.set_content(f"Your code is {code}. It expires in {cfg.code_minutes} minutes. "
+                        "If you didn't ask for it, you can ignore this email.")
+        with smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=10) as s:
+            s.starttls()
+            if cfg.smtp_user:
+                s.login(cfg.smtp_user, cfg.smtp_password)
+            s.send_message(msg)
+
+
+def client_ip(request: Request) -> str:
+    if settings().trust_proxy_headers and (fwd := request.headers.get("x-forwarded-for")):
+        return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def limit(key: str, max_hits: int, window_s: int) -> None:
+    """Fixed-window counter shared by every API process (it lives in PostgreSQL). Runs in its own transaction, so a
+    failed request still counts."""
+    with scoped(auth=True) as s:
+        row = s.execute(text("""
+            insert into rate_limits(key, window_start, count) values (:k, now(), 1)
+            on conflict (key) do update set
+              count = case when rate_limits.window_start < now() - make_interval(secs => :w) then 1 else rate_limits.count + 1 end,
+              window_start = case when rate_limits.window_start < now() - make_interval(secs => :w) then now() else rate_limits.window_start end
+            returning count"""), {"k": sec.keyed(key)[:128], "w": window_s}).one()
+    if row.count > max_hits:
+        raise HTTPException(429, "Too many attempts. Please wait a few minutes and try again.", headers={"Retry-After": str(window_s)})
+
+
+def event(kind: str, user_id: uuid.UUID | None, request: Request | None, s: Session | None = None) -> None:
+    """Pass the open session when the request holds locks on the user: a second transaction would wait on them."""
+    row = AuthEvent(kind=kind, user_id=user_id, ip_hmac=sec.keyed(client_ip(request)) if request else None)
+    if s is not None:
+        s.add(row)
+        return
+    with scoped(auth=True) as own:
+        own.add(row)
+
+
+def issue_code(s: Session, email: str, purpose: str) -> None:
+    s.execute(update(VerificationCode).where(VerificationCode.email == email, VerificationCode.purpose == purpose,
+                                             VerificationCode.consumed_at.is_(None)).values(consumed_at=sec.now()))
+    code = sec.new_code()
+    s.add(VerificationCode(email=email, purpose=purpose, code_hash=sec.code_hash(email, purpose, code),
+                           expires_at=sec.now() + timedelta(minutes=settings().code_minutes)))
+    send_code(email, purpose, code)
+
+
+def check_code(email: str, purpose: str, code: str) -> bool:
+    """True once per code. Wrong guesses are counted in their own transaction; after five the code is dead."""
+    with scoped(auth=True) as s:
+        row = s.execute(select(VerificationCode).where(
+            VerificationCode.email == email, VerificationCode.purpose == purpose, VerificationCode.consumed_at.is_(None),
+            VerificationCode.expires_at > sec.now()).order_by(VerificationCode.created_at.desc()).limit(1).with_for_update()).scalar()
+        if row is None:
+            return False
+        if row.attempts >= settings().code_attempts:
+            row.consumed_at = sec.now()
+            return False
+        ok = len(code) == 6 and sec.hmac.compare_digest(row.code_hash, sec.code_hash(email, purpose, code))
+        if ok:
+            row.consumed_at = sec.now()
+        else:
+            row.attempts += 1
+        return ok
+
+
+def start_session(s: Session, user: User, device: dict) -> dict:
+    refresh = sec.new_refresh_token()
+    sess = DeviceSession(user_id=user.id, device_name=device.get("name", "Unknown device")[:80],
+                         platform=device.get("platform", "unknown")[:20], refresh_hash=sec.token_hash(refresh),
+                         refresh_expires_at=sec.now() + timedelta(days=settings().refresh_days))
+    s.add(sess)
+    s.flush()
+    return tokens(user.id, sess.id, refresh)
+
+
+def tokens(user_id: uuid.UUID, session_id: uuid.UUID, refresh: str) -> dict:
+    return {"access_token": sec.access_token(user_id, session_id), "refresh_token": refresh, "token_type": "bearer",
+            "expires_in": settings().access_minutes * 60, "session_id": str(session_id)}
+
+
+# Apple's signing keys; tests replace this function with one that serves their own key.
+def apple_key(token: str):
+    return jwt.PyJWKClient(settings().apple_jwks_url, cache_keys=True).get_signing_key_from_jwt(token).key
+
+
+def verify_apple(identity_token: str) -> dict:
+    try:
+        claims = jwt.decode(identity_token, apple_key(identity_token), algorithms=["RS256"],
+                            audience=settings().apple_audience, issuer=settings().apple_issuer)
+    except (jwt.PyJWTError, OSError) as e:
+        raise HTTPException(401, "Sign in with Apple couldn't be verified. Please try again.") from e
+    return claims
