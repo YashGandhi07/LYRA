@@ -106,6 +106,7 @@ struct RootView: View {
         .task { await AccountClient.shared.refreshAtLaunch() }
         #if DEBUG
         .task { WalletSelfTest.runIfRequested() }
+        .task { await VoiceSelfTest.runIfRequested() }
         .task {
             // Simulator screenshots only (launch arguments): load the labelled sample messages, then ask the
             // local career-updates question. No model call. Not in release builds.
