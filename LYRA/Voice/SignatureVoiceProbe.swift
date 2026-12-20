@@ -18,6 +18,10 @@ enum SignatureVoiceProbe {
     ]
 
     static func run(speaker: NicoleSpeaker) async {
+        #if canImport(UIKit)
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer { UIApplication.shared.isIdleTimerDisabled = false }
+        #endif
         let t0 = ContinuousClock.now
         guard await SignatureVoice.ready() else { VoiceTrace.note("probe", "voice did not load"); return }
         let start = ContinuousClock.now
@@ -31,6 +35,8 @@ enum SignatureVoiceProbe {
                     audio += c; chunks += 1
                     if chunks == 1 { VoiceTrace.note("probe.firstChunk\(i)", "\(r0.duration(to: .now))") }
                 }
+            } catch SignatureVoiceEngine.Failure.paused {
+                VoiceTrace.note("probe.paused\(i)", "LYRA left the screen; generation stopped safely"); return
             } catch { VoiceTrace.note("probe.error\(i)", String(describing: error)) }
             let secs = Double(audio.count) / 24_000, took = r0.duration(to: .now)
             let w = Double(took.components.seconds) + Double(took.components.attoseconds) / 1e18

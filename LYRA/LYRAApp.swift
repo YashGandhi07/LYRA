@@ -1,4 +1,5 @@
 import LYRAKit
+import LYRAVoice
 import SwiftUI
 #if os(iOS)
 import UIKit
@@ -58,8 +59,10 @@ struct RootView: View {
     @AppStorage(LYRALook.key) private var look = LYRALook.executive.rawValue
 
     private func lockAndVoice(_ p: ScenePhase) {
+        if p != .active { Task { await SignatureVoiceEngine.shared.pause() } }   // no GPU work off screen
         if p == .background { appLock.wentAway(); return }
         guard p == .active else { return }
+        Task { await SignatureVoiceEngine.shared.resume() }
         appLock.cameBack()
         // Ava (Premium) downloaded in Settings while LYRA was away: use it from the next reply.
         if settings.adoptAvaPremiumIfInstalled() { Task { await talk.settingsChanged() } }
@@ -330,6 +333,11 @@ private struct PrepareNicoleWhenNeeded: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: router.tab, initial: true) { _, t in if t == .chat { LYRAApp.prepareNicole() } }
-            .onChange(of: router.voiceOpen, initial: true) { _, open in if open { LYRAApp.prepareNicole() } }
+            .onChange(of: router.voiceOpen, initial: true) { _, open in
+                if open { LYRAApp.prepareNicole() }
+                #if os(iOS)
+                UIApplication.shared.isIdleTimerDisabled = open   // the screen stays on only during a voice conversation
+                #endif
+            }
     }
 }

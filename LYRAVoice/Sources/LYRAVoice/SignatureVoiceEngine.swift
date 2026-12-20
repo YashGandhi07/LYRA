@@ -8,7 +8,7 @@ import MLXAudioTTS
 public actor SignatureVoiceEngine {
     public static let shared = SignatureVoiceEngine()
 
-    public enum Failure: Error, Sendable { case notInstalled, loadFailed(String), renderFailed(String) }
+    public enum Failure: Error, Sendable { case notInstalled, loadFailed(String), renderFailed(String), paused }
 
     /// Folder holding `model/` (Qwen3-TTS files), `reference.wav` and `reference.txt`.
     public struct Assets: Sendable {
@@ -30,6 +30,18 @@ public actor SignatureVoiceEngine {
     public private(set) var sampleRate = 24_000
 
     public init() {}
+
+    // iOS ends an app that sends work to the GPU from the background (signal 9, no crash report), so speech
+    // generation stops the moment LYRA leaves the screen and stays off until it's back.
+    private var paused = false
+    private var active: [UUID: Task<Void, Never>] = [:]
+    public var isPaused: Bool { paused }
+    /// LYRA left the screen: cancel every generation in progress (each stops at its next step) and refuse new ones.
+    public func pause() { paused = true; for t in active.values { t.cancel() }; active.removeAll() }
+    /// LYRA is on screen again.
+    public func resume() { paused = false }
+    private func track(_ id: UUID, _ t: Task<Void, Never>) { if paused { t.cancel() } else { active[id] = t } }
+    private func untrack(_ id: UUID) { active[id] = nil }
 
     public var isLoaded: Bool { model != nil }
 
@@ -54,6 +66,7 @@ public actor SignatureVoiceEngine {
     public func setProgress(_ f: (@Sendable (String) -> Void)?) { onProgress = f }
 
     public func stream(_ text: String, chunkSeconds: Double = 0.48) -> AsyncThrowingStream<[Float], Error> {
+        if paused { return AsyncThrowingStream { $0.finish(throwing: Failure.paused) } }
         guard let model, let refAudio else {
             return AsyncThrowingStream { $0.finish(throwing: Failure.notInstalled) }
         }
@@ -64,7 +77,9 @@ public actor SignatureVoiceEngine {
                                           language: "English", generationParameters: model.defaultGenerationParameters,
                                           streamingInterval: chunkSeconds)
         return AsyncThrowingStream { c in
+            let id = UUID()
             let task = Task {
+                defer { Task { await self.untrack(id) } }
                 do {
                     var tokens = 0
                     for try await e in events {
@@ -76,9 +91,12 @@ public actor SignatureVoiceEngine {
                         default: break
                         }
                     }
-                    c.finish()
-                } catch { c.finish(throwing: Failure.renderFailed(String(describing: error))) }
+                    if Task.isCancelled { c.finish(throwing: Failure.paused) } else { c.finish() }
+                } catch {
+                    c.finish(throwing: Task.isCancelled ? Failure.paused : Failure.renderFailed(String(describing: error)))
+                }
             }
+            Task { await self.track(id, task) }
             c.onTermination = { _ in task.cancel() }
         }
     }
