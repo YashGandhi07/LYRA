@@ -16,7 +16,7 @@ public protocol SpeechOutput: Sendable {
 
 public enum ListenError: Error, Equatable, Sendable {
     case permissionMissing          // microphone or speech recognition not granted
-    case assetsNotInstalled         // on-device speech model missing; LYRA never downloads it by itself
+    case assetsNotInstalled         // on-device speech model missing; downloaded only when the user asks (SpeechModel.install)
     case unsupportedLocale
     case nothingHeard
     case busy
@@ -25,7 +25,7 @@ public enum ListenError: Error, Equatable, Sendable {
     public var message: String {
         switch self {
         case .permissionMissing: "LYRA needs microphone and speech recognition access to hear you. You can type instead."
-        case .assetsNotInstalled: "The on-device English speech model isn't installed yet. You can type instead."
+        case .assetsNotInstalled: "Apple's on-device English speech model isn't installed yet. Tap the microphone to download it (free, once), or type instead."
         case .unsupportedLocale: "On-device speech recognition isn't available for English on this device."
         case .nothingHeard: "I didn't catch that. Please try again."
         case .busy: "I'm already listening."

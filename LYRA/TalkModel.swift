@@ -135,6 +135,7 @@ final class TalkModel {
     /// quiet, ends the conversation, or leaves the screen (bounded to `maxHandsFreeTurns`).
     func startListening() async {
         guard voiceScreenOpen, !handsFreeRunning else { return }
+        guard await ensureSpeechModel() else { return }
         handsFreeRunning = true
         defer { handsFreeRunning = false; level = 0 }
         var turns = 0
@@ -146,6 +147,25 @@ final class TalkModel {
             state = await c.state
             guard conversation === c, voiceScreenOpen else { break }
         }
+    }
+
+    /// Tapping the microphone is the request: if Apple's speech model is missing, download it once (with progress),
+    /// then listen. Offline or unsupported: say so and keep typing available.
+    private(set) var speechModelProgress: Double?
+    func ensureSpeechModel() async -> Bool {
+        if await SpeechModel.isInstalled() { return true }
+        append(.init(role: .notice, text: "Downloading Apple's on-device English speech model. This happens once; after that, voice works offline."))
+        speechModelProgress = 0
+        defer { speechModelProgress = nil }
+        do {
+            try await SpeechModel.install { p in Task { @MainActor [weak self] in self?.speechModelProgress = p } }
+        } catch {
+            append(.init(role: .notice, text: "The speech model couldn't be downloaded (\(error.localizedDescription)). Check your connection and try again, or type instead."))
+            return false
+        }
+        let ok = await SpeechModel.isInstalled()
+        append(.init(role: .notice, text: ok ? "Speech model installed. Listening now." : "The speech model isn't ready yet. Try again in a moment."))
+        return ok
     }
 
     /// The microphone button: start listening; while listening, finish the turn now; while LYRA speaks, stop her
@@ -195,6 +215,12 @@ final class TalkModel {
     /// Answered from Sentinel's in-memory list: no model call, no action.
     /// Answers from NutritionStore and Apple Health (already read when a health screen was opened). Logging opens
     /// the logging sheet; it never saves by itself.
+    /// Siri: the same local answer, without the Assistant's meal-logging sheet.
+    static func healthAnswerForSiri(_ q: HealthQuestion) -> String {
+        if case .logMeal = q { return "Open LYRA to log a meal, so you can check the amounts before they're saved." }
+        return HealthAnswers.answer(q, HealthSnapshot.current())
+    }
+
     func healthAnswer(_ q: HealthQuestion) -> String {
         if case .logMeal(let text) = q { mealToLog = MealLogRequest(text: text) }
         return HealthAnswers.answer(q, HealthSnapshot.current())

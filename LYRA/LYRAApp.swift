@@ -3,6 +3,9 @@ import SwiftUI
 
 @main
 struct LYRAApp: App {
+    #if DEBUG
+    private let debugReset: Void = DebugReset.run()          // first: before any store below loads (see DebugReset)
+    #endif
     @State private var settings = AppSettings.shared
     @State private var router = AppRouter.shared
     @State private var talk = TalkModel()

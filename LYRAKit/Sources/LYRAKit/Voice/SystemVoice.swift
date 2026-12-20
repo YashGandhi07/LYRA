@@ -131,10 +131,9 @@ public final class OnDeviceListener: SpeechInput, @unchecked Sendable {
               let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en-US")) else {
             throw .unsupportedLocale
         }
-        let installed = await SpeechTranscriber.installedLocales
-        guard installed.contains(where: { $0.identifier(.bcp47) == locale.identifier(.bcp47) }) else {
-            throw .assetsNotInstalled                           // never downloaded automatically
-        }
+        // The model this transcriber needs, not just the locale (seen on an iPhone: en-US listed as installed while
+        // the transcription asset itself was only "supported"). Downloaded only on request, by SpeechModel.install().
+        guard await SpeechModel.isInstalled(locale: locale) else { throw .assetsNotInstalled }
         let text: String
         do { text = try await transcribe(locale: locale, maxDuration: maxDuration) }
         catch let e as ListenError { throw e }
@@ -198,6 +197,36 @@ public final class OnDeviceListener: SpeechInput, @unchecked Sendable {
             input.finish()
         }
         return try await collector.value
+    }
+}
+
+/// Apple's on-device English speech model for SpeechTranscriber. Installed through AssetInventory (Apple's supported
+/// mechanism: a free download from Apple, stored and shared by the system); after that, listening works offline.
+public enum SpeechModel {
+    public static func locale() async -> Locale? {
+        await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en-US"))
+    }
+    public static func isInstalled(locale: Locale? = nil) async -> Bool {
+        var resolved = locale
+        if resolved == nil { resolved = await self.locale() }
+        guard let l = resolved else { return false }
+        return await AssetInventory.status(forModules: [SpeechTranscriber(locale: l, preset: .transcription)]) == .installed
+    }
+    /// Downloads and installs the model if it isn't already. Throws if the device can't get it (offline, unsupported).
+    public static func install(progress: (@Sendable (Double) -> Void)? = nil) async throws {
+        guard let l = await locale() else { throw ListenError.unsupportedLocale }
+        guard let request = try await AssetInventory.assetInstallationRequest(supporting: [SpeechTranscriber(locale: l, preset: .transcription)]) else {
+            return                                               // nothing to download: already installed
+        }
+        let watcher = Task {
+            while !Task.isCancelled {
+                progress?(request.progress.fractionCompleted)
+                try? await Task.sleep(for: .milliseconds(400))
+            }
+        }
+        defer { watcher.cancel() }
+        try await request.downloadAndInstall()
+        progress?(1)
     }
 }
 

@@ -25,6 +25,7 @@ struct OnboardingFlow: View {
     @State private var showHealth = true
     @State private var addingCard = false
     @State private var resetting = false
+    @State private var speechModel: String?
     @State private var busy = false
     @State private var message: String?
     @State private var legalDoc: String?
@@ -335,6 +336,27 @@ struct OnboardingFlow: View {
         VStack(alignment: .leading, spacing: 0) {
             title("Permissions.", "Allow only what you want LYRA to use. Each one can be changed later in Settings.")
             PermissionsView(talk: talk, call: call).frame(height: 430).scrollContentBackground(.hidden)
+            HStack(spacing: 14) {
+                Image(systemName: "waveform").frame(width: 26)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("English speech model").font(.body.weight(.medium))
+                    Text(speechModel ?? "Apple's on-device model, so LYRA hears you without a connection. Free, once.")
+                        .font(.caption).foregroundStyle(Self.ink.opacity(0.65))
+                }
+                Spacer()
+                if speechModel == nil {
+                    Button("Download") {
+                        speechModel = "Downloading…"
+                        Task {
+                            do { try await SpeechModel.install(); speechModel = await SpeechModel.isInstalled() ? "Installed" : "Not ready yet: try again later" }
+                            catch { speechModel = "Couldn't download: check your connection" }
+                        }
+                    }
+                    .buttonStyle(.bordered).tint(Self.ink)
+                }
+            }
+            .padding(.vertical, 10)
+            .task { if await SpeechModel.isInstalled() { speechModel = "Installed" } }
             primary("Continue") { go(.wallet) }
         }
     }

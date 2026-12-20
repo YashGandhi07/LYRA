@@ -6,8 +6,9 @@ import LYRAKit
 /// Approved actions run for real (see `AppExecution`); searches open in Safari only after the system prompt.
 struct AskLYRAIntent: AppIntent {
     static let title: LocalizedStringResource = "Ask LYRA"
-    static let description = IntentDescription("Ask LYRA to search the web, check your schedule, or open Safari. Runs on device.")
+    static let description = IntentDescription("Ask LYRA anything: questions, your schedule, searches. Answered on device.")
     static let openAppWhenRun = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     @Parameter(title: "Request", requestValueDialog: "What would you like LYRA to do?")
     var request: String
@@ -23,7 +24,17 @@ struct AskLYRAIntent: AppIntent {
                 return .declined          // the user cancelled, or the prompt could not be shown
             }
         }
-        return await intentResult(await Pipeline.forApp(confirmer: confirmer).run(request))
+        // The same conversation path as the Assistant tab: actions go through the checks and Siri's confirmation;
+        // anything else is answered by the on-device model. Health questions are answered from local data only.
+        if let q = HealthQuestion.classify(request) {
+            await HealthKitService.shared.refreshIfStale()
+            return .result(dialog: "\(await TalkModel.healthAnswerForSiri(q))")
+        }
+        let session = DialogueSession(responder: OnDeviceConversation(), pipeline: Pipeline.forApp(confirmer: confirmer),
+                                      executor: AppExecution.executor())
+        let r = await session.handle(request)
+        if let link = r.link { return .result(opensIntent: OpenURLIntent(link), dialog: "\(r.text)") }
+        return .result(dialog: "\(r.text)")
     }
 }
 
@@ -34,8 +45,8 @@ struct LYRAShortcuts: AppShortcutsProvider {
                               "Start a conversation with \(.applicationName)"],
                     shortTitle: "Talk to LYRA",
                     systemImageName: "waveform")
-        AppShortcut(intent: OpenLYRABriefingIntent(),
-                    phrases: ["Get my \(.applicationName) briefing", "Open my \(.applicationName) briefing"],
+        AppShortcut(intent: SpokenBriefingIntent(),
+                    phrases: ["Get my \(.applicationName) briefing", "Read my \(.applicationName) briefing", "Brief me with \(.applicationName)"],
                     shortTitle: "My Briefing",
                     systemImageName: "sun.horizon")
         AppShortcut(intent: OpenLYRAUpdatesIntent(),
@@ -46,8 +57,10 @@ struct LYRAShortcuts: AppShortcutsProvider {
                     phrases: ["Ask \(.applicationName)"],
                     shortTitle: "Ask LYRA",
                     systemImageName: "sparkles")
-        AppShortcut(intent: CheckScheduleIntent(),
-                    phrases: ["Check my schedule with \(.applicationName)", "What's on my \(.applicationName) schedule"],
+        AppShortcut(intent: PlannedIntent(),
+                    phrases: ["Ask \(.applicationName) what I have planned \(\.$day)", "Ask \(.applicationName) what's planned \(\.$day)",
+                              "What do I have planned \(\.$day) in \(.applicationName)", "Check my schedule with \(.applicationName)",
+                              "What's on my \(.applicationName) schedule"],
                     shortTitle: "My Schedule",
                     systemImageName: "calendar")
         AppShortcut(intent: SearchWebIntent(),
@@ -58,5 +71,13 @@ struct LYRAShortcuts: AppShortcutsProvider {
                     phrases: ["Open Safari with \(.applicationName)"],
                     shortTitle: "Open Safari",
                     systemImageName: "safari")
+        AppShortcut(intent: NutritionTodayIntent(),
+                    phrases: ["How am I doing on food in \(.applicationName)", "Ask \(.applicationName) about my calories", "My nutrition in \(.applicationName)"],
+                    shortTitle: "Food today",
+                    systemImageName: "fork.knife")
+        AppShortcut(intent: AddReminderIntent(),
+                    phrases: ["Remind me with \(.applicationName)", "Add a reminder with \(.applicationName)"],
+                    shortTitle: "Add reminder",
+                    systemImageName: "checklist")
     }
 }

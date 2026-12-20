@@ -38,7 +38,8 @@ enum WalletSelfTest {
         write(results)
     }
 
-    private static func write(_ r: [String: Bool]) {
+    private static func write(_ b: [String: Bool]) {
+        var r: [String: Any] = b; r["ranAt"] = ISO8601DateFormatter().string(from: Date())
         let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("wallet-selftest.json")
         try? JSONSerialization.data(withJSONObject: r, options: [.sortedKeys, .prettyPrinted]).write(to: url)
     }

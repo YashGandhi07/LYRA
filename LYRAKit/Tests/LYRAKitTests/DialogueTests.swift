@@ -378,3 +378,16 @@ struct ReminderRouteTests {
         #expect(fake.calls.isEmpty)
     }
 }
+
+@Suite struct SuperCompactVoiceTests {
+    @Test func superCompactRanksBelowEveryOtherVoice() {
+        let tiny = VoiceDescriptor(identifier: "com.apple.voice.super-compact.en-AU.Karen", name: "Karen", language: "en-AU",
+                                   quality: .standard, isFemale: true, isNovelty: false, isPersonalVoice: false)
+        let male = VoiceDescriptor(identifier: "com.apple.voice.compact.en-US.Aaron", name: "Aaron", language: "en-US",
+                                   quality: .standard, isFemale: false, isNovelty: false, isPersonalVoice: false)
+        let choice = VoiceSelector.choose(from: [tiny, male])
+        #expect(choice?.voice.name == "Aaron")
+        #expect(choice?.suggestion != nil)
+        #expect(VoiceSelector.choose(from: [tiny])?.voice.name == "Karen")       // still used when it's the only one
+    }
+}
