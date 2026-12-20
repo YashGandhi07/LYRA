@@ -298,7 +298,7 @@
 				INFOPLIST_FILE = LYRA/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = LYRA;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Only when you tap Scan: LYRA reads a Nutrition Facts label or a barcode on this device. No photo is kept or sent anywhere.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Only when you tap Scan: LYRA reads a barcode or label, or recognises the foods in a meal photo, on this device. Photos are never sent anywhere; a small thumbnail is kept with a meal you log.";
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "LYRA/LYRA-iOS.entitlements";
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = "LYRA/LYRA-iOS.entitlements";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Only if you connect Apple Health: LYRA shows your steps, energy burned, workouts, sleep, weight and food logs in Health & Nutrition. It stays on this device.";
@@ -347,7 +347,7 @@
 				INFOPLIST_FILE = LYRA/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = LYRA;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Only when you tap Scan: LYRA reads a Nutrition Facts label or a barcode on this device. No photo is kept or sent anywhere.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Only when you tap Scan: LYRA reads a barcode or label, or recognises the foods in a meal photo, on this device. Photos are never sent anywhere; a small thumbnail is kept with a meal you log.";
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "LYRA/LYRA-iOS.entitlements";
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = "LYRA/LYRA-iOS.entitlements";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Only if you connect Apple Health: LYRA shows your steps, energy burned, workouts, sleep, weight and food logs in Health & Nutrition. It stays on this device.";

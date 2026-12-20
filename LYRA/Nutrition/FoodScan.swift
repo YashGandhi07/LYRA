@@ -286,6 +286,8 @@ private struct MealPart: View {
     @State private var analysing = false
     @State private var ingredients: [MealIngredient]?
     @State private var note: String?
+    @State private var pending: Data?
+    @State private var lookup = FoodLookup.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -302,6 +304,11 @@ private struct MealPart: View {
             }
             .frame(height: 360).clipped()
             if let n = note { Text(n).font(.callout).foregroundStyle(Theme.ink) }
+            if !lookup.consent.allows(.canadianNutrientFile) {
+                StoneSecondaryButton(title: "Fill in nutrition automatically", symbol: "leaf", outlined: true) { lookup.set(.canadianNutrientFile, on: true) }
+                Text("Matches recognised foods to Health Canada's Canadian Nutrient File (free). Only food names are looked up; the photo stays on this iPhone.")
+                    .font(.caption).foregroundStyle(Theme.muted)
+            }
             HStack {
                 Button { picking = true } label: {
                     Image(systemName: "photo").font(.system(size: 20)).frame(width: 52, height: 46).background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
@@ -322,7 +329,10 @@ private struct MealPart: View {
         .background(Theme.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         #if os(iOS)
-        .fullScreenCover(isPresented: $capturing) { CameraCapture { d in capturing = false; if let d { analyse(d) } }.ignoresSafeArea() }
+        // Analyse only after the camera has fully closed: pushing Review while the cover is still dismissing is dropped.
+        .fullScreenCover(isPresented: $capturing, onDismiss: { if let d = pending { pending = nil; analyse(d) } }) {
+            CameraCapture { d in pending = d; capturing = false }.ignoresSafeArea()
+        }
         #endif
         .photosPickerCompat(isPresented: $picking) { d in analyse(d) }
         .navigationDestination(item: Binding(get: { ingredients.map { IngredientsBox(items: $0) } }, set: { ingredients = $0?.items })) { box in
@@ -334,14 +344,48 @@ private struct MealPart: View {
         photoData = data; analysing = true; note = nil
         Task {
             let s = await MealPhoto.suggestions(from: data)
-            analysing = false
-            if s.isEmpty { note = "This doesn't look like a meal to the on-device model. Try brighter light, or add the foods yourself."; ingredients = [] ; return }
-            if s.foods.isEmpty { note = "Food found, but nothing specific was recognised. Add the ingredients yourself." }
-            ingredients = s.foods.prefix(4).map { name in
-                let match = NutritionStore.shared.archive.savedFoods.first { $0.name.localizedCaseInsensitiveContains(name) }
-                return MealIngredient(name: name.capitalized, food: match, grams: match?.portions.first?.grams ?? 100, matchedAutomatically: match != nil)
+            if s.isEmpty {
+                analysing = false
+                note = "The on-device model didn't recognise a meal. Try brighter light and the whole plate in frame, or choose a photo."
+                return
             }
+            let cnfOn = lookup.consent.allows(.canadianNutrientFile)
+            if cnfOn { await lookup.prepareCNF() }
+            var list: [MealIngredient] = []
+            for name in s.foods.prefix(4) {
+                if let saved = NutritionStore.shared.archive.savedFoods.first(where: { $0.name.localizedCaseInsensitiveContains(name) }) {
+                    list.append(MealIngredient(name: name.capitalized, food: saved, grams: saved.portions.first?.grams ?? 100, matchedAutomatically: true))
+                } else if cnfOn, let e = Self.cnfEntry(for: name, in: lookup.cnfList), let f = try? await lookup.cnfFood(e) {
+                    list.append(MealIngredient(name: name.capitalized, food: f, grams: f.portions.first?.grams ?? 100, matchedAutomatically: true))
+                } else {
+                    list.append(MealIngredient(name: name.capitalized, food: nil, grams: 100))
+                }
+            }
+            analysing = false
+            if s.foods.isEmpty { note = "Food found, but nothing specific was recognised. Add the ingredients yourself." }
+            ingredients = list
         }
+    }
+
+    /// Hand-checked links from the photo recogniser's labels to one Canadian Nutrient File food (code), checked
+    /// against Health Canada's list on 2026-12-20. Labels without a fair single match (curry, salad, sandwich, steak,
+    /// soup, naan, samosa, biryani, shawarma, fries…) are left out on purpose: they stay "Choose food" rather than
+    /// borrow another food's nutrients.
+    static let cnfCodes: [String: Int] = [
+        "apple": 1696, "banana": 1704, "bagel": 3671, "broccoli": 2374, "burrito": 6254, "cake": 3759,
+        "carrot": 2380, "cheese": 119, "cheesecake": 3800, "croissant": 3882, "donut": 3897,
+        "fried egg": 129, "scrambled eggs": 133, "omelet": 133, "fried chicken": 603, "grilled chicken": 842,
+        "hamburger": 4634, "hot dog": 4644, "hotdog": 4644, "ice cream": 4163, "muffin": 3916, "oatmeal": 1440,
+        "orange": 1722, "oranges": 1722, "pancake": 3935, "pizza": 6425, "rice": 4523, "salmon": 3156,
+        "spaghetti": 4464, "pasta": 4464, "strawberry": 1749, "sushi": 6764, "waffle": 4000, "yogurt": 6961,
+        "grape": 1573, "lettuce": 2398, "coffee": 2873, "white bread": 4066, "bread": 4066, "falafel": 3339,
+        "hummus": 3338, "dumpling": 6607, "tomato": 2460, "potato": 2478,
+    ]
+
+    static func cnfEntry(for label: String, in list: [FoodSources.CNFEntry]) -> FoodSources.CNFEntry? {
+        let key = label.lowercased().replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
+        guard let code = cnfCodes[key] else { return nil }
+        return list.first { $0.code == code }
     }
 }
 
