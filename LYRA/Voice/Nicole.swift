@@ -2,6 +2,7 @@ import AVFoundation
 import CoreML
 import Foundation
 import LYRAKit
+import LYRAVoice
 
 /// Nicole: Kokoro-82M (Apache 2.0) with the af_nicole voice, run on this device with Core ML (docs/VOICE.md).
 /// The model files live in LYRA/Nicole.bundle (git-ignored, filled by scripts/install-nicole.sh); a build without
@@ -175,10 +176,17 @@ actor NicoleEngine {
 
     /// Phone and LYRA calls: 16 kHz Int16 PCM, or nil for Apple's voice.
     func callPCM(_ text: String, speed: Double) async -> Data? {
+        if SignatureVoice.isInstalled {                       // the same signature voice on calls
+            guard await SignatureVoice.ready(), let audio = try? await SignatureVoiceEngine.shared.render(text) else { return nil }
+            return Self.pcm16(Resample24to16.convert(audio))
+        }
         guard case .success(let pieces) = await plan(text, use: .telephone), let audio = renderAll(pieces, speed: speed) else { return nil }
-        let pcm16 = Resample24to16.convert(audio)
-        var d = Data(capacity: pcm16.count * 2)
-        for s in pcm16 {
+        return Self.pcm16(Resample24to16.convert(audio))
+    }
+
+    nonisolated static func pcm16(_ samples: [Float]) -> Data {
+        var d = Data(capacity: samples.count * 2)
+        for s in samples {
             var v = Int16(max(-1, min(1, s)) * 32_767).littleEndian
             withUnsafeBytes(of: &v) { d.append(contentsOf: $0) }
         }
@@ -292,6 +300,10 @@ final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
     /// A piece that fails is retried once; if it fails again Nicole stops there (recorded in System Health) rather
     /// than switching voices mid-reply.
     func speak(_ text: String) async -> SpeechEnd {
+        if SignatureVoice.isInstalled {
+            let parts = SpeechPhrasing.sentences(text)
+            return await speakSignature(AsyncStream { c in for p in (parts.isEmpty ? [text] : parts) { c.yield(p) }; c.finish() })
+        }
         let style = self.style
         await MainActor.run { apple.style = style }
         lock.withLock { stopped = false; pending = 0; allScheduled = false }
@@ -350,6 +362,7 @@ final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
     /// talking before the reply is fully written. A piece Nicole can't pronounce is said in Apple's voice once the
     /// audio before it has played (streaming makes an occasional mix unavoidable; it is recorded in the trace).
     func speak(pieces: AsyncStream<String>) async -> SpeechEnd {
+        if SignatureVoice.isInstalled { return await speakSignature(pieces) }
         if !NicoleEngine.isEnabled {                          // an Apple voice (e.g. Ava Premium) is the chosen voice
             await MainActor.run { apple.style = style }
             return await apple.speak(pieces: pieces)
@@ -403,6 +416,61 @@ final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
         }
     }
 
+    /// The signature voice: each piece is rendered as a stream of short chunks and queued as they arrive, so she
+    /// starts talking after the first half-second of audio is ready. Her pitch is never shifted (her identity stays
+    /// the same in every mood); the mood changes the wording, her loudness a little, and the pauses between pieces.
+    private func speakSignature(_ pieces: AsyncStream<String>) async -> SpeechEnd {
+        lock.withLock { stopped = false; pending = 0; allScheduled = false }
+        let t0 = ContinuousClock.now
+        let style = self.style
+        guard await SignatureVoice.ready() else {
+            lastUsedNicole = false; lastNote = "LYRA's voice couldn't load; the reply is shown as text."
+            for await _ in pieces {}
+            return .finished
+        }
+        pitch.pitch = 0
+        player.volume = min(0.92 * style.gain, 1)
+        guard VoiceAudioSession.forSpeaking() else { return .interrupted }
+        do { if !engine.isRunning { try engine.start() } } catch {
+            VoiceTrace.note("speak.signature.engineError", String(describing: error))
+            for await _ in pieces {}
+            return .interrupted
+        }
+        VoiceTrace.note("speak.signature.start", style.rawValue)
+        lastUsedNicole = true; lastNote = nil
+        return await withCheckedContinuation { c in
+            player.stop()
+            lock.withLock { pending = 0; finish = c; envelope = [] }
+            firstAudio = nil
+            Task.detached { [self] in
+                var started = false, count = 0
+                for await text in pieces {
+                    if lock.withLock({ stopped }) { break }
+                    count += 1
+                    do {
+                        for try await chunk in await SignatureVoiceEngine.shared.stream(text) {
+                            if lock.withLock({ stopped }) { break }
+                            schedule(chunk)
+                            if !started {
+                                started = true; player.play(); firstAudio = ContinuousClock.now - t0
+                                VoiceTrace.note("speak.signature.firstAudio", "\(t0.duration(to: .now))")
+                                Task { @MainActor in self.onWord?() }
+                            }
+                        }
+                        let gap = Int(SpeechJoin.pause(after: text, style: style) * 24_000)
+                        if gap > 0, !lock.withLock({ stopped }) { schedule([Float](repeating: 0, count: gap)) }
+                    } catch {
+                        lastNote = "Part of the reply couldn't be spoken."
+                        VoiceTrace.note("speak.signature.renderFailed", String(describing: error))
+                    }
+                }
+                VoiceTrace.note("speak.signature.end", "\(count) pieces in \(t0.duration(to: .now))")
+                let done = lock.withLock { allScheduled = true; return pending == 0 }
+                if done { end(lock.withLock { stopped } ? .interrupted : .finished) }
+            }
+        }
+    }
+
     // Loudness of the reply as it is heard: one RMS value per 20 ms of audio, appended as each piece is
     // scheduled, read back at the player's current sample position. Drives the waveform only; costs one pass
     // over samples that were already rendered.
@@ -427,6 +495,7 @@ final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
     }
     /// Time from speak() to the first sound, for measurements.
     private(set) var firstAudio: Duration?
+    var firstAudioText: String { firstAudio.map { "\($0)" } ?? "none" }
 
     private func schedule(_ samples: [Float]) {
         let pad = samples                                             // pauses already added by renderPiece

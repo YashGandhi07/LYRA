@@ -29,9 +29,13 @@ PY
 )
 [ -n "$DEVICE" ] || { echo "No connected iPhone. Connect it by cable, unlock it, trust this Mac and turn on Developer Mode. Check with: xcrun devicectl device info details --device <name>"; exit 1; }
 APP=build/device/Build/Products/Debug-iphoneos/LYRA.app
+# Debug build (test hooks kept) compiled with optimization for every target, packages included: the on-device
+# voice model runs many times slower unoptimized. LYRA_UNOPTIMIZED=1 builds a plain Debug build for the debugger.
+OPT=(SWIFT_OPTIMIZATION_LEVEL=-O GCC_OPTIMIZATION_LEVEL=s SWIFT_COMPILATION_MODE=wholemodule)
+[ "${LYRA_UNOPTIMIZED:-0}" = 1 ] && OPT=()
 build() {
   xcodebuild -project LYRA.xcodeproj -scheme LYRA -configuration Debug -destination "id=$DEVICE" \
-    -derivedDataPath build/device -xcconfig Local.xcconfig -allowProvisioningUpdates "$@" -quiet
+    -derivedDataPath build/device -xcconfig Local.xcconfig -allowProvisioningUpdates ${OPT[@]+"${OPT[@]}"} "$@" -quiet
 }
 # Every nested bundle is checked on its own: an incremental build once refreshed an extension's profile without
 # re-signing the extension, and iOS refused to launch LYRA ("invalid code signature") while a --deep check of the

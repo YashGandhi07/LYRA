@@ -163,24 +163,40 @@ struct SettingsView: View {
         .navigationTitle("Voice & Assistant")
     }
 
+    /// LYRA has one voice, the owner-approved signature voice: no list, engine choice or tuning (owner's instruction).
     private var voiceSection: some View {
         section("LYRA's Voice") {
-            VStack(spacing: 0) {
-                if topVoices.isEmpty { Text("No English voices are installed.").font(.callout).foregroundStyle(.secondary).padding(16) }
-                ForEach(topVoices, id: \.identifier) { v in
-                    VoiceRow(voice: v, selected: settings.resolvedVoice().identifier == v.identifier, playing: previewer.playing == v.identifier,
-                             select: { settings.voiceIdentifier = v.identifier },
-                             preview: { Task { await previewer.preview(v.identifier, settings: settings) } })
-                    Divider().padding(.leading, 58)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    Image(systemName: "waveform").font(.title3).foregroundStyle(Theme.accent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Signature voice").font(.headline).foregroundStyle(Theme.ink)
+                        Text(SignatureVoice.isInstalled ? "Spoken on this iPhone. Nothing is sent anywhere."
+                                                        : "Not included in this build. Replies are shown as text.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if SignatureVoice.isInstalled {
+                        Button { Task { await previewSignature() } } label: {
+                            Image(systemName: signaturePlaying ? "stop.fill" : "play.fill").font(.callout)
+                        }
+                        .buttonStyle(.bordered).tint(Theme.accent).accessibilityLabel("Hear LYRA's voice")
+                    }
                 }
-                NavigationLink { VoiceSettingsView(talk: talk).screenBackground().navigationTitle("LYRA Voice") } label: {
-                    SettingsRowLabel(symbol: "list.bullet", title: "All voices and voice engine", chevron: true)
-                }
-                .buttonStyle(.plain)
             }
-            .padding(6)
+            .padding(16)
             .surface()
         }
+    }
+
+    @State private var signaturePlaying = false
+    @State private var signatureSpeaker: NicoleSpeaker?
+
+    private func previewSignature() async {
+        if signaturePlaying { await signatureSpeaker?.stop(); signaturePlaying = false; return }
+        let s = settings.makeSpeaker(); signatureSpeaker = s; signaturePlaying = true
+        _ = await s.speak("Hi, it's LYRA. This is how I'll sound in conversations, briefings and calls.")
+        signaturePlaying = false
     }
 
     private var preferencesSection: some View {
@@ -325,26 +341,9 @@ struct VoiceSettingsView: View {
                         .foregroundStyle(LinearGradient(colors: [Theme.urgent, Theme.pink, Theme.accentSoft], startPoint: .leading, endPoint: .trailing))
                     VStack(alignment: .leading, spacing: 3) {
                         Text("LYRA Voice").font(.title2.weight(.bold)).foregroundStyle(Theme.ink)
-                        Text("Choose how LYRA sounds and speaks.").font(.subheadline).foregroundStyle(.secondary)
+                        Text("One signature voice, spoken on this iPhone.").font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
-
-                NicoleCard()
-
-                VStack(spacing: 0) {
-                    if voices.isEmpty {
-                        Text("No English voices are installed.").font(.callout).foregroundStyle(.secondary).padding(16)
-                    }
-                    ForEach(Array(voices.enumerated()), id: \.element.identifier) { i, v in
-                        VoiceRow(voice: v, selected: active?.identifier == v.identifier, playing: previewer.playing == v.identifier,
-                                 select: { settings.voiceIdentifier = v.identifier },
-                                 preview: { Task { await previewer.preview(v.identifier, settings: settings) } })
-                        if i < voices.count - 1 { Divider().padding(.leading, 58) }
-                    }
-                }
-                .padding(6)
-                .surface()
-                Toggle("Include male and other voices", isOn: $showAll).font(.subheadline).tint(Theme.accent).padding(.horizontal, 4)
 
                 VStack(spacing: 0) {
                     HStack {
@@ -360,24 +359,9 @@ struct VoiceSettingsView: View {
                     Divider().padding(.leading, 16)
                     VStack(alignment: .leading, spacing: 6) {
                         Text(settings.speakingStyle.detail).font(.caption).foregroundStyle(.secondary)
-                        LabeledContent("Speed", value: String(format: "%.2f×", settings.speechRate)).font(.subheadline)
-                        Slider(value: $settings.speechRate, in: 0.8...1.2, step: 0.05).tint(Theme.accent)
                     }
                     .padding(16)
                 }
-                .surface()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("Voice engine", systemImage: "cpu").font(.headline).foregroundStyle(Theme.ink)
-                    Text("Apple Speech Synthesis, on this device" + (active.map { " · \($0.name), \(VoiceRow.quality($0.quality))" } ?? ""))
-                        .font(.callout)
-                    if (active?.quality ?? .standard) == .standard {
-                        Text("Standard voices sound robotic. For a far more natural voice, download a Premium or Enhanced voice: Settings → Accessibility → Spoken Content → Voices → English. It's free and comes from Apple. LYRA picks it up automatically.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
                 .surface()
 
                 VStack(spacing: 0) {

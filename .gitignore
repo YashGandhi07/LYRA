@@ -44,3 +44,7 @@ LYRA/Nicole.bundle/
 LYRA/Assets.xcassets/Toronto.imageset/toronto.jpg
 backend/.devdata/
 voice-previews/
+LYRA/SignatureVoice.bundle/
+
+# SwiftPM build output
+.build/

@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A10000000000000000000001 /* LYRAKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000020 /* LYRAKit */; };
+		B20000000000000000000001 /* LYRAVoice in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000002 /* LYRAVoice */; };
 		A10000000000000000000031 /* LYRAControls.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000032 /* LYRAControls.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -82,6 +83,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000001 /* LYRAKit in Frameworks */,
+				B20000000000000000000001 /* LYRAVoice in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -136,6 +138,7 @@
 			name = LYRA;
 			packageProductDependencies = (
 				A10000000000000000000020 /* LYRAKit */,
+				B20000000000000000000002 /* LYRAVoice */,
 			);
 			productName = LYRA;
 			productReference = A10000000000000000000002 /* LYRA.app */;
@@ -182,6 +185,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				A10000000000000000000021 /* XCLocalSwiftPackageReference "LYRAKit" */,
+				B20000000000000000000003 /* XCLocalSwiftPackageReference "LYRAVoice" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000006 /* Products */;
@@ -480,12 +484,20 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = LYRAKit;
 		};
+		B20000000000000000000003 /* XCLocalSwiftPackageReference "LYRAVoice" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = LYRAVoice;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		A10000000000000000000020 /* LYRAKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = LYRAKit;
+		};
+		B20000000000000000000002 /* LYRAVoice */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LYRAVoice;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
