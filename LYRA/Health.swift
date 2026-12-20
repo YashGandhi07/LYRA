@@ -84,10 +84,8 @@ struct HealthView: View {
             Section("Intelligence and voice") {
                 row("Apple Intelligence model", talk.availabilityMessage == nil ? "Available" : "Unavailable",
                     ok: talk.availabilityMessage == nil, detail: talk.availabilityMessage)
-                let voice = AppSettings.shared.resolvedVoice()
-                row("Voice", voice.identifier == nil ? "System default" : "Apple voice", ok: true, detail: voice.note)
-                row("Natural voice (Nicole)", !NicoleEngine.isInstalled ? "Not in this build" : (NicoleEngine.isEnabled ? "On" : "Off"), ok: true,
-                    detail: NicoleEngine.isInstalled ? "Used when she can say a whole reply; otherwise Apple's voice says all of it." : "Apple's voice is used.")
+                row("Signature voice", SignatureVoice.isInstalled ? "Installed" : "Not in this build", ok: SignatureVoice.isInstalled,
+                    detail: "LYRA's one voice, spoken on this iPhone. If it can't load, replies show as text; no other voice is used.")
             }
             Section("Calls and telephone") {
                 #if os(macOS)

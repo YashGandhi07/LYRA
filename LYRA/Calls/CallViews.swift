@@ -299,7 +299,7 @@ private struct CallButton: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 8) {
-                Image(systemName: symbol).font(.title2).foregroundStyle(tint == Theme.champagne ? Theme.night : .white)
+                Image(systemName: symbol).font(.title2).foregroundStyle(.white)
                     .frame(width: 68, height: 68).background(tint, in: Circle())
                 Text(label).font(.caption).foregroundStyle(.white.opacity(0.8))
             }

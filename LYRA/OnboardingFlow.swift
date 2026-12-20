@@ -33,7 +33,8 @@ struct OnboardingFlow: View {
     @FocusState private var focus: Bool
 
     enum Step: Int { case welcome, email, code, yours, look, home, permissions, wallet }
-    private static let ink = Color(red: 0.165, green: 0.149, blue: 0.137)       // the reference's near-black buttons
+    private static let ink = Color(red: 0.165, green: 0.149, blue: 0.137)       // charcoal text
+    private static let forest = Color(red: 0.204, green: 0.286, blue: 0.173)    // final design: buttons and controls
     private static let ivory = Color(red: 0.969, green: 0.945, blue: 0.910)
 
     var body: some View {
@@ -119,10 +120,10 @@ struct OnboardingFlow: View {
     }
 
     private var dots: some View {
-        let steps: [Step] = [.yours, .look, .home, .permissions, .wallet]
+        let steps: [Step] = [.yours, .permissions, .wallet]
         return HStack(spacing: 0) {
             ForEach(Array(steps.enumerated()), id: \.offset) { i, s in
-                Circle().fill(s.rawValue <= step.rawValue ? Self.ink : Self.ink.opacity(0.25)).frame(width: 7, height: 7)
+                Circle().fill(s.rawValue <= step.rawValue ? Self.forest : Self.ink.opacity(0.25)).frame(width: 7, height: 7)
                 if i < steps.count - 1 { Rectangle().fill(Self.ink.opacity(0.25)).frame(width: 34, height: 1) }
             }
         }
@@ -167,7 +168,7 @@ struct OnboardingFlow: View {
     private func primary(_ label: String, enabled: Bool = true, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Text(label).font(.body.weight(.medium)).frame(maxWidth: .infinity, minHeight: 50) }
             .buttonStyle(.plain).foregroundStyle(.white)
-            .background(Self.ink.opacity(enabled ? 1 : 0.4), in: RoundedRectangle(cornerRadius: 10))
+            .background(Self.forest.opacity(enabled ? 1 : 0.4), in: RoundedRectangle(cornerRadius: 10))
             .disabled(!enabled).padding(.top, 8)
     }
 
@@ -280,7 +281,7 @@ struct OnboardingFlow: View {
                     Text("Lock LYRA when you've been away, and unlock it with \(DeviceAuth.biometryName).").font(.footnote).foregroundStyle(Self.ink.opacity(0.65))
                 }
                 Spacer()
-                Toggle("", isOn: $faceID).labelsHidden().tint(Self.ink)
+                Toggle("", isOn: $faceID).labelsHidden().tint(Self.forest)
             }
             .padding(.vertical, 12)
             primary("Continue") {
@@ -288,7 +289,7 @@ struct OnboardingFlow: View {
                 if !chosen.isEmpty { settings.preferredName = chosen }        // device copy; sent to the account if signed in
                 settings.nameAsked = true
                 Task { if faceID != AppLock.shared.enabled { await AppLock.shared.set(faceID) } }
-                go(.look)
+                go(.permissions)
             }
         }
         .onAppear { faceID = AppLock.shared.enabled; if firstName.isEmpty { firstName = settings.preferredName } }
@@ -348,7 +349,7 @@ struct OnboardingFlow: View {
                 Text(detail).font(.caption).foregroundStyle(Self.ink.opacity(0.65))
             }
             Spacer()
-            Toggle("", isOn: on).labelsHidden().tint(Self.ink)
+            Toggle("", isOn: on).labelsHidden().tint(Self.forest)
         }
         .padding(.vertical, 12)
         .overlay(alignment: .bottom) { Rectangle().fill(Self.ink.opacity(0.12)).frame(height: 0.5) }

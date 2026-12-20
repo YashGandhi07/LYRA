@@ -336,6 +336,11 @@ struct YouScreen: View {
 
     var body: some View {
         StonePlainPage(title: "You") {
+            #if DEBUG
+            if let sub = UserDefaults.standard.string(forKey: "debugSub") {
+                NavigationLink(isActive: .constant(true)) { DebugSubPage(name: sub, talk: talk, call: call) } label: { EmptyView() }.frame(height: 0)
+            }
+            #endif
             HStack(spacing: 22) {
                 ProfilePhotoPicker()
                 VStack(alignment: .leading, spacing: 8) {
@@ -378,6 +383,39 @@ struct YouScreen: View {
         NavigationLink { dest().screenBackground().navigationTitle(title) } label: { StoneRow(symbol: symbol, title: title) }.buttonStyle(.plain)
     }
 }
+
+#if DEBUG
+/// Screenshot hook (launch argument -debugSub <name>; not in release builds): opens one settings page directly.
+struct DebugSubPage: View {
+    let name: String
+    @Bindable var talk: TalkModel
+    @Bindable var call: CallModel
+    var body: some View {
+        Group {
+            switch name {
+            case "account": AccountView()
+            case "appearance": PersonalizationView()
+            case "alerts": AlertsSettingsView()
+            case "security": SecurityPrivacyView(talk: talk, call: call)
+            case "services": ConnectedServicesView(talk: talk, call: call)
+            case "support": SupportCentreView()
+            case "siri": IntegrationsView()
+            case "weatherset": WeatherSettingsView()
+            case "food": NutritionView()
+            case "calls": CallsSettingsView()
+            case "server": AccountServerView()
+            case "battery": BatteryView(talk: talk)
+            case "system": HealthView(talk: talk)
+            case "about": AboutView(talk: talk)
+            case "voice": VoiceSettingsView(talk: talk)
+            case "manage": WalletStudioView()
+            default: Text(name)
+            }
+        }
+        .screenBackground().navigationTitle(name.capitalized)
+    }
+}
+#endif
 
 /// The account photo; tap to choose one from Photos (kept on this iPhone only).
 struct ProfilePhotoPicker: View {

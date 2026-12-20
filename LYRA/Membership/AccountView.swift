@@ -18,11 +18,7 @@ struct AccountView: View {
         Form {
             Section {
                 HStack(spacing: 14) {
-                    ZStack {
-                        Circle().fill(CardPalette.graphite).overlay(Circle().stroke(CardPalette.bronze.opacity(0.5), lineWidth: 0.8))
-                        Text(initials).font(.system(size: 20, weight: .light, design: .serif)).foregroundStyle(CardPalette.metal)
-                    }
-                    .frame(width: 56, height: 56)
+                    ProfileAvatar(size: 56)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(shownName).font(.headline)
                         Text(store.membership.map { "\($0.tier.edition) · since \($0.memberSince(calendar: .current))" } ?? "Local account on this device")

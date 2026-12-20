@@ -25,10 +25,27 @@ struct LYRAApp: App {
 
     init() {
         ProactiveCaller.shared.register()
+        #if os(iOS)
+        Self.styleNavigationTitles()
+        #endif
         #if DEBUG
         PerfProbe.mark("init"); PerfProbe.start(); VoiceTraceFile.install()
         #endif
     }
+
+    #if os(iOS)
+    /// Every page title in the design's serif, in charcoal (large titles on settings pages, inline elsewhere).
+    static func styleNavigationTitles() {
+        func serif(_ size: CGFloat) -> UIFont {
+            let base = UIFont.systemFont(ofSize: size)
+            return UIFont(descriptor: base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor, size: size)
+        }
+        let ink = UIColor(Theme.ink)
+        let a = UINavigationBar.appearance()
+        a.largeTitleTextAttributes = [.font: serif(34), .foregroundColor: ink]
+        a.titleTextAttributes = [.font: serif(19), .foregroundColor: ink]
+    }
+    #endif
 
     var body: some Scene {
         WindowGroup {

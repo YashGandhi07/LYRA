@@ -15,7 +15,7 @@ enum Theme {
     // Final approved design (20 Dec 2026): stone grounds, forest-green accents, charcoal type, always light.
     static let accent = Color(red: 0.204, green: 0.286, blue: 0.173)                                   // #34492C forest
     static let accentSoft = accent
-    static let champagne = Color(red: 0.675, green: 0.600, blue: 0.494)                                // #AC997E, both
+    static let champagne = Color(red: 0.204, green: 0.286, blue: 0.173)   // final design: accents are forest #34492C
     static let accentDeep = champagne
     static let violet = accent
     // Forest green: charts, rings, the selected segment.
@@ -62,7 +62,7 @@ enum Theme {
     static var waveGradient: LinearGradient { buttonGradient }
 
     /// Chart series colours, from the reference's nutrition bar: forest, champagne, stone, then two quieter tones.
-    static let series: [Color] = [teal, champagne, Color(red: 0.812, green: 0.800, blue: 0.780), silver, amber]
+    static let series: [Color] = [teal, Color(red: 0.675, green: 0.600, blue: 0.494), Color(red: 0.812, green: 0.800, blue: 0.780), silver, amber]
 
     // Type: serif for screen titles and the greeting, SF for everything else.
     /// Serif at the reference's sizes, tied to a text style so it grows with Dynamic Type.
@@ -399,7 +399,11 @@ struct ScreenBackground: ViewModifier {
     func body(content: Content) -> some View {
         content
             .scrollContentBackground(.hidden)
+            .listRowBackground(Theme.card)
             .background { Theme.background.ignoresSafeArea() }
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.large)
+            #endif
     }
 }
 
@@ -549,10 +553,10 @@ struct VoiceWave: View {
     }
 
     static let gradient = Gradient(stops: [
-        .init(color: Color(red: 0.79, green: 0.71, blue: 0.58).opacity(0.25), location: 0),
-        .init(color: Color(red: 0.86, green: 0.78, blue: 0.64), location: 0.45),
-        .init(color: Color(red: 0.72, green: 0.64, blue: 0.51), location: 0.8),
-        .init(color: Color(red: 0.72, green: 0.64, blue: 0.51).opacity(0.35), location: 1),
+        .init(color: Color(red: 0.204, green: 0.286, blue: 0.173).opacity(0.2), location: 0),     // forest, as in the design
+        .init(color: Color(red: 0.204, green: 0.286, blue: 0.173).opacity(0.85), location: 0.45),
+        .init(color: Color(red: 0.204, green: 0.286, blue: 0.173), location: 0.8),
+        .init(color: Color(red: 0.204, green: 0.286, blue: 0.173).opacity(0.3), location: 1),
     ])
 
     /// One strand. At rest the strands make the reference's shape: low on the left, rising to a crest near the

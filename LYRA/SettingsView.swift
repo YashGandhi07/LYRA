@@ -338,31 +338,13 @@ struct VoiceSettingsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 14) {
                     Image(systemName: "waveform").font(.system(size: 30, weight: .medium))
-                        .foregroundStyle(LinearGradient(colors: [Theme.urgent, Theme.pink, Theme.accentSoft], startPoint: .leading, endPoint: .trailing))
+                        .foregroundStyle(Theme.accent)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("LYRA Voice").font(.title2.weight(.bold)).foregroundStyle(Theme.ink)
                         Text("One signature voice, spoken on this iPhone.").font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
 
-                VStack(spacing: 0) {
-                    HStack {
-                        Text("Speaking Style").font(.headline).foregroundStyle(Theme.ink)
-                        Spacer()
-                        Picker("Speaking Style", selection: $settings.speakingStyle) {
-                            ForEach(SpeakingStyle.allCases) { Text($0.label).tag($0) }
-                        }
-                        .labelsHidden()
-                        .tint(Theme.accent)
-                    }
-                    .padding(16)
-                    Divider().padding(.leading, 16)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(settings.speakingStyle.detail).font(.caption).foregroundStyle(.secondary)
-                    }
-                    .padding(16)
-                }
-                .surface()
 
                 VStack(spacing: 0) {
                     Toggle("Hands-free follow-ups", isOn: $settings.handsFreeFollowUps).padding(16)
@@ -494,22 +476,16 @@ struct PersonalizationView: View {
         Form {
             Section { TextField("Your name (optional)", text: $settings.preferredName).textContentType(.givenName) } footer: { Text("Used in greetings. Stored on this device only, and kept across restarts and updates.") }
             Section {
-                Picker("Look", selection: $look) { ForEach(LYRALook.allCases) { Text($0.name).tag($0.rawValue) } }
-                Picker("Home background", selection: $background) { Text("Toronto").tag("toronto"); Text("Minimal").tag("minimal") }
-                Toggle("Daily briefing", isOn: $showBriefing)
-                Toggle("Today's schedule", isOn: $showSchedule)
-                Toggle("Health & focus", isOn: $showHealth)
-            } header: { Text("Home") } footer: { Text("Changing the look redraws LYRA.") }
-            Section {
-                Toggle("Cardholder on You", isOn: $cardholderTheme)
-            } footer: { Text("Shows your LYRA cards in a leather cardholder. Turn off to show the membership card on its own.") }
-            Section("Appearance") {
-                Picker("Appearance", selection: $settings.appearance) {
-                    Text("System").tag(AppSettings.Appearance.system)
-                    Text("Dark").tag(AppSettings.Appearance.dark)
-                    Text("Light").tag(AppSettings.Appearance.light)
+                HStack(spacing: 16) {
+                    ProfilePhotoPicker().scaleEffect(0.65).frame(width: 60, height: 60)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Profile photo")
+                        Text("Shown at the top of every tab. Stays on this iPhone.").font(.caption).foregroundStyle(Theme.muted)
+                    }
+                    Spacer()
+                    if ProfilePhoto.shared.image != nil { Button("Remove", role: .destructive) { ProfilePhoto.shared.remove() }.buttonStyle(.borderless) }
                 }
-            }
+            } footer: { Text("LYRA uses one light design: stone, forest green and serif headings.") }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
