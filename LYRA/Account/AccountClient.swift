@@ -62,7 +62,7 @@ final class AccountClient {
     /// server does the full check.
     static func clean(_ email: String) -> String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// A light check before sending: something@domain.tld, no spaces. Works for every provider.
+    /// A light check before sending: a local part, "@", a domain with a dot, no spaces. Works for every provider.
     static func looksLikeEmail(_ email: String) -> Bool {
         let e = clean(email), parts = e.split(separator: "@", omittingEmptySubsequences: false)
         guard parts.count == 2, !parts[0].isEmpty, !e.contains(" ") else { return false }

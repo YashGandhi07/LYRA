@@ -60,7 +60,7 @@ def send_resend(mail: "emails.Email", sender: str, to: str, key: str) -> None:
                                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
                                           "User-Agent": "lyra-account-server/1.0"})
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with urllib.request.urlopen(req, timeout=15) as r:  # nosec B310: fixed https:// constant
             if r.status >= 300:
                 raise RuntimeError(f"Resend answered {r.status}")
     except urllib.error.HTTPError as e:            # the body names the problem (unverified domain, quota); no secrets in it
@@ -158,14 +158,26 @@ def check_code(email: str, purpose: str, code: str) -> bool:
         return ok
 
 
-def start_session(s: Session, user: User, device: dict) -> dict:
+def start_session(s: Session, user: User, device: dict, mfa: bool = False) -> dict:
+    if user.disabled_at:
+        raise HTTPException(403, "This account has been suspended. Contact LYRA support.")
     refresh = sec.new_refresh_token()
     sess = DeviceSession(user_id=user.id, device_name=device.get("name", "Unknown device")[:80],
                          platform=device.get("platform", "unknown")[:20], refresh_hash=sec.token_hash(refresh),
-                         refresh_expires_at=sec.now() + timedelta(days=settings().refresh_days))
+                         refresh_expires_at=sec.now() + timedelta(days=settings().refresh_days),
+                         mfa_at=sec.now() if mfa else None)
     s.add(sess)
     s.flush()
     return tokens(user.id, sess.id, refresh)
+
+
+def registration_open(s: Session) -> bool:
+    from .models import SystemSetting
+    row = s.get(SystemSetting, "registration_open")
+    return row is None or row.value is not False
+
+
+CLOSED = "LYRA isn't accepting new accounts right now. Please try again later."
 
 
 def tokens(user_id: uuid.UUID, session_id: uuid.UUID, refresh: str) -> dict:

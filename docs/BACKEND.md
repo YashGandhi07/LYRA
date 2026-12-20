@@ -155,7 +155,7 @@ sequenceDiagram
 
 ## Testing
 
-`backend/tests` (25 tests) run against a real PostgreSQL database, connecting as the restricted role: registration,
+`backend/tests` (75 tests) run against a real PostgreSQL database, connecting as the restricted role: registration,
 enumeration resistance, password rules, codes and their attempt limit, refresh rotation and reuse, devices, row-level
 security, two-factor and recovery codes, recovery, deletion, rate limits, size limit and headers, forged and `none`
 tokens, Sign in with Apple, and the email-first flow. CI runs them on every push.

@@ -46,6 +46,8 @@ def register(body: sc.Register, request: Request):
     with scoped(auth=True) as s:
         user = s.execute(select(User).where(User.email == email)).scalar()
         if user is None:
+            if not sv.registration_open(s):
+                raise HTTPException(403, sv.CLOSED)
             s.add(User(email=email, password_hash=sec.hash_password(body.password), display_name=body.display_name.strip()))
             sv.issue_code(s, email, "verify_email")
         elif user.email_verified_at is None:
@@ -78,6 +80,8 @@ def email_start(body: sc.EmailOnly, request: Request):
     with scoped(auth=True) as s:
         user = s.execute(select(User).where(User.email == email)).scalar()
         if user is None:
+            if not sv.registration_open(s):
+                raise HTTPException(403, sv.CLOSED)
             s.add(User(email=email))
             sv.issue_code(s, email, "verify_email")
         else:
@@ -173,7 +177,7 @@ def mfa(body: sc.MfaLogin, request: Request):
             else:
                 kind = None
         if kind:
-            out = sv.start_session(s, user, claims.get("dev") or {})
+            out = sv.start_session(s, user, claims.get("dev") or {}, mfa=True)
             sv.event(kind, uid, request, s)
             sv.notify(user.email, emails.alert_email("new_sign_in", user.display_name, (claims.get("dev") or {}).get("name")))
             return out

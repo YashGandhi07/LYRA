@@ -17,11 +17,13 @@ def _factory() -> sessionmaker:
 
 
 @contextmanager
-def scoped(user_id: str | None = None, auth: bool = False) -> Iterator[Session]:
+def scoped(user_id: str | None = None, auth: bool = False, admin: bool = False) -> Iterator[Session]:
     """One transaction: committed on success, rolled back on any exception."""
     with _factory().begin() as s:
         if auth:
             s.execute(text("select set_config('app.auth', 'on', true)"))
+        if admin:                              # set only by deps.admin, after role and second-factor checks
+            s.execute(text("select set_config('app.admin', 'on', true)"))
         if user_id:
             s.execute(text("select set_config('app.user_id', :u, true)"), {"u": str(user_id)})
         yield s

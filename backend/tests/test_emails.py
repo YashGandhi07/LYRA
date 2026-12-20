@@ -34,8 +34,8 @@ def test_templates_escape_and_personalise():
 
 
 def test_resend_payload_keeps_branding():
-    p = services.resend_payload(emails.code_email("verify_email", "123456", 10, "Yash"), "LYRA <hello@example.com>", "a@icloud.com")
-    assert p["to"] == ["a@icloud.com"] and "cid:lyra-star" in p["html"] and p["text"].startswith("Hello Yash,")
+    p = services.resend_payload(emails.code_email("verify_email", "123456", 10, "Yash"), "LYRA <hello@example.com>", "a@example.com")
+    assert p["to"] == ["a@example.com"] and "cid:lyra-star" in p["html"] and p["text"].startswith("Hello Yash,")
     assert p["attachments"][0]["content_id"] == "lyra-star" and p["attachments"][0]["content"]
 
 
@@ -51,7 +51,7 @@ def test_resend_request(monkeypatch):
         seen["auth"], seen["url"], seen["body"] = req.get_header("Authorization"), req.full_url, json.loads(req.data)
         return R()
     monkeypatch.setattr(urllib.request, "urlopen", fake)
-    services.send_resend(emails.welcome_email("Yash"), "LYRA <hello@example.com>", "a@outlook.com", "re_test_key")
+    services.send_resend(emails.welcome_email("Yash"), "LYRA <hello@example.com>", "a@example.org", "re_test_key")
     assert seen["auth"] == "Bearer re_test_key" and seen["url"] == services.RESEND_URL and seen["body"]["subject"] == "Welcome to LYRA"
 
 

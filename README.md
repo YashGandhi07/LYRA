@@ -114,6 +114,8 @@ Each feature has one of four statuses:
 | Personalisation | Name from onboarding or the account profile, kept across launches and updates, synced to the account, greeting by local time | Built; on iPhone after your registration |
 | | Looks (Executive, Editorial, Midnight, Forest), home background and layout | Built (Simulator) |
 | Account | Email-first registration and sign-in with emailed codes, password sign-in and recovery, two-factor (TOTP and recovery codes), devices and sessions, export, deletion | Server tested (25 tests); real email verified (Gmail); app flow needs your test |
+| LYRA Cloud | Owner dashboard (role + TOTP), account suspension, security events, append-only audit, operational settings; end-to-end encrypted vault; encrypted backups with recovery drill | Tested (75 server tests); drill passed on the development database |
+| LYRA Pay | Contactless payments through Apple's NFC & SE Platform: frontend, interfaces, requirements | Prepared, not active: needs Apple's entitlement, a licensed partner and network tokens |
 | Wallet | Personal cardholder: credit/debit profiles (last four only), student, membership, loyalty, gift and custom cards; encrypted; Face ID for details; imported holder photos | Verified on iPhone (self-test, rendering) |
 | Not possible | Reading Mail or Messages directly; Screen Time data; presenting an alarm as a phone call | Not allowed by iOS, or not done on purpose |
 
@@ -180,48 +182,70 @@ A dashed box means *planned*.
 
 ## System overview
 
-Colours: blue, the app on the device; green, on-device intelligence and voice; amber, Apple frameworks; purple, the
-account server; grey, optional external services.
+Colours: blue, the app on the device; green, on-device intelligence; red, the Secure Element (LYRA Pay, future);
+purple, LYRA Cloud; amber, owner administration; grey, external services.
 
 ```mermaid
 flowchart LR
     classDef app fill:#1f3a5f,stroke:#7fa7d9,color:#fff
     classDef ai fill:#1f4d3a,stroke:#7fc9a0,color:#fff
-    classDef apple fill:#5c4416,stroke:#e0b45c,color:#fff
+    classDef se fill:#5c1f1f,stroke:#e08a8a,color:#fff
     classDef server fill:#3d2a5c,stroke:#b394e6,color:#fff
+    classDef admin fill:#5c4416,stroke:#e0b45c,color:#fff
     classDef ext fill:#3a3a3a,stroke:#9a9a9a,color:#fff
 
     subgraph Device["iPhone / Mac"]
         UI["SwiftUI app<br/>Home · Assistant · Automations · Insights · You"]:::app
-        ONB["Onboarding and account client<br/>Keychain refresh token"]:::app
         WAL["Cardholder<br/>AES-GCM vault · Face ID"]:::app
-        SIRI["App Intents<br/>Siri · Shortcuts · Action Button"]:::app
-        KIT["LYRAKit<br/>pipeline · checks · validator"]:::ai
+        PAY["LYRA Pay frontend<br/>inactive platform interface"]:::app
+        SIRI["App Intents<br/>Siri · Shortcuts"]:::app
+        KIT["LYRAKit pipeline<br/>checks · validator"]:::ai
         FM["Foundation Models<br/>on-device LLM"]:::ai
-        STT["SpeechAnalyzer<br/>on-device speech model"]:::ai
-        TTS["Nicole (Kokoro, Core ML)<br/>Apple voice fallback"]:::ai
-        AF["EventKit · HealthKit · AlarmKit<br/>CallKit · PassKit · Vision"]:::apple
+        VOICE["SpeechAnalyzer · Nicole (Core ML)"]:::ai
+        SE["Secure Element<br/>(future, Apple-approved applet)"]:::se
     end
-    subgraph Server["Account server (FastAPI)"]
-        API["REST API /v1<br/>auth · account · sessions"]:::server
-        PG[("PostgreSQL<br/>row-level security")]:::server
+    subgraph Cloud["LYRA Cloud"]
+        API["FastAPI<br/>auth · account · vault · admin"]:::server
+        PG[("PostgreSQL<br/>forced RLS per customer")]:::server
+        BK[("AES-256-GCM backups")]:::server
     end
-    MAIL["Gmail SMTP<br/>verification codes"]:::ext
-    WX["Open-Meteo, USDA, Open Food Facts<br/>opt-in"]:::ext
+    DASH["Owner dashboard<br/>role + TOTP"]:::admin
+    MAIL["Resend<br/>transactional email"]:::ext
+    ISS["Issuer · network tokens · Apple<br/>(LYRA Pay, future)"]:::ext
 
-    UI --> KIT --> FM
-    SIRI --> KIT
-    UI --> STT
-    KIT --> TTS
-    UI --> AF
+    SIRI --> KIT --> FM
+    UI --> KIT
+    UI --> VOICE
     UI --> WAL
-    ONB -- "HTTPS / local network" --> API --> PG
+    UI --> PAY -.-> SE
+    UI -- "TLS · tokens" --> API --> PG --> BK
+    DASH -- "TLS · admin + MFA" --> API
     API --> MAIL
-    UI -. opt-in .-> WX
+    ISS -. "tokens straight to the SE" .-> SE
 ```
 
-Wallet cards, health data, messages and conversations never leave the device; the server holds only the account
-(email, name, settings, signed-in devices). Details: [docs/BACKEND.md](docs/BACKEND.md).
+### Data flow: what leaves the device
+
+```mermaid
+flowchart TB
+    classDef local fill:#1f4d3a,stroke:#7fc9a0,color:#fff
+    classDef e2e fill:#1f3a5f,stroke:#7fa7d9,color:#fff
+    classDef server fill:#3d2a5c,stroke:#b394e6,color:#fff
+    classDef never fill:#5c1f1f,stroke:#e08a8a,color:#fff
+
+    A["Wallet cards · health · nutrition · conversations · calendar · voice"]:::local
+    B["Items the customer chooses to sync"]:::e2e
+    C["Email · name · settings · signed-in devices · security events"]:::server
+    D["Card numbers · CVVs · PINs · banking passwords"]:::never
+
+    A -->|stays on the device| A1["Device only"]:::local
+    B -->|encrypted on the device first| B1["LYRA Cloud stores ciphertext<br/>no admin access"]:::e2e
+    C -->|TLS| C1["LYRA Cloud, row-level security<br/>admin sees metadata only"]:::server
+    D -->|never accepted| D1["Not stored anywhere in LYRA"]:::never
+```
+
+Security: [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) · operations and recovery: [docs/ADMIN.md](docs/ADMIN.md) ·
+account server: [docs/BACKEND.md](docs/BACKEND.md) · payments: [docs/LYRA_PAY.md](docs/LYRA_PAY.md).
 
 ## High-level architecture
 

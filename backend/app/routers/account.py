@@ -122,6 +122,7 @@ def mfa_confirm(body: sc.Code, request: Request, c: Caller = Depends(caller)):
     if step is None:
         raise HTTPException(400, "That code isn't right. Check the time on your device and try again.")
     c.user.mfa_secret, c.user.mfa_pending_secret, c.user.mfa_enabled, c.user.mfa_last_step = c.user.mfa_pending_secret, None, True, step
+    c.session.mfa_at = sec.now()                   # this session has just proved the second factor
     codes = _new_recovery(c)
     c.db.flush()
     sv.event("mfa_enabled", c.user.id, request, c.db)

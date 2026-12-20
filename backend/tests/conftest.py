@@ -34,7 +34,8 @@ def database():
 def clean(database):
     from app import services
     with database.connect() as c:
-        c.execute(text("truncate users, verification_codes, rate_limits, auth_events cascade"))
+        c.execute(text("truncate users, verification_codes, rate_limits, auth_events, admin_audit cascade"))
+        c.execute(text("update system_settings set value = 'true' where key = 'registration_open'"))
     services.SENT.clear(); services.NOTICES.clear()
     yield
 

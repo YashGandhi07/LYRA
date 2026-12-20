@@ -53,6 +53,11 @@ struct WalletStudioView: View {
             } header: { Text("Cards, back to front") } footer: {
                 Text("Up to \(CardholderState.maxCards) cards: credit and debit card profiles, student IDs, membership, loyalty, gift and custom cards. Everything is encrypted on this device and never sent to LYRA's account server or the assistant. Details show only after \(DeviceAuth.biometryName).")
             }
+            Section {
+                NavigationLink { LYRAPayView().screenBackground() } label: {
+                    Label("LYRA Pay", systemImage: "wave.3.right")
+                }
+            } footer: { Text("Contactless payments: what's prepared, and what activation needs. Not active.") }
         }
         .navigationTitle("Wallet Studio")
         #if os(iOS)

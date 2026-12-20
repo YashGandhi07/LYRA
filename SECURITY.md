@@ -117,3 +117,15 @@ Please report vulnerabilities privately through GitHub: the repository's **Secur
 vulnerability** (private vulnerability reporting is enabled). Don't open a public issue for a vulnerability, and
 don't include personal data. Non-security bugs, such as an unexpected ALLOWED verdict with harmless input, can go
 in a normal issue.
+
+## Platform security (LYRA Cloud)
+
+The account server, owner dashboard, encrypted backups and the LYRA Pay boundary have their own threat model:
+[docs/THREAT_MODEL.md](docs/THREAT_MODEL.md). Operations, administration and disaster recovery:
+[docs/ADMIN.md](docs/ADMIN.md). Account server design: [docs/BACKEND.md](docs/BACKEND.md). Payments:
+[docs/LYRA_PAY.md](docs/LYRA_PAY.md).
+
+## Reporting a vulnerability
+
+Please report security issues privately through GitHub's "Report a vulnerability" on this repository, not in a
+public issue. You'll get an acknowledgement within 7 days.

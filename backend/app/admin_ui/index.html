@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="light dark">
+<title>LYRA Administration</title><link rel="stylesheet" href="app.css"></head>
+<body>
+<header><img src="star.png" alt="" width="14" height="16"><span class="mark">LYRA</span><span class="sub">Administration</span>
+  <button id="signout" class="ghost" hidden>Sign out</button></header>
+<main>
+  <section id="signin" class="panel narrow">
+    <h1>Sign in.</h1>
+    <p class="muted">Administrator accounts only. A second factor is required.</p>
+    <form id="f-email"><label>Email<input id="email" type="email" autocomplete="username" required></label><button>Email me a code</button></form>
+    <form id="f-code" hidden><label>Code from your email<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><button>Continue</button></form>
+    <form id="f-mfa" hidden><label>Authenticator code<input id="mfa" inputmode="numeric" autocomplete="one-time-code" maxlength="20" required></label><button>Continue</button></form>
+    <p id="signin-msg" class="msg" role="status"></p>
+  </section>
+
+  <section id="setup" class="panel narrow" hidden>
+    <h1>Turn on two-factor.</h1>
+    <p class="muted">Administrator access needs an authenticator. Add this key to Apple Passwords, or any authenticator app, then enter its code.</p>
+    <p><a id="otp-link" href="#">Add to authenticator</a></p>
+    <p class="key" id="otp-secret"></p>
+    <form id="f-setup"><label>Code<input id="setup-code" inputmode="numeric" maxlength="6" required></label><button>Turn on</button></form>
+    <div id="recovery" hidden><h2>Recovery codes</h2><p class="muted">Each works once. Keep them somewhere safe; they won't be shown again.</p><pre id="recovery-codes"></pre><button id="setup-done">I've saved them</button></div>
+    <p id="setup-msg" class="msg" role="status"></p>
+  </section>
+
+  <section id="dash" hidden>
+    <nav><button data-tab="health" class="on">Health</button><button data-tab="accounts">Accounts</button><button data-tab="events">Security</button><button data-tab="audit">Audit</button><button data-tab="settings">Settings</button></nav>
+    <div id="tab-health" class="tab"><h1>System health.</h1><div id="health" class="grid"></div></div>
+    <div id="tab-accounts" class="tab" hidden><h1>Accounts.</h1>
+      <p class="muted">Account metadata only. Passwords, codes, two-factor secrets, settings and encrypted vault contents are not available here.</p>
+      <form id="f-search" class="row"><input id="q" placeholder="Search email or name"><button>Search</button></form>
+      <table><thead><tr><th>Account</th><th>Created</th><th>Status</th><th>Sessions</th><th></th></tr></thead><tbody id="accounts"></tbody></table></div>
+    <div id="tab-events" class="tab" hidden><h1>Security events.</h1><table><thead><tr><th>Event</th><th>Account</th><th>When</th></tr></thead><tbody id="events"></tbody></table></div>
+    <div id="tab-audit" class="tab" hidden><h1>Administrator audit.</h1><p class="muted">Every administrator action. Append-only.</p><table><thead><tr><th>Action</th><th>Account</th><th>Detail</th><th>When</th></tr></thead><tbody id="audit"></tbody></table></div>
+    <div id="tab-settings" class="tab" hidden><h1>Operational settings.</h1>
+      <form id="f-settings" class="panel">
+        <label class="check"><input id="s-reg" type="checkbox"> Accept new accounts</label>
+        <label>Maintenance notice shown in the app<input id="s-notice" maxlength="280" placeholder="None"></label>
+        <button>Save</button><p id="settings-msg" class="msg" role="status"></p></form></div>
+    <p id="dash-msg" class="msg" role="status"></p>
+  </section>
+</main>
+<script src="app.js"></script>
+</body></html>

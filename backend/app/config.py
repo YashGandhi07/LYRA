@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     code_attempts: int = 5
     reauth_minutes: int = 10                       # how recent a sign-in must be for account deletion without a password
     email_backend: str = "console"                 # console (development only) | resend | smtp | memory (tests only)
+    admin_mfa_hours: int = 12                      # an administrator session must have proved a second factor this recently
+    backup_status_path: str = ""                   # JSON written by scripts/backup.py, shown on the dashboard
     resend_api_key: str = ""                       # Resend (resend.com), sending-access key
     email_from: str = ""                           # "LYRA <hello@your-domain>"; Resend needs a verified domain
     smtp_host: str = ""

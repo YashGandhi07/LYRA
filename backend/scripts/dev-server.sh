@@ -21,7 +21,7 @@ else
   pg_ctl -D $D/pg status >/dev/null 2>&1 || { pg_ctl -D $D/pg -o "-p $PGPORT -k $PWD/$D -c listen_addresses=''" -l $D/pg.log start >/dev/null; sleep 2; }
 fi
 LYRA_MIGRATION_DATABASE_URL="postgresql+psycopg://lyra@/lyra?host=$PWD/$D&port=$PGPORT" .venv/bin/alembic upgrade head
-export LYRA_ENV=development LYRA_EMAIL_BACKEND=console LYRA_DEV_NOTIFY=true
+export LYRA_ENV=development LYRA_EMAIL_BACKEND=console LYRA_DEV_NOTIFY=true LYRA_BACKUP_STATUS_PATH="$PWD/$D/backup-status.json"
 if [ -f $D/resend-from ] && RESEND_KEY=$(security find-generic-password -s lyra-dev-resend -a resend -w 2>/dev/null); then
   export LYRA_EMAIL_BACKEND=resend LYRA_DEV_NOTIFY=false LYRA_RESEND_API_KEY="$RESEND_KEY" LYRA_EMAIL_FROM="$(cat $D/resend-from)"
   echo "Email: real, through Resend, from $(cat $D/resend-from)"

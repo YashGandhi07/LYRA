@@ -46,6 +46,10 @@ jobs:
         with: { python-version: "3.14" }
       - run: pip install -r requirements-dev.txt
       - run: pytest -q
+      - name: Static security scan (Bandit, medium and above)
+        run: bandit -q -r app -ll
+      - name: Dependency vulnerabilities (pip-audit)
+        run: pip-audit -r requirements.txt
       - name: Container builds
         run: docker build -q -t lyra-api .
 
