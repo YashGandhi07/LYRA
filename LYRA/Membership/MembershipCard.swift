@@ -104,9 +104,10 @@ struct CardFront: View {
                 Stitching(corner: corner)
                 // Kept below the top band, so a card standing in a holder shows only "LYRA" above the pocket.
                 EmbroideredStar()
-                    .frame(width: w * 0.42, height: h * 0.66)
+                    .frame(width: w * 0.38, height: h * 0.56)
                     .rotationEffect(.degrees(-12))
-                    .position(x: w * 0.74, y: h * 0.64)
+                    .position(x: w * 0.75, y: h * 0.72)
+                    .mask(alignment: .top) { VStack(spacing: 0) { Color.clear.frame(height: h * 0.34); Color.black } }   // its long rays too
                 Text("LYRA").font(.system(size: w * 0.056, weight: .regular, design: .serif)).tracking(w * 0.045)
                     .foregroundStyle(CardPalette.metal)
                     .shadow(color: .black.opacity(0.8), radius: 0, x: 0.6, y: 1.2)
@@ -339,7 +340,8 @@ struct CardPlaceholder: View {
             ZStack(alignment: .topLeading) {
                 LeatherSurface(monogram: false)
                 Stitching(corner: corner)
-                EmbroideredStar().frame(width: w * 0.62, height: h * 1.02).rotationEffect(.degrees(-12)).position(x: w * 0.72, y: h * 0.50)
+                EmbroideredStar().frame(width: w * 0.38, height: h * 0.56).rotationEffect(.degrees(-12)).position(x: w * 0.75, y: h * 0.72)
+                    .mask(alignment: .top) { VStack(spacing: 0) { Color.clear.frame(height: h * 0.34); Color.black } }   // clear of the top band, as on CardFront
                 Text("LYRA").font(.system(size: w * 0.056, weight: .regular, design: .serif)).tracking(w * 0.045)
                     .foregroundStyle(CardPalette.metal).padding(.leading, w * 0.07).padding(.top, h * 0.03)
                 VStack(alignment: .leading, spacing: h * 0.025) {

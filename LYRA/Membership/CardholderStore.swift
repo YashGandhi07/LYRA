@@ -106,7 +106,7 @@ final class CardholderStore {
     func holderImage(_ design: HolderDesign) -> CGImage? {
         _ = revision
         guard design.isImported else { return image(design) }
-        let file = "cut-\(design.processingKey).png"
+        let file = "cut2-\(design.processingKey).png"        // cut2: upscaled and sharpened once (see enhance)
         if let ready = loadFile(file) { return ready }
         guard let img = image(design) else { return nil }
         let cleaned = design.hidesPhotographedCards ? (cache["clean-\(design.processingKey)"] ?? {
@@ -120,12 +120,15 @@ final class CardholderStore {
                 // A failed lift (e.g. no Neural Engine in the Simulator) is not saved: the cleaned photo stays in
                 // use and the lift is tried again next launch.
                 guard let lifted = Self.liftSubject(cleaned) else { return }
-                await MainActor.run { self.finish(lifted, file: file) }
+                let sharp = Self.enhance(lifted)
+                await MainActor.run { self.finish(sharp, file: file) }
             }
-        } else if !design.liftsSubject {
-            return cleaned
         }
-        return cleaned
+        let key = "sharp-\(design.processingKey)"
+        if let sharp = cache[key] { return sharp }
+        let sharp = Self.enhance(cleaned)
+        cache[key] = sharp
+        return sharp
     }
 
     private func finish(_ img: CGImage, file: String) {
@@ -256,6 +259,23 @@ final class CardholderStore {
         if !WalletVault.isSealed(raw), let sealed = try? WalletVault.seal(raw) { try? sealed.write(to: url, options: Self.writeOptions) }   // migrate
         cache[file] = img
         return img
+    }
+
+    /// Photos are often smaller than the holder is drawn on a 3x screen. Rather than let the GPU stretch them with plain
+    /// filtering on every frame, upscale once with Lanczos resampling and a light luminance-only unsharp mask, to the
+    /// pixel width the holder is drawn at. This can't invent detail the photo doesn't have; it removes the extra softness.
+    nonisolated static let drawnPixelWidth = 1500
+    nonisolated static func enhance(_ img: CGImage) -> CGImage {
+        let scale = Double(drawnPixelWidth) / Double(img.width)
+        guard scale > 1.02 else { return img }
+        let input = CIImage(cgImage: img)
+        guard let lanczos = CIFilter(name: "CILanczosScaleTransform", parameters: [kCIInputImageKey: input, kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1.0]),
+              let up = lanczos.outputImage,
+              let sharpen = CIFilter(name: "CISharpenLuminance", parameters: [kCIInputImageKey: up, kCIInputSharpnessKey: 0.45, kCIInputRadiusKey: 1.6]),
+              let out = sharpen.outputImage else { return img }
+        let rect = CGRect(x: 0, y: 0, width: (Double(img.width) * scale).rounded(), height: (Double(img.height) * scale).rounded())
+        let ctx = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!])
+        return ctx.createCGImage(out.cropped(to: rect), from: rect, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)) ?? img
     }
 
     /// Decodes, applies the orientation and scales down; the result carries no metadata.

@@ -295,20 +295,8 @@ func render(_ lower: Lower) -> [UInt8] {
             out[i + 3] = UInt8(a8 * 255)
         }
     }
-    // A touch of lens softness, as in a photograph (light 3 x 3 blur).
-    var soft = out
-    for py in 1..<(H - 1) {
-        for px in 1..<(W - 1) {
-            for ch in 0..<4 {
-                var acc = 0.0
-                for (dx, dy, w) in [(0, 0, 0.52), (1, 0, 0.09), (-1, 0, 0.09), (0, 1, 0.09), (0, -1, 0.09), (1, 1, 0.03), (-1, 1, 0.03), (1, -1, 0.03), (-1, -1, 0.03)] {
-                    acc += w * Double(out[((py + dy) * W + px + dx) * 4 + ch])
-                }
-                soft[(py * W + px) * 4 + ch] = UInt8(min(255, max(0, acc.rounded())))
-            }
-        }
-    }
-    return soft
+    // No softening pass: the 2x render is downsampled by the GPU on screen, which anti-aliases on its own.
+    return out
 }
 
 func write(_ px: [UInt8], to url: URL) {
@@ -317,7 +305,7 @@ func write(_ px: [UInt8], to url: URL) {
                         space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     let img = ctx.makeImage()!
     let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.heic.identifier as CFString, 1, nil)!
-    CGImageDestinationAddImage(dest, img, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+    CGImageDestinationAddImage(dest, img, [kCGImageDestinationLossyCompressionQuality: 0.92] as CFDictionary)
     CGImageDestinationFinalize(dest)
 }
 

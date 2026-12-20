@@ -47,7 +47,9 @@ struct CardholderView: View {
             ZStack(alignment: .topLeading) {
                 photo(picture, W, H)
                     .clipShape(shape)
-                    .shadow(color: .black.opacity(transparent ? 0.26 : 0), radius: 9, x: 0, y: 7)
+                    // A real object on a surface: a tight contact shadow plus a faint, wider ambient one.
+                    .shadow(color: .black.opacity(transparent ? 0.22 : 0), radius: 1.5, x: 0, y: 1.5)
+                    .shadow(color: .black.opacity(transparent ? 0.10 : 0), radius: 8, x: 0, y: 6)
                     .onTapGesture { putBack() }
                     .accessibilityHidden(true)
                 // Back to front: each card, the contact shadow where it enters its slot, then that slot's leather
@@ -59,7 +61,7 @@ struct CardholderView: View {
                     let shadowH = max(5, H * 0.016)
                     cardView(card, width: cw, height: ch, presented: isSel && phase == .presented)
                         .frame(width: cw, height: ch)
-                        .shadow(color: .black.opacity(lifted ? 0.36 : 0.0), radius: lifted ? 14 : 0, y: lifted ? 9 : 0)
+                        .shadow(color: .black.opacity(lifted ? 0.28 : 0.0), radius: lifted ? 10 : 0, y: lifted ? 7 : 0)
                         .scaleEffect(isSel && phase == .presented ? 1.04 : 1)
                         .offset(x: g.cardLeft * W + (isSel ? drag.width : 0), y: y(card, i, cards.count, g, H, ch))
                         .zIndex(isSel && (phase == .presented || phase == .clearFront) ? 1000 : Double(i * 3 + 1))
@@ -230,8 +232,6 @@ private struct CardSheen: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: width * 0.055, style: .continuous)
         ZStack {
-            // Fine material grain (one shared tile).
-            Image(decorative: CardGrain.tile, scale: 2).resizable(resizingMode: .tile).opacity(0.5).blendMode(.overlay)
             LinearGradient(colors: [.white.opacity(0.09), .white.opacity(0.0)], startPoint: .top, endPoint: .init(x: 0.5, y: 0.3))
             // Edges: a lit top bevel and a darker lower edge, as on a real card's thickness.
             shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.04), .black.opacity(0.45)], startPoint: .top, endPoint: .bottom), lineWidth: 0.9)
@@ -242,22 +242,6 @@ private struct CardSheen: View {
     }
 }
 
-/// A small tile of soft noise, made once, for the cards' material grain.
-enum CardGrain {
-    static let tile: CGImage = {
-        let n = 96
-        var px = [UInt8](repeating: 0, count: n * n * 4)
-        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
-        for i in 0..<(n * n) {
-            seed = seed &* 6364136223846793005 &+ 1442695040888963407
-            let v = UInt8(118 + Int(seed >> 58) % 20)
-            px[i * 4] = v; px[i * 4 + 1] = v; px[i * 4 + 2] = v; px[i * 4 + 3] = 255
-        }
-        let ctx = CGContext(data: &px, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
-                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-        return ctx.makeImage()!
-    }()
-}
 
 /// A plain leather card: a small label, a title, one line of detail.
 struct PlainCard: View {
