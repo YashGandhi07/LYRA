@@ -134,6 +134,7 @@ struct HomeView: View {
                 case .scanMeal: ScanMealScreen()
                 case .walletStudio: WalletStudioDesignsScreen()
                 case .intelligence: IntelligenceView()
+                case .payments: PaymentsScreen()
                 }
             }
         }

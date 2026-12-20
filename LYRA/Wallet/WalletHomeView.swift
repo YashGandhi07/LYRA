@@ -48,6 +48,8 @@ struct WalletHomeView: View {
                 }
                 .buttonStyle(.plain)
                 StoneDivider()
+                NavigationLink { PaymentsScreen() } label: { StoneRow(symbol: "list.bullet.rectangle", title: "Payments") }.buttonStyle(.plain)
+                StoneDivider()
                 NavigationLink { WalletStudioView().screenBackground() } label: { StoneRow(symbol: "graduationcap", title: "Manage cards") }.buttonStyle(.plain)
                 StoneDivider()
                 Button {

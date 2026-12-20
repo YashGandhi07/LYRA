@@ -11,7 +11,7 @@ final class AppRouter {
     /// The five tabs of the final design: Today (home), Focus, Health, Wallet and LYRA (the assistant, `chat`).
     enum Destination: Hashable { case home, focus, health, wallet, chat }
     /// Pages pushed on Today: calendar, notifications, weather, You (account) and the older pages they link to.
-    enum HomeRoute: Hashable { case briefing, schedule, tasks, career, nutrition, calendar, notifications, weather, you, automations, insights, scanBarcode, scanMeal, walletStudio, intelligence }
+    enum HomeRoute: Hashable { case briefing, schedule, tasks, career, nutrition, calendar, notifications, weather, you, automations, insights, scanBarcode, scanMeal, walletStudio, intelligence, payments }
     var tab: Destination = .home
     var homePath: [HomeRoute] = []
     /// True while the full-screen voice conversation is showing.
@@ -54,6 +54,7 @@ final class AppRouter {
         case "scanmeal": homePath = [.scanMeal]
         case "studio": homePath = [.walletStudio]
         case "intelligence": homePath = [.intelligence]
+        case "payments": homePath = [.payments]
         case let t? where t.hasPrefix("doc:"): homePath = [.you]
         default: break
         }
