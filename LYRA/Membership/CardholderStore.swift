@@ -104,6 +104,13 @@ final class CardholderStore {
     /// own cards painted over and, unless turned off, the holder lifted out of its background (Apple's on-device
     /// subject mask), saved once per fit. Until it is ready, the cleaned photo is shown.
     func holderImage(_ design: HolderDesign) -> CGImage? {
+        #if DEBUG
+        return PerfProbe.time("holderImage(main)") { holderImageUntimed(design) }
+        #else
+        return holderImageUntimed(design)
+        #endif
+    }
+    private func holderImageUntimed(_ design: HolderDesign) -> CGImage? {
         _ = revision
         guard design.isImported else { return image(design) }
         let file = "cut2-\(design.processingKey).png"        // cut2: upscaled and sharpened once (see enhance)

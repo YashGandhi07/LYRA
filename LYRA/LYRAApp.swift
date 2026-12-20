@@ -13,7 +13,17 @@ struct LYRAApp: App {
     @State private var call = CallModel()
     @State private var feed = SentinelFeed.shared
 
-    init() { ProactiveCaller.shared.register() }
+    static func prepareNicole() {
+        guard NicoleEngine.isInstalled, NicoleEngine.isEnabled, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+        Task(priority: .userInitiated) { try? await NicoleEngine.shared.prepare() }     // a no-op once prepared
+    }
+
+    init() {
+        ProactiveCaller.shared.register()
+        #if DEBUG
+        PerfProbe.mark("init"); PerfProbe.start()
+        #endif
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -95,12 +105,9 @@ struct RootView: View {
             inbox.pending = nil
             Task { await call.answer(purpose) }
         }
-        .task(priority: .utility) {
-            // Prepare Nicole ahead of time: her first render takes seconds. Skipped in Low Power Mode or when off.
-            guard NicoleEngine.isInstalled, NicoleEngine.isEnabled, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
-            try? await Task.sleep(for: .seconds(5))
-            try? await NicoleEngine.shared.prepare()
-        }
+        // Nicole's model takes ~4-5 s of CPU to prepare (measured on the iPhone). Prepared only when voice is about to be
+        // used: the Assistant opened, or the voice screen (listening takes long enough for it to finish). Not at launch.
+        .modifier(PrepareNicoleWhenNeeded(router: router))
         #if os(macOS)
         .task { TelephoneService.shared.restoreAfterLaunch() }
         #else
@@ -108,6 +115,10 @@ struct RootView: View {
         #endif
         .task { await AccountClient.shared.refreshAtLaunch() }
         #if DEBUG
+        .onAppear { PerfProbe.mark("firstScreen") }
+        #endif
+        #if DEBUG
+        .task { DebugDesignImport.runIfRequested() }
         .task { WalletSelfTest.runIfRequested() }
         .task { await VoiceSelfTest.runIfRequested() }
         .task {
@@ -290,3 +301,14 @@ enum DebugUsage {
     }
 }
 #endif
+
+
+/// Prepares Nicole when the Assistant tab or the voice screen opens (see RootView).
+private struct PrepareNicoleWhenNeeded: ViewModifier {
+    var router: AppRouter
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: router.tab, initial: true) { _, t in if t == .chat { LYRAApp.prepareNicole() } }
+            .onChange(of: router.voiceOpen, initial: true) { _, open in if open { LYRAApp.prepareNicole() } }
+    }
+}
