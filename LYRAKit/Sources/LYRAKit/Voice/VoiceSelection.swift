@@ -34,7 +34,10 @@ public enum VoiceSelector {
     public static func choose(from voices: [VoiceDescriptor], preferredLanguage: String = "en-US") -> VoiceChoice? {
         let usable = voices.filter { $0.language.lowercased().hasPrefix("en") && !$0.isNovelty && !$0.isPersonalVoice }
         func score(_ v: VoiceDescriptor) -> (Int, Int, Int, String) {
-            (v.isFemale ? 1 : 0, v.quality.rawValue, v.language.caseInsensitiveCompare(preferredLanguage) == .orderedSame ? 1 : 0, v.name)
+            // "super-compact" voices are Apple's smallest, most robotic ones: below every other voice of any gender.
+            let tiny = v.identifier.lowercased().contains("super-compact")
+            return (tiny ? -1 : (v.isFemale ? 1 : 0), tiny ? -1 : v.quality.rawValue,
+                    v.language.caseInsensitiveCompare(preferredLanguage) == .orderedSame ? 1 : 0, v.name)
         }
         guard let best = usable.max(by: { a, b in
             let (x, y) = (score(a), score(b))
@@ -43,7 +46,7 @@ public enum VoiceSelector {
             if x.2 != y.2 { return x.2 < y.2 }
             return x.3 > y.3                       // ties: alphabetical, so the choice is stable
         }) else { return nil }
-        let suggestion: String? = best.quality == .standard || !best.isFemale
+        let suggestion: String? = best.quality == .standard || !best.isFemale || best.identifier.lowercased().contains("super-compact")
             ? "For a more natural voice, download an Enhanced or Premium English voice in Settings → Accessibility → Spoken Content → Voices. LYRA will use it automatically."
             : nil
         return VoiceChoice(voice: best, suggestion: suggestion)

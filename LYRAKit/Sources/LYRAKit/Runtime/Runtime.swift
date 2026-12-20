@@ -3,7 +3,7 @@ import Synchronization
 
 // MARK: - Limits
 
-/// Every bound LYRA enforces, in one place. Values are recorded in PROTOTYPE_NOTES.md (Phase 1B).
+/// Every bound LYRA enforces, in one place. Values are recorded in docs/DEVELOPMENT_LOG.md (Phase 1B).
 public struct PipelineLimits: Sendable, Equatable {
     /// Maximum request length in characters (grapheme clusters), checked before any model call.
     public var maxCharacters: Int

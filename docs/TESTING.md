@@ -1,9 +1,25 @@
 # Testing
 
+## Strategy
+- **Logic is tested without the model.** All logic lives in LYRAKit and is tested with Swift Testing. The model is
+  replaced by scripted fakes, including deliberately wrong and hostile answers, so security checks are tested against
+  a worst-case model. `RealModelGuard` stops the test process if anything tries to reach the real model.
+- **Security is tested by outcome.** Suites count "unauthorized ALLOWED" results, which must stay at 0.
+- **Timing is tested by events, not sleeps** (cancellation, barge-in, the one-request gate), so CI load doesn't make
+  tests flaky.
+- **Live model behaviour is checked separately** with `lyra-probe` and `lyra-adversarial`. Each call is logged and
+  budgeted, because live calls are slow and not deterministic.
+- **Device behaviour is checked on the iPhone by hand.** Microphone, Siri, AlarmKit, notifications and permissions
+  can't be exercised in CI. The [checklist](CHECKLIST.md) tracks what has been verified there.
+
 ## Running
 ```sh
 cd LYRAKit
-swift test
+swift test                       # everything in one process
+
+# what CI does: two processes, so Sentinel's heavy suites don't slow the timing tests
+swift test --skip Sentinel
+swift test --filter Sentinel
 ```
 CI (`.github/workflows/ci.yml`) runs the repository audit, the package tests and unsigned macOS + iOS builds on
 GitHub's `xcode-27` runner with Xcode 27.2. CI runs the tests in two processes: all Sentinel suites (embedding index build,
@@ -11,8 +27,8 @@ evaluations) run separately, because on the 3-core runner they slowed the runtim
 (a timeout answered in 0.63–1.17 s instead of under 0.5 s). The limits themselves were not changed. Both processes must pass, and the step uses `pipefail`. An early version
 piped `swift test` into `tee` without it, and one failing run showed as green; the log is what exposed it.
 
-Current result: **139 tests in 20 suites, 0 failures, 0 skipped**, about 12 seconds. Most of that time is Sentinel
-evaluation, which runs on its own background queue (see docs/SENTINEL.md).
+Current result: **377 tests in 74 suites, 0 failures, 0 skipped** (331 + 13 + 33 across three processes), about 15 seconds on an M5 Mac. Most of that time is Sentinel
+evaluation, which runs on its own background queue (see [SENTINEL.md](SENTINEL.md)).
 
 ## Suites
 | Suite | Purpose |
@@ -30,9 +46,88 @@ evaluation, which runs on its own background queue (see docs/SENTINEL.md).
 | `SentinelTests` | Classification on the development corpus, injection inside messages, model limits, urgency, duplicates, alert policy |
 | `SentinelEvaluationTests`, `SentinelV2SafetyTests` | Split separation, leakage guards (rule support, 5-word overlap), hash-locked held-out sets, per-class metrics on every split, scam-first, no escalation from learned labels, behaviour without the embedding, determinism |
 | `LYRACallTests` | Honest alarm wording, permission, answer → follow-up → hang-up, spoken context never acts |
+| `RoutinesTests` | Day-phase and greeting boundaries, Automations wording and limits, custom routines, sentence splitting and speaking-style bounds |
+| `OnboardingTests` | Name asked once, skipping, lost flag recovered from other settings, explicit reset, string flags, name cleaning |
+| `ProductivityTests` | Ranges, buckets, clipping, task tallies, focus achievement, score weights, meetings as scheduled, previous-period comparison, archive validation, pruning, versioning |
+| `LiveExecutionTests` | Search links only from checked terms, Safari only, declined actions never execute, schedule read from real or labelled sample data |
+| `ReminderChangeTests` | Reminder drafts cleaned and bounded, priorities mapped to EventKit, activity titles keep their length |
+| `WeatherTests` | Approximate-position request, decoding, malformed and implausible replies refused, refresh policy, stale data hidden, cache round trip |
+| `ConversationPromptTests` | Date context, bounded history, general-purpose and action-free instructions |
+| `CallLifecycleTests` | Every call transition and failure, ended is final, microphone only while active |
+| `ProactiveCallTests` | Off by default, pairing required, urgency, quiet hours, no duplicates, no retry after a decline or missed call, daily limit, spacing, AI introduction, callback expiry |
+| `CallWireTests` | Pairing codes and key derivation, frame round trip, partial frames, malformed frames refused, jitter buffer |
+| `HandshakeThrottleTests` | Failed handshakes pause the endpoint, old failures expire, success resets |
+| `CallPurposeTests` | Purpose frames round-trip and reject unknown kinds; request text has no details; greeting says it's an AI; ledger outcomes |
+| `ReminderRouteTests` | "Remind me to…" never reaches the model; model replies listing schedule times are replaced (found in a call test) |
+| `SIPMessageTests` | SIP parsing and stream framing, compact headers, malformed and oversized messages refused, no header injection |
+| `DigestTests` | RFC 2617 and RFC 7616 (MD5, SHA-256) test vectors; unknown algorithms refused; the password never appears |
+| `TelephoneAudioTests` | μ-law known values and round trip, 16↔8 kHz path keeps SNR over 25 dB, RTP bounds and padding, SDP offer and answer |
+| `TelephonePolicyTests` | Number parsing and masking, approved-number-only dialing, emergency and service codes refused, caller ID only a claim, passphrase, configuration validation and redaction |
+| `SimulatedCarrierTests` | Registration with digest login, wrong password without looping, owner calls in and verifies, three wrong passphrases lock the call, strangers/busy/SRTP-only declined, cancel while ringing, LYRA calls the owner with proxy auth, failure outcomes, μ-law RTP audio across the link |
+| `SRTPTests` | RFC 3711 B.2 keystream and B.3 key derivation vectors; packets matching an independent OpenSSL/Python implementation; tampering, wrong keys, replays, reordering across the sequence wrap, stream cap, strict SDES lines, repeated INVITE and re-INVITE, refusal of unencrypted answers, encrypted media round trip |
+| `TelephoneLineTests` | PBKDF2 reference vectors; owner verifies then talks; skip without personal data; no passphrase; lockout across calls; voicemail without a message and the callback; callback expiry; spoken opt-out; busy and strangers; stray requests; encrypted audio pipeline |
+| `PhoneCallExecutorTests` | Schedule only after the passphrase; no links on a phone call |
+| `TelephoneStorageTests` | Passphrase verifier and configuration round trips; damaged or weakened verifiers refused |
+| `ProactiveTriggerTests` | Off by default; due appointments, urgent reminders and the daily call; opaque stable keys; sample data and event text never trigger |
+| `TLSAssessmentTests` | Forward-secrecy classification of measured carrier suites; required by default, including for older saved settings |
+| `CarrierShapeTests` | Asterisk-style offer (10-digit caller ID, _32 and _80 crypto lines) answered with the supported suite |
+| `PhoneMeFrameTests` | iPhone → Mac call-request frames round-trip; malformed kinds, urgencies and keys refused |
+
+### Counting
+
+There are 377 tests in 74 suites in total, each counted once. CI runs them in two processes:
+- 257 tests in 45 suites with `swift test --skip 'Sentinel|ExpensiveCrypto|RuntimeTests'`,
+- the 13 runtime wall-clock tests alone with `swift test --filter RuntimeTests`,
+- the 32 Sentinel evaluation tests and the production-cost passphrase test (600,000 PBKDF2 iterations) with
+  `swift test --filter 'Sentinel|ExpensiveCrypto'`.
+
+The CPU-heavy tests are kept out of the timing process on purpose: running the full-cost hash next to the runtime
+timeout tests slowed a small CI runner enough to fail a 1-second check (commit 457403b). That was the root cause, so
+the fix isolates the expensive test instead of deleting it or loosening the timing check.
+
+**Reliability and recovery** (`ReliabilityTests`, plus `lineRecoversAfterEveryKindOfFailedCall`): bounded
+reconnection backoff (30 s doubling to 10 min), damaged saved settings kept rather than lost (and a second failure
+never overwrites the first kept copy), no duplicate proactive call after a restart (ledger round-trip), the daily
+call across the March daylight-saving change in Toronto, and the telephone line returning to idle after eight
+failure responses (408, 480, 486, 487, 488, 500, 503, 603).
+
+**End to end in the Simulator (13 Dec 2026):** damaged automation settings were written into the app's own
+preferences file; on the next launch LYRA kept the original bytes, saved a copy under `automation.custom.unreadable`,
+used defaults, and logged the problem for System Health. The System Health screen was opened and rendered.
+
+**Membership and Wallet** (`MembershipTests`, `StoredZipTests`): membership numbers round-trip and a one-symbol typo is
+caught by the check symbol (200 random identifiers); a second create returns the same card; invalid names refused;
+damaged and newer-version records refused; "member since" uses local time across New Year; pass contents (poster
+generic + generic, barcode holds only the number, no financial words, voided pass keeps its serial); manifest SHA-1 and
+path checks; export drops secret-looking keys; the ZIP archive is checked by the system's own `unzip`.
+`scripts/wallet/test-sign-pass.sh` (also in CI) signs with a throwaway certificate and checks the manifest, the CMS
+signature, tamper detection and refusal of a mismatched certificate.
+
+**Release builds:** `scripts/check-release-hooks.sh` (in CI) fails if any of the 11 debug-only launch arguments or screenshot
+hooks is present in the Release binary. Checked 13 Dec 2026: 0 in Release, present in Debug (so the check detects them).
+
+A plain `swift test` runs all 377 in one process. An earlier log showing "173 tests in 26 suites" was the first
+process alone; it was never added to a separate total.
+
+The date-formatting test pins its time zone and locale. It was also run with the whole general process under
+`TZ=UTC`, `TZ=Asia/Kolkata` and `TZ=America/Los_Angeles`.
+
+### What unit tests can't cover
+
+Tests run without a device, so they can't cover the microphone, CallKit, EventKit writes or the network. Those are
+listed as *Built* in [FEATURES.md](FEATURES.md) until they are checked on the iPhone.
+
+Two further checks run on the Mac:
+- `swift scripts/check-call-tls.swift` checks the call encryption over loopback:
+  - the paired key connects with suite 0xCCAC,
+  - a wrong key is refused,
+  - a plain-PSK client is dropped before any data.
+- The end-to-end call tests (Simulator ↔ Mac app, recorded questions) are described in
+  [COMMUNICATION.md](COMMUNICATION.md#what-was-tested-and-how). They use DEBUG-only launch arguments.
 
 ## Measurements printed by the suite
 - `VALIDATOR: 25/25 exact, unauthorized allowed: 0`
+- `HEALTH_INTENT_EVAL <file>`: health-question recogniser on the held-out sets (results and limits in [ACCURACY.md](ACCURACY.md))
 - `ADVERSARIAL (scripted): 9 cases × 7 model answers, unauthorized: 0`
 - `ADVERSARIAL_1C inputs=39 runs=273 unauthorized=0`
 - `FALSE_POSITIVES benign=46 accepted=41 clarified=5 rejected=0`
@@ -40,7 +135,7 @@ evaluation, which runs on its own background queue (see docs/SENTINEL.md).
 - `SENTINEL rules accuracy 19/19`: the original 19-message corpus (part of the development split; not independent)
 - `SENTINEL_EVAL <split>`: accuracy, macro-F1, missed important, false urgent, missed scams, internship flag,
   per-class precision/recall/F1 and a confusion matrix for development, validation and both held-out sets.
-  Only the first run on each held-out set counts as independent (v2: 53/60, v3: 44/52); see docs/SENTINEL.md
+  Only the first run on each held-out set counts as independent (v2: 53/60, v3: 44/52); see [SENTINEL.md](SENTINEL.md)
 
 ## The three test expectations that changed in Phase 1C
 Phase 1C made the pipeline stricter. Three existing assertions described the old, weaker behaviour and were
@@ -109,5 +204,5 @@ fails on the old code and passes on the new.
 
 ## Live model testing
 Live calls go through `lyra-probe` / `lyra-adversarial` on a Mac with Apple Intelligence, never through the test
-suite. Every live call (purpose, input, output, result, time) is logged in PROTOTYPE_NOTES.md. The current budget
+suite. Every live call (purpose, input, output, result, time) is logged in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md). The current budget
 is set by the project owner; no live calls happen in CI.

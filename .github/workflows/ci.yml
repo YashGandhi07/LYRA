@@ -22,6 +22,36 @@ jobs:
         with:
           fetch-depth: 0
       - run: scripts/repo-audit.sh
+      - name: Wallet signing script (throwaway certificate)
+        run: scripts/wallet/test-sign-pass.sh
+
+  backend:
+    name: Account server tests (PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env: { POSTGRES_USER: lyra, POSTGRES_PASSWORD: ci-only, POSTGRES_DB: lyra_test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U lyra" --health-interval 2s --health-retries 30
+    env:
+      LYRA_TEST_OWNER_URL: postgresql+psycopg://lyra:ci-only@localhost:5432/lyra_test
+      LYRA_TEST_APP_URL: postgresql+psycopg://lyra_app:lyra_app_test@localhost:5432/lyra_test
+      PGOPTIONS: -c lock_timeout=5000
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.14" }
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+      - name: Static security scan (Bandit, medium and above)
+        run: bandit -q -r app -ll
+      - name: Dependency vulnerabilities (pip-audit)
+        run: pip-audit -r requirements.txt
+      - name: Container builds
+        run: docker build -q -t lyra-api .
 
   test:
     name: LYRAKit tests (no model calls)
@@ -42,16 +72,18 @@ jobs:
         working-directory: LYRAKit
         shell: bash
         # pipefail: without it, `swift test | tee` reports success even when tests fail.
-        # All Sentinel suites (CPU-heavy: embedding index, evaluations) run in their own process so they can't distort the
-        # wall-clock assertions in the runtime tests on the small runner. Both runs must pass.
+        # Three processes, all must pass: (1) general tests, (2) the runtime wall-clock tests alone, so no other test can
+        # occupy the 3-core runner's concurrency threads while they measure, (3) CPU-heavy Sentinel and production-cost
+        # crypto. Tests must also never block a concurrency thread (use async process waits, not waitUntilExit).
         run: |
           set -euo pipefail
-          swift test --skip 'Sentinel' 2>&1 | tee test-output.txt
-          swift test --filter 'Sentinel' 2>&1 | tee -a test-output.txt
+          swift test --skip 'Sentinel|ExpensiveCrypto|RuntimeTests' 2>&1 | tee test-output.txt
+          swift test --filter 'RuntimeTests' 2>&1 | tee -a test-output.txt
+          swift test --filter 'Sentinel|ExpensiveCrypto' 2>&1 | tee -a test-output.txt
       - name: Summarise
         working-directory: LYRAKit
         if: always()
-        run: grep -E "Test run with|VALIDATOR|ADVERSARIAL|FALSE_POSITIVES|SENTINEL" test-output.txt >> "$GITHUB_STEP_SUMMARY" || true
+        run: grep -E "Test run with|VALIDATOR|ADVERSARIAL|FALSE_POSITIVES|SENTINEL|HEALTH_INTENT_EVAL" test-output.txt >> "$GITHUB_STEP_SUMMARY" || true
 
   build-apps:
     name: Build app (macOS + iOS, unsigned)
@@ -65,3 +97,7 @@ jobs:
         run: xcodebuild -project LYRA.xcodeproj -scheme LYRA -destination 'platform=macOS' -derivedDataPath build/mac CODE_SIGNING_ALLOWED=NO build
       - name: iOS (device, unsigned)
         run: xcodebuild -project LYRA.xcodeproj -scheme LYRA -destination 'generic/platform=iOS' -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO build
+      - name: iOS Release has no debug hooks
+        run: |
+          xcodebuild -project LYRA.xcodeproj -scheme LYRA -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/rel CODE_SIGNING_ALLOWED=NO build
+          scripts/check-release-hooks.sh build/rel/Build/Products/Release-iphoneos/LYRA.app/LYRA

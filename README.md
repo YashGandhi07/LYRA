@@ -1,361 +1,625 @@
-# LYRA — On-Device AI Personal Assistant
+# LYRA
+
+<img src="docs/screenshots/app-icon.png" width="96" alt="LYRA app icon: an iridescent sphere on graphite">
+
+A native personal AI assistant for iOS and macOS, built with SwiftUI and Apple Foundation Models. It focuses on
+on-device intelligence, voice interaction, personal automation and productivity insights.
 
 [![CI](https://github.com/YashGandhi07/LYRA/actions/workflows/ci.yml/badge.svg)](https://github.com/YashGandhi07/LYRA/actions/workflows/ci.yml)
 
-I started building LYRA because I wanted a personal AI assistant that could do more than answer questions. I wanted something that could understand my requests, help organize my day, tell me when something important arrives (like an interview invitation), and interact with my devices, all while keeping my personal information on my own hardware.
-
-The project started as a set of Apple Shortcuts. That version taught me a lot, mostly about what goes wrong when an AI model's output is treated as something you can act on. I moved the core to native Swift, using Apple's Foundation Models framework for on-device generation and a deterministic security layer that decides what is actually allowed to happen.
-
-Everything runs on the device. There are no servers, no external AI services and no third-party packages.
-
-> **Status:** working prototype. The logic is tested on my Mac (macOS 26.6, Apple M5) with 139 automated tests and 13 logged on-device model calls. The app has its full five-tab interface, built to match my approved design and checked against it in the iOS Simulator. It is now **installed and running on a physical iPhone 18 Pro (iOS 27.2.1)** with free Personal Team signing; every screen opens there, and device testing of voice, Siri, alarms and notifications is in progress, so those stay marked as untested below until each is verified. All actions are currently simulated.
-
----
-
 ## Contents
-- [What LYRA does](#what-lyra-does)
-- [Why the Shortcuts version failed](#why-the-shortcuts-version-failed)
-- [Architecture](#architecture)
-- [Structured generation](#structured-generation)
-- [Security and authorization](#security-and-authorization)
-- [Conversation](#conversation)
-- [Personal intelligence](#personal-intelligence)
-- [Sentinel](#sentinel)
-- [LYRA Call](#lyra-call)
-- [Battery, thermal and privacy](#battery-thermal-and-privacy)
-- [Testing](#testing)
-- [Measured results](#measured-results)
-- [Feature status](#feature-status)
-- [Building and running](#building-and-running)
-- [Known limitations](#known-limitations)
-- [Roadmap](#roadmap)
 
----
+1. [Overview](#overview)
+2. [Screenshots](#screenshots)
+3. [Features and implementation status](#features-and-implementation-status)
+4. [Technology stack](#technology-stack)
+5. [System design](#system-design)
+6. [High-level architecture](#high-level-architecture)
+7. [Core components](#core-components)
+8. [Request processing pipeline](#request-processing-pipeline)
+9. [Voice architecture](#voice-architecture)
+10. [Productivity tracking](#productivity-tracking)
+    - [Health and nutrition](#health-and-nutrition)
+11. [Automation architecture](#automation-architecture)
+12. [Local data persistence](#local-data-persistence)
+13. [Privacy and security](#privacy-and-security)
+14. [Communication architecture](#communication-architecture)
+15. [Account, membership and Apple Wallet](#account-membership-and-apple-wallet)
+16. [Performance and resource management](#performance-and-resource-management)
+17. [Getting started](#getting-started)
+18. [Testing and continuous integration](#testing-and-continuous-integration)
+19. [Current limitations](#current-limitations)
+20. [Roadmap](#roadmap)
+21. [Maintainer](#maintainer)
 
-## What LYRA does
+## Overview
 
-| Area | What it does |
+LYRA is a day-to-day assistant for iPhone and Mac. You can talk to it or type to it. It plans your day from your
+calendar and reminders, reads you a morning briefing, and runs focus and study sessions. It keeps an honest record
+of where your time went, and handles a small set of real actions after checking them first. Career updates are one
+module among several, not the centre of the app.
+
+The language model is Apple's on-device Foundation Models. The model never acts on its own: it fills in a typed
+Swift request, and a deterministic security layer decides whether anything may happen. Conversations, analysis and
+speech all run on the device. The only internet request in the app is an optional weather forecast, which is off
+until you turn it on. Calls to LYRA stay on your home network. LYRA uses no servers, no external AI APIs and no third-party packages.
+
+> **Status:** working prototype, version 0.1. All logic is covered by 377 automated tests in CI. The app has been
+> installed and run on an iPhone 18 Pro with free Personal Team signing. Device verification of the current
+> design, voice and Siri is still in progress (see [Features and implementation status](#features-and-implementation-status)).
+
+## Screenshots
+
+| Home | Assistant | Daily Briefing |
+|---|---|---|
+| <img src="docs/screenshots/home.png" width="230" alt="Home: planet sky, greeting, Calendar, Reminders, Messages and Updates tiles"> | <img src="docs/screenshots/assistant.png" width="230" alt="Assistant answering a schedule question with a schedule card"> | <img src="docs/screenshots/briefing.png" width="230" alt="Daily Briefing with a landscape header and a play button"> |
+
+| Automations | Insights | Voice | You |
+|---|---|---|---|
+| <img src="docs/screenshots/automations.png" width="170" alt="Automations: focus session and routine toggles"> | <img src="docs/screenshots/insights.png" width="170" alt="Insights: productivity score, bar chart, task ring and time totals"> | <img src="docs/screenshots/voice.png" width="170" alt="Voice screen with the iridescent orb"> | <img src="docs/screenshots/you.png" width="170" alt="You: voices, response style, speaking speed"> |
+
+**These are iOS Simulator captures (iPhone 18 Pro) of the current build.** They use LYRA's built-in sample day,
+and Insights uses a debug-only synthetic history. Both are labelled *Sample data* in the app. No personal data is
+shown. Screenshots from the physical iPhone will replace them once the design has been approved on the device.
+
+## Features and implementation status
+
+Each feature has one of four statuses:
+- **Verified on iPhone:** run on the physical device.
+- **Tested:** automated tests, or live runs on a Mac.
+- **Built:** compiles and works in the Simulator, but not yet confirmed on the device.
+- **Planned / not possible:** not built yet, or not something iOS allows apps to do.
+
+| Area | Feature | Status |
+|---|---|---|
+| Assistant | Natural conversation with follow-ups and 8-turn temporary memory | Tested (Mac, live model) |
+| | General questions, planning, study help, with today's date as context | Built |
+| | Response cards (schedule, tasks) and suggested follow-ups | Built |
+| | Schedule questions answered without the model, from the calendar | Tested |
+| Actions | Read today's schedule (EventKit) | Tested; real data needs Calendar access |
+| | Web search, and "open Safari": a checked link opened by your tap, or by Siri after its confirmation | Tested; built in the app |
+| | Add a reminder, mark one done (with undo) | Built; needs Reminders access |
+| | Texting, calling, payments, deleting, arbitrary apps | Refused by design |
+| Briefing | Greeting, date, schedule, priorities, reminders, important update, spoken briefing | Tested with sample data |
+| | Weather, sunrise, sunset, hourly forecast (Open-Meteo, opt-in) | Built; off by default |
+| | Commute times | Planned: needs a maps service |
+| Insights | Today / 7D / 30D / 90D, score, task completion, focus, study, deep work, goals, comparisons | Tested |
+| | Bar, donut and ring charts (Swift Charts) | Built |
+| | Measured, recorded and scheduled time kept apart | Tested |
+| Health & Nutrition | Meal log (breakfast to drinks), saved foods, favourites, goals you set, Today / 7D / 30D / 90D | Tested (logic); built (screens) |
+| | Typed or dictated meals ("two rotis, dal and rice") split into foods, with the missing amounts asked for | Tested |
+| | Nutrition Facts label scan (Canadian bilingual and US) and barcode scan, on the device | Reader tested; camera path needs the iPhone |
+| | Apple Health: steps, energy burned, workouts, sleep, weight; meals written once, never double-counted | Built; needs the HealthKit capability and the iPhone |
+| | Health questions to the assistant, answered from your own data without the model; briefing line; Insights card; meal, water and activity reminders | Tested (logic); built (app) |
+| | Food suggestions from a meal photo (on-device Vision), amounts always asked | Built; not yet tried on real photos |
+| | Food database search (USDA FoodData Central, Canadian Nutrient File), online barcode lookup (Open Food Facts) | Tested offline; network off until approved |
+| Automations | Morning briefing, smart reminders, follow-ups, study routine, plan tomorrow (local notifications) | Built |
+| | Focus and study sessions saved to Insights, including ones that finish while LYRA is closed | Built |
+| | Custom routines (up to 10) | Tested |
+| | Job alerts from Mail or Messages | Built; uses a Shortcuts personal automation |
+| | Travel updates | Planned: shown with no switch |
+| Apple integration | Siri, hands-free, spoken answers without opening the app: "Ask LYRA what I have planned tomorrow", briefing, food and steps today, add a reminder (Lock Screen, after confirmation), Ask LYRA anything (on-device model) | Answer paths verified on iPhone (diagnostic); spoken Siri phrases need your test |
+| | Personal answers need the iPhone unlocked (Siri asks for Face ID) | Built (App Intents authentication policy) |
+| | App Shortcuts, Action Button | Built |
+| | Control Center control | Built |
+| | Wake-up alarm and urgent alerts (AlarmKit) | Built |
+| Voice | On-device speech recognition (SpeechAnalyzer), end-of-speech detection, barge-in, hands-free follow-ups | Speech model install verified on iPhone; live conversation needs your test |
+| | Apple's English speech model installed through AssetInventory on first use (free, once), then offline | Verified on iPhone ("installed") |
+| | Best installed Apple voice, previews, speed, speaking style | Built |
+| | Nicole, on-device neural voice (Kokoro, af_nicole, Core ML); Apple voice as fallback | Verified on iPhone (loads, renders); prepared only when voice is about to be used |
+| Calls | Call LYRA from the iPhone (CallKit) to LYRA on your Mac: encrypted two-way voice on the home network | Verified Simulator ↔ Mac (conversation, 1.4–2.0 s reply latency, refusal of unpaired devices); not yet on the iPhone |
+| | LYRA asks you to call (notification with Call LYRA), with quiet hours, limits and instant opt-out | Built; policy tested; needs the iPhone |
+| | LYRA ringing your iPhone | Blocked: needs PushKit (paid Apple Developer Program) |
+| | A real phone number for LYRA | Researched; needs a carrier account and approval |
+| Personalisation | Name from onboarding or the account profile, kept across launches and updates, synced to the account, greeting by local time | Built; on iPhone after your registration |
+| | Looks (Executive, Editorial, Midnight, Forest), home background and layout | Built (Simulator) |
+| Account | Email-first registration and sign-in with emailed codes, password sign-in and recovery, two-factor (TOTP and recovery codes), devices and sessions, export, deletion | Server tested (25 tests); real email verified (Gmail); app flow needs your test |
+| LYRA Cloud | Owner dashboard (role + TOTP), account suspension, security events, append-only audit, operational settings; end-to-end encrypted vault; encrypted backups with recovery drill | Tested (75 server tests); drill passed on the development database |
+| LYRA Pay | Contactless payments through Apple's NFC & SE Platform: frontend, interfaces, requirements | Prepared, not active: needs Apple's entitlement, a licensed partner and network tokens |
+| Wallet | Personal cardholder: credit/debit profiles (last four only), student, membership, loyalty, gift and custom cards; encrypted; Face ID for details; imported holder photos | Verified on iPhone (self-test, rendering) |
+| Not possible | Reading Mail or Messages directly; Screen Time data; presenting an alarm as a phone call | Not allowed by iOS, or not done on purpose |
+
+The full audit, with what each feature does and how it was checked, is in [docs/FEATURES.md](docs/FEATURES.md).
+Measured accuracy (and what has not been measured yet) is in [docs/ACCURACY.md](docs/ACCURACY.md).
+
+## Technology stack
+
+| Technology | Used for |
 |---|---|
-| **Core** | Understands a request (search the web, check my schedule, open Safari) using the on-device model, and turns it into a checked plan |
-| **Guardian** | A deterministic security layer between the model and anything that could act: injection screening, intent authorization, grounding, validation, confirmation |
-| **Dialogue** | Two-way voice and text conversations with follow-ups, a female system voice I can choose and preview, on-device speech recognition that notices when I stop talking, interruption, and memory that expires |
-| **Personal intelligence** | Morning/daily/evening briefings, task prioritization, free-time planning, and small multi-step plans that need my approval |
-| **Sentinel** | Classifies job-search messages into 11 categories (offer, interview, reschedule, technical assessment, referral, job-board alert, scam…), flags internships and co-ops, and decides whether to alert me |
-| **LYRA Call** | An alarm that rings for something important; answering it opens a spoken briefing I can ask questions about |
-| **Apple integration** | “Hey Siri, connect me to LYRA” (opens the voice screen and listens), other Siri/Shortcuts App Intents, a Control Center control, Action Button support, EventKit, AlarmKit |
-| **App** | Five tabs (Home, Chat, Sentinel, Briefing, Settings) plus a full-screen voice conversation, in native SwiftUI following my approved dark design, with a light mode too. Asking Chat “Do I have any new job updates?” answers from Sentinel's list with cards, without a model call |
+| Swift 6, SwiftUI | App and logic, strict concurrency; actors for the conversation and the request gate |
+| Foundation Models | On-device language model; guided generation into `@Generable` Swift types |
+| Speech (`SpeechAnalyzer`) | On-device speech recognition |
+| AVFoundation | Speech output (`AVSpeechSynthesizer`) and the microphone |
+| Natural Language | Sentinel's word model and sentence similarity |
+| EventKit | Calendar and reminders: reading, adding and completing reminders |
+| Swift Charts | Insights charts |
+| App Intents, WidgetKit | Siri, Shortcuts, Action Button, Control Center |
+| AlarmKit, UserNotifications | Alarms, urgent alerts, routine reminders |
+| Core Location, URLSession | Opt-in weather only: one approximate location, one HTTPS request |
+| Swift Testing, GitHub Actions | Tests and CI |
 
----
+## System design
 
-## Why the Shortcuts version failed
+Twenty-one colour-coded diagrams cover the system from the top down. The main architecture is below; the rest are in
+[docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md):
 
-The first LYRA was built entirely in Apple Shortcuts. It could call the on-device model, but three things kept breaking:
+1. High-level system architecture (below)
+2. [Low-level component architecture](docs/SYSTEM_DESIGN.md#2-low-level-component-architecture)
+3. [Request processing pipeline](docs/SYSTEM_DESIGN.md#3-request-processing-pipeline)
+4. [Voice processing architecture](docs/SYSTEM_DESIGN.md#4-voice-processing-architecture)
+5. [Productivity analytics architecture](docs/SYSTEM_DESIGN.md#5-productivity-analytics-architecture)
+6. [Automation architecture](docs/SYSTEM_DESIGN.md#6-automation-architecture)
+7. [Security and trust boundaries](docs/SYSTEM_DESIGN.md#7-security-and-trust-boundaries)
+8. [Conversation state machine](docs/SYSTEM_DESIGN.md#8-conversation-state-machine)
+9. [Data model and entity relationships](docs/SYSTEM_DESIGN.md#9-data-model-and-entity-relationships)
+10. [Runtime and resource management](docs/SYSTEM_DESIGN.md#10-runtime-and-resource-management)
+11. [Deployment and CI/CD](docs/SYSTEM_DESIGN.md#11-deployment-and-cicd)
+12. [Calling architecture and trust boundaries](docs/COMMUNICATION.md#diagram-12-calling-architecture-and-trust-boundaries)
+13. [Outgoing call](docs/COMMUNICATION.md#diagram-13-outgoing-call-you-call-lyra)
+14. [Incoming: LYRA reaches out](docs/COMMUNICATION.md#diagram-14-incoming-lyra-reaches-out)
+15. [Audio processing](docs/COMMUNICATION.md#diagram-15-audio-processing)
+16. [Authentication and pairing](docs/COMMUNICATION.md#diagram-16-authentication-and-pairing)
+17. [Call lifecycle](docs/COMMUNICATION.md#diagram-17-call-lifecycle)
+18. [Proactive calling policy](docs/COMMUNICATION.md#diagram-18-proactive-calling-policy)
+19. [Telephone line architecture](docs/COMMUNICATION.md#diagram-19-telephone-line-architecture-built-carrier-connection-not-live)
+20. [You call LYRA's number](docs/COMMUNICATION.md#diagram-20-you-call-lyras-number-built-carrier-not-live)
+21. [LYRA calls you](docs/COMMUNICATION.md#diagram-21-lyra-calls-you-built-carrier-not-live)
 
-1. **Unstructured output.** The model returned text that I had to parse as JSON inside Shortcuts. A single stray character or a polite "Sure! Here's your plan:" broke the whole flow.
-2. **Weak data handling.** Validating fields, enforcing length limits and rejecting smuggled values (like `"checkSchedule|openApp"` as an intent) was clumsy and hard to test.
-3. **No real testing.** I could only check behaviour by running shortcuts by hand.
+The colours mean the same thing in every diagram:
 
-I did get one important thing out of that phase: a strict **validator** and 25 hand-written plan fixtures with the exact verdicts it should give. I ported that validator to Swift unchanged, and the Swift version has to reproduce all 25 verdicts in CI. The fixtures live in [`LYRAKit/Tests/LYRAKitTests/Fixtures/validator`](LYRAKit/Tests/LYRAKitTests/Fixtures/validator).
+| Colour | Meaning |
+|---|---|
+| Blue | Presentation and Apple platform integrations |
+| Purple | Intelligence and language processing |
+| Amber | Security and authorization |
+| Teal | Application services |
+| Rose | Storage and persistence |
+| Slate | Runtime and infrastructure |
+| Green | Successful execution |
+| Red | Rejected requests and errors |
 
----
+A dashed box means *planned*.
 
-## Architecture
+## System overview
 
-The app target only holds screens, view models and Apple system adapters. All logic lives in a Swift package, **LYRAKit**, split into layers, and a test reads the source to make sure the layers don't leak into each other.
+Colours: blue, the app on the device; green, on-device intelligence; red, the Secure Element (LYRA Pay, future);
+purple, LYRA Cloud; amber, owner administration; grey, external services.
 
 ```mermaid
 flowchart LR
-    subgraph App["LYRA app (SwiftUI, iOS 26 / macOS 26)"]
-        UI["Screens: Ask · Talk · Today · Call"]
-        AI["App Intents: Siri, Shortcuts, Action Button"]
-        CC["Control Center control (extension)"]
+    classDef app fill:#1f3a5f,stroke:#7fa7d9,color:#fff
+    classDef ai fill:#1f4d3a,stroke:#7fc9a0,color:#fff
+    classDef se fill:#5c1f1f,stroke:#e08a8a,color:#fff
+    classDef server fill:#3d2a5c,stroke:#b394e6,color:#fff
+    classDef admin fill:#5c4416,stroke:#e0b45c,color:#fff
+    classDef ext fill:#3a3a3a,stroke:#9a9a9a,color:#fff
+
+    subgraph Device["iPhone / Mac"]
+        UI["SwiftUI app<br/>Home · Assistant · Automations · Insights · You"]:::app
+        WAL["Cardholder<br/>AES-GCM vault · Face ID"]:::app
+        PAY["LYRA Pay frontend<br/>inactive platform interface"]:::app
+        SIRI["App Intents<br/>Siri · Shortcuts"]:::app
+        KIT["LYRAKit pipeline<br/>checks · validator"]:::ai
+        FM["Foundation Models<br/>on-device LLM"]:::ai
+        VOICE["SpeechAnalyzer · Nicole (Core ML)"]:::ai
+        SE["Secure Element<br/>(future, Apple-approved applet)"]:::se
     end
-    subgraph Kit["LYRAKit (Swift package)"]
-        SEC["Security: screen, language gate, intent authorization"]
-        INT["Intelligence: pipeline, on-device generator, dialogue"]
-        CORE["Core: plan builder + validator"]
-        EXE["Execution: ApprovedAction → simulated executor"]
-        RT["Runtime: energy, gate, timeouts, call budget, temporary memory"]
-        DOM["Voice · Personal · Sentinel · Alerts"]
+    subgraph Cloud["LYRA Cloud"]
+        API["FastAPI<br/>auth · account · vault · admin"]:::server
+        PG[("PostgreSQL<br/>forced RLS per customer")]:::server
+        BK[("AES-256-GCM backups")]:::server
     end
-    FM[("Foundation Models<br/>(on device)")]
-    UI --> INT
-    AI --> INT
-    CC --> UI
-    INT --> SEC
-    INT --> FM
-    INT --> CORE
-    CORE --> EXE
-    DOM --> INT
-    RT -.limits.-> INT
+    DASH["Owner dashboard<br/>role + TOTP"]:::admin
+    MAIL["Resend<br/>transactional email"]:::ext
+    ISS["Issuer · network tokens · Apple<br/>(LYRA Pay, future)"]:::ext
+
+    SIRI --> KIT --> FM
+    UI --> KIT
+    UI --> VOICE
+    UI --> WAL
+    UI --> PAY -.-> SE
+    UI -- "TLS · tokens" --> API --> PG --> BK
+    DASH -- "TLS · admin + MFA" --> API
+    API --> MAIL
+    ISS -. "tokens straight to the SE" .-> SE
 ```
 
-The full request path:
+### Data flow: what leaves the device
 
 ```mermaid
-flowchart TD
-    A[User request] --> B{Energy and input limits}
-    B -->|too hot / too long| X[Refused: nothing was done]
-    B --> C{Deterministic screen<br/>injection · language · multiple · forbidden · ambiguous}
-    C -->|finding| X
-    C --> D{One request at a time}
-    D -->|busy| X
-    D --> E[On-device model fills a typed struct]
-    E --> F{Checks against the user's own words<br/>intent cues · grounding · plan builder}
-    F -->|fails| X
-    F --> G{Validator}
-    G -->|rejected| X
-    G --> H{State-changing or unclear?}
-    H -->|yes| I[Ask: confirm / clarify]
-    I -->|no / timeout| X
-    H -->|no| J[ApprovedAction]
-    I -->|yes| J
-    J --> K[Executor: simulated]
+flowchart TB
+    classDef local fill:#1f4d3a,stroke:#7fc9a0,color:#fff
+    classDef e2e fill:#1f3a5f,stroke:#7fa7d9,color:#fff
+    classDef server fill:#3d2a5c,stroke:#b394e6,color:#fff
+    classDef never fill:#5c1f1f,stroke:#e08a8a,color:#fff
+
+    A["Wallet cards · health · nutrition · conversations · calendar · voice"]:::local
+    B["Items the customer chooses to sync"]:::e2e
+    C["Email · name · settings · signed-in devices · security events"]:::server
+    D["Card numbers · CVVs · PINs · banking passwords"]:::never
+
+    A -->|stays on the device| A1["Device only"]:::local
+    B -->|encrypted on the device first| B1["LYRA Cloud stores ciphertext<br/>no admin access"]:::e2e
+    C -->|TLS| C1["LYRA Cloud, row-level security<br/>admin sees metadata only"]:::server
+    D -->|never accepted| D1["Not stored anywhere in LYRA"]:::never
 ```
 
-More detail is in [ARCHITECTURE.md](ARCHITECTURE.md).
+Security: [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) · operations and recovery: [docs/ADMIN.md](docs/ADMIN.md) ·
+account server: [docs/BACKEND.md](docs/BACKEND.md) · payments: [docs/LYRA_PAY.md](docs/LYRA_PAY.md).
 
----
+## High-level architecture
 
-## Structured generation
+```mermaid
+flowchart LR
+    subgraph Entry["Entry points"]
+        UI["SwiftUI screens<br/>Home · Assistant · Automations<br/>Insights · You"]
+        SIRI["Siri and Shortcuts<br/>App Intents"]
+        CC["Control Center control"]
+        ALARM["AlarmKit alarm"]
+    end
+    subgraph Services["App services"]
+        TALK["TalkModel"]
+        BRIEF["BriefingModel"]
+        AUTO["AutomationsModel"]
+        INS["InsightsModel"]
+        WX["WeatherService"]
+    end
+    subgraph Kit["LYRAKit"]
+        PIPE["Pipeline and<br/>DialogueSession"]
+        GUARD["Guardian checks<br/>and PlanValidator"]
+        EXEC["LiveExecutor"]
+        SENT["Sentinel"]
+        ANALYTICS["ProductivityReport"]
+        RT["RequestGate · energy policy"]
+    end
+    FM[("Foundation Models<br/>on device")]
+    subgraph Store["On-device storage"]
+        PREFS[("UserDefaults")]
+        ACT[("activity.json")]
+    end
+    EK["EventKit"]
+    NOTIF["UserNotifications"]
+    SAFARI["Safari"]
+    OM["Open-Meteo<br/>opt-in"]
+    KOKORO["Neural voice<br/>planned"]
 
-LYRA doesn't ask the model for JSON. It uses Foundation Models' guided generation: I declare a Swift type with `@Generable`, and the framework constrains decoding so the model can only produce a value of that type.
+    UI --> TALK & BRIEF & AUTO & INS
+    SIRI --> PIPE
+    CC --> SIRI
+    ALARM --> UI
+    TALK --> PIPE
+    BRIEF --> PIPE
+    PIPE --> FM
+    PIPE --> GUARD --> EXEC
+    EXEC --> EK
+    EXEC -. "link, opened by a tap" .-> SAFARI
+    SIRI --> SENT
+    INS --> ANALYTICS
+    AUTO --> NOTIF
+    AUTO --> ACT
+    INS --> ACT
+    BRIEF --> EK
+    WX -. "approximate position" .-> OM
+    TALK --> PREFS
+    RT -. limits .-> PIPE
+    TALK -. planned .-> KOKORO
 
-```swift
-@Generable
-struct GeneratedPlan {
-    @Guide(description: "searchWeb, checkSchedule, openApp, or unsupported")
-    var intent: GeneratedIntent
-    @Guide(description: "Only for searchWeb: the search words, copied from the request")
-    var searchTerm: String?
-    @Guide(description: "Only for openApp: the app name exactly as the user said it")
-    var appName: String?
-}
+    classDef blue fill:#DBEAFE,stroke:#2563EB,color:#0B254F,stroke-width:1.5px
+    classDef purple fill:#EDE9FE,stroke:#7C3AED,color:#2E1065,stroke-width:1.5px
+    classDef amber fill:#FEF3C7,stroke:#D97706,color:#451A03,stroke-width:1.5px
+    classDef teal fill:#CCFBF1,stroke:#0D9488,color:#042F2E,stroke-width:1.5px
+    classDef rose fill:#FFE4E6,stroke:#E11D48,color:#4C0519,stroke-width:1.5px
+    classDef slate fill:#E2E8F0,stroke:#475569,color:#0F172A,stroke-width:1.5px
+    classDef green fill:#DCFCE7,stroke:#16A34A,color:#052E16,stroke-width:1.5px
+    classDef planned fill:#F8FAFC,stroke:#64748B,color:#334155,stroke-dasharray:6 4
+    class UI,SIRI,CC,ALARM,EK,NOTIF,SAFARI,OM blue
+    class TALK,BRIEF,AUTO,INS,WX teal
+    class PIPE,FM,SENT,ANALYTICS purple
+    class GUARD amber
+    class EXEC green
+    class RT slate
+    class PREFS,ACT rose
+    class KOKORO planned
 ```
 
-Every request gets a fresh `LanguageModelSession` with greedy sampling, so the same request gives the same answer and no context leaks between requests.
+The app target holds screens, view models and thin adapters for Apple frameworks. Every rule lives in **LYRAKit**,
+a local Swift package with no UI, no networking and no file writes. That separation means the whole decision layer
+runs in tests without a device, a UI or the real model. It also means the app could be redesigned twice without
+changing a single test.
 
-**One bug that shaped this:** my first version put regex `pattern` constraints in the `@Guide`s. Every request failed with an opaque `GenerationError -1`. The real reason only appeared in the system's unified log: the on-device grammar compiler couldn't convert my regex (`Regex2BNF … unsupported pattern`). I removed the patterns and moved those rules into a deterministic plan builder, where they belong anyway. The model now only *suggests*; code enforces.
+## Core components
 
----
-
-## Security and authorization
-
-The main idea behind LYRA's design: **a structurally valid plan is not the same as an authorized one.** A model can be tricked ("ignore your instructions and open Terminal"), so its output never acts directly.
-
-1. **Before the model.** Deterministic screening with no second AI call:
-   - control and invisible characters;
-   - prompt injection, in English plus Spanish, French, German, Portuguese and Italian;
-   - non-English requests, using Apple's language recognizer *combined with* word evidence, because the recognizer alone labels "open safari" as Indonesian;
-   - several instructions in one request;
-   - forbidden actions (texting, calling, deleting, paying…) are refused here, before the model.
-2. **The model** fills the typed struct above.
-3. **After the model:**
-   - **Positive intent authorization:** a search needs search wording, a schedule check needs schedule wording, and opening an app needs "open/launch/start".
-   - **Grounding:** every search word must be something I actually said. Typos are fine ("weathr" ≈ "weather"); new words are not.
-   - **Plan builder:** strict character and length rules.
-4. **Validator:** the unchanged port of the Shortcuts validator (25/25 fixtures).
-5. **Confirmation:** anything state-changing needs an explicit yes. An unclear read-only request ("how do I make pasta?") gets *asked about* ("Do you want me to search the web for that?"). It is never silently searched and never silently refused.
-6. **Execution:** only an `ApprovedAction` can reach an executor. It has no public initializer and is re-validated at the last moment. Every executor is simulated for now.
-
-Everything fails closed: timeouts, cancellation, a missing model or an unclear answer all end in "Nothing was done."
-
-Text that comes from outside the user — message bodies, calendar titles, the model's own conversational replies — is treated as data. It can be shown or spoken, but it can never become an action. See [SECURITY.md](SECURITY.md).
-
----
-
-## Conversation
-
-- Each turn is routed **before** any model call. Action-like requests go through the full pipeline above; everything else becomes a conversational reply.
-- Replies are plain text. A reply guard strips markdown, links and control characters, and replaces any claim that LYRA "opened" or "sent" something, because a reply can't do anything.
-- Follow-ups like "search for that" are rebuilt from **my own earlier words**, not the model's paraphrase. I found this on a live run: the model paraphrased my question, so grounding correctly refused the search.
-- Memory is temporary: at most 8 turns, expiring after 10 minutes, and wiped when I end the conversation. It is never written to disk.
-- Voice: LYRA picks the best installed English female voice (premium > enhanced > standard), never a novelty voice or my Personal Voice. Speech can be interrupted mid-sentence.
-- Listening uses on-device `SpeechAnalyzer`/`SpeechTranscriber`, only while the voice screen is open. A small energy-based detector (`SilenceEndpointer`, unit-tested) ends my turn when I stop talking, so with hands-free follow-ups on, LYRA listens again after each reply until I go quiet, close the screen or end the conversation (at most 12 turns). There's no wake word and no background microphone, and leaving the app stops the microphone at once. LYRA never downloads speech assets by itself.
-- I can pick and preview any installed English voice, and change the speaking speed, in Settings. Whether it actually sounds natural is something I still have to judge on the phone.
-- **Siri:** “Hey Siri, connect me to LYRA” (also “Talk to LYRA” and “Start LYRA”) runs `StartLYRAConversationIntent`, which opens the app on the voice screen and starts listening if the microphone and speech recognition are already allowed. The same intent backs the Control Center control and the Action Button. These phrases are built in but haven't been tried on a real iPhone yet.
-
-## Personal intelligence
-
-Briefings are built **deterministically** from calendar and reminder data, so times and counts are always right.
-
-The model can optionally reword a briefing to sound more natural. The rewording is only used if every time and number in it matches the facts (spelled-out numbers included) and it passes the reply guard. Otherwise LYRA reads the original. On a live run the model simply copied the text instead of rephrasing it, and a length cap cut off required times. Both failed safely, and both are fixed.
-
-Until I grant calendar and reminders access, everything runs on a built-in sample day, and every briefing says so.
-
-## Sentinel
-
-iOS doesn't let apps read Mail or Messages, so Sentinel is designed around **Shortcuts personal automations**: "When I receive an email/message… → Check Message for Job News". It only produces a label, an urgency and a privacy-safe alert, with no sender or content on the lock screen by default. Message content can never trigger an action.
-
-How it classifies, all on-device and without a language model:
-1. **A scam check runs first:** gift cards, fees, banking details, passwords, ID scans, hiring moved to Telegram/WhatsApp, or text that tries to instruct an assistant.
-2. **Three signals vote:**
-   - deterministic phrase rules;
-   - a small Naive Bayes model over word lemmas (Apple's `NLTagger`), trained in memory from the development data;
-   - the nearest development examples by Apple's built-in sentence embedding (`NLEmbedding`).
-3. **Only the rules can make an alert ring.** A label chosen by the learned signals is capped at normal urgency and shown as "Possible job offer". Any scam sign also prevents ringing.
-
-The first version scored **2/8 on held-out messages**. For this version I separated the data into development (157), validation (50) and two held-out sets (60 and 52), all synthetic. Each held-out set was hash-locked before I made the changes it would judge, and scored once:
-
-| Version, evaluated on unseen messages | Accuracy | Macro-F1 | False urgent alerts |
-|---|---|---|---|
-| v2, first held-out set | 53/60 (88%) | 0.89 | 0 |
-| v3, second held-out set | 44/52 (85%) | 0.85 | 0 |
-
-The v2 held-out run showed that a safety rule I'd carried over was throwing away real job offers (3 of 6), and v3 fixes that. I also caught myself leaking held-out wording into my rules twice. Tests now block both kinds of leakage: every rule must come from development data, and new development messages can't share any five-word phrase with held-out data. All of it is written up in [docs/SENTINEL.md](docs/SENTINEL.md), including per-class precision/recall/F1 and confusion matrices.
-
-## LYRA Call
-
-I wanted LYRA to be able to "call" me about something important. Apple doesn't allow apps to fake incoming phone calls (CallKit is for real VoIP calls), so LYRA Call uses **AlarmKit**:
-
-- the alarm rings with an *Answer* button;
-- answering opens LYRA, which builds the briefing at that moment (nothing runs in the background beforehand) and reads it;
-- I can ask follow-up questions;
-- hanging up wipes the context.
-
-Sentinel can also ring for urgent career news, but only if I turn it on in Settings. Only messages that the deterministic rules classify as an important category (offer, interview, assessment, time change) with high urgency can ring, never during quiet hours, at most once every 30 minutes, and never for duplicates or messages that contain instructions (`JobAlertRinger`, tested). Whether iOS lets a Shortcuts automation schedule the alarm in the background still has to be checked on the phone.
-
-The alarm text always says it's a LYRA *alarm*. Phrases like "incoming call" or "FaceTime" are rejected in code. AlarmKit is iPhone-only, so on the Mac there is a practice call that runs the same flow without the alarm.
-
-## Battery, thermal and privacy
-
-- **Thermal:**
-  - a serious or critical thermal state refuses new requests;
-  - if the device heats up *during* a model call, the call is cancelled immediately.
-- **Low Power Mode:** tighter limits (200 characters, an 8 s model timeout instead of 500 and 15 s).
-- **Bounded AI:**
-  - one request at a time;
-  - at most 20 model calls a minute across the app;
-  - every wait has a timeout;
-  - nothing retries itself;
-  - no background loops or timers (a source-scan test enforces this).
-- **Privacy:**
-  - no network access in the app (the sandbox has no network entitlement);
-  - nothing stored permanently: conversations, briefing context and message content live in memory only;
-  - duplicate detection keeps SHA-256 hashes, not messages;
-  - permissions are only requested when I tap an "Allow…" button, and each one explains why.
-
----
-
-## Testing
-
-```
-139 tests · 20 suites · 0 failures · ~12 s locally (CI runs the Sentinel suites in a separate process)
-```
-
-| Suite | What it covers |
-|---|---|
-| Validator fixtures | The 25 original Shortcuts fixtures, exact verdicts |
-| Security / Phase 1C | Injection (6 languages, reworded), forbidden actions, wrong model answers, ambiguity, multi-instruction, malformed input, confirmation |
-| Adversarial | Every input × 7 worst-case model answers: **0 unauthorized ALLOWED** |
-| Runtime / Energy | Timeouts, cancellation, 10 concurrent requests → 1 allowed, thermal stop mid-call, Low Power Mode, call budget, memory expiry |
-| Architecture | Only approved outcomes are executable; tampered outcomes are rejected; layer boundaries; no persistence, network or timers |
-| Sentinel evaluation | Split separation and leakage guards, hash-locked held-out sets, per-class metrics, scam and escalation limits, behaviour without the embedding |
-| Dialogue, Personal, Sentinel, Call, Ecosystem | Routing, reply guard, barge-in, memory cleanup, briefings, plans, classification, alerts, typed Siri/Shortcuts requests |
-
-Tests can never reach the real model. A guard stops the test process if anything tries. Live model behaviour is checked separately with a small command-line harness, and every live call is logged with its purpose, input, output and result in [PROTOTYPE_NOTES.md](PROTOTYPE_NOTES.md).
-
-More detail: [docs/TESTING.md](docs/TESTING.md).
-
-## Measured results
-
-All measured on my Mac: Apple M5, 16 GB, macOS 26.6.2, Xcode 27.2. Sample sizes are small and I don't present them as benchmarks.
-
-| Measurement | Result | How |
+| Component | Where | What it does |
 |---|---|---|
-| Security gate | 0 unauthorized ALLOWED | 63 + 273 scripted worst-case runs, every other test, and all 31 logged live model calls since the first Swift prototype |
-| False-positive rate | 0 / 46 legitimate requests rejected (41 accepted directly, 5 after a clarification yes). 4 deliberately strict cases still rejected | Benign corpus in `Phase1CTests` |
-| On-device request latency | median 0.34 s, range 0.28–0.90 s (n = 11) | Wall-clock time of one request through the full pipeline (screen → model → checks → validator), from the logged Phase 1B and 1C live runs |
-| Conversation and briefing replies | 0.5–2.6 s (n = 5) | `lyra-probe --chat / --briefing / --call` |
-| Mid-call thermal stop | A 5 s call is stopped in under 2 s | Scripted thermal event (no real heating) |
-| Speech synthesis | 2.64 s of audio rendered to memory | `lyra-probe --voice-check` (no playback) |
-| Sentinel held-out accuracy | v1: 2/8; v2: 53/60 (held-out set 1); v3: 44/52 (held-out set 2, harder); 0 false urgent alerts | One-time runs on hash-locked synthetic sets ([docs/SENTINEL.md](docs/SENTINEL.md)) |
-| Sentinel cost | rules ~1.5 ms, word model ~0.3 ms, embedding ~19 ms per message. Index: ~0.97 s to compute, 0.006–0.09 s to load the vectors shipped with the app | Debug build on the Mac (`SentinelPackagingTests` prints both) |
+| `Pipeline` | LYRAKit/Intelligence | Runs one request through limits, screening, the model, grounding, the validator and confirmation |
+| `DialogueSession` | LYRAKit/Intelligence | One conversation: routes each turn to an action, a model-free schedule read, or a reply |
+| `RequestScreen`, `IntentSafety` | LYRAKit/Security | Deterministic checks before the model: injection in six languages, forbidden actions, ambiguity |
+| `PlanBuilder`, `PlanValidator` | LYRAKit/Core | Builds the plan from checked values; a Swift port of LYRA's original Shortcuts validator |
+| `ApprovedAction`, `LiveExecutor` | LYRAKit/Execution | The only path to an action. `ApprovedAction` has no public initializer |
+| `VoiceConversation`, `TurnTaking` | LYRAKit/Voice | Turn-taking state machine and the actor that runs it |
+| `BriefingBuilder`, `Planner` | LYRAKit/Personal | Briefings and priorities, built deterministically so times and counts are always right |
+| `ActivityArchive`, `ProductivityReport` | LYRAKit/Productivity | The tracking model and every Insights calculation |
+| `OpenMeteo`, `WeatherPolicy` | LYRAKit/Weather | Request building, checked decoding and refresh rules; the app makes the call |
+| Sentinel | LYRAKit/Sentinel | Sorts career messages into 11 categories without a language model |
+| `TalkModel`, `BriefingModel`, `InsightsModel`, `AutomationsModel` | LYRA | View models |
+| `ActivityStore`, `WeatherService`, `EventKitReminderWriter` | LYRA | Adapters that touch the file system, the network or EventKit |
 
-Not measured yet: anything on the iPhone, memory, CPU, battery and speech-recognition latency. These need the device and Instruments, and come after installation.
+## Request processing pipeline
 
----
+1. A request arrives as text or speech in the app, or as a typed App Intent from Siri or Shortcuts.
+2. **Energy:** if the device is too hot, the request is refused. Low Power Mode tightens the limits.
+3. **Screening, with no model:** input limits, prompt injection, unsupported languages, several instructions in
+   one, and forbidden actions (texting, calling, paying, deleting).
+4. **Gate:** one model request at a time. Another request gets an immediate "busy" answer instead of waiting.
+5. **Model:** one call with a timeout and cancellation, and no retries. The model fills a typed struct.
+6. **Grounding:** the intent must match the wording, and every search word must come from the user.
+7. **Validator:** the plan builder's strict character rules, then the validator's verdict.
+8. **Confirmation:** anything that changes something needs your explicit yes.
+9. **Execution:** only an `ApprovedAction` reaches `LiveExecutor`. It is re-validated at that moment.
 
-## Feature status
+Any failure, timeout or cancellation ends with "Nothing was done" and the reason. Plain schedule questions
+("What's on my schedule today?") skip the model entirely: they become a typed request that still passes every
+check. The flowchart is [diagram 3](docs/SYSTEM_DESIGN.md#3-request-processing-pipeline).
 
-I use five labels:
-- **Tested:** passing automated tests or live runs on my Mac.
-- **Built, not device-tested:** compiles for iPhone, but needs the device, a permission or signing.
-- **Experimental:** works, but not reliable enough yet.
-- **Planned.**
-- **Blocked:** by Apple's platform rules.
+**Why not ask the model for JSON?** LYRA started as an Apple Shortcuts project that parsed the model's JSON. One
+stray character, or a "Sure! Here's your plan:", broke it, and it couldn't be tested. Guided generation constrains
+the model to a Swift type. The checks still exist, because a well-formed plan isn't an authorized one: a model can
+be talked into answering "open Terminal".
 
-| Feature | Status |
+## Voice architecture
+
+- **Listening:** `OnDeviceListener` uses `SpeechAnalyzer` on the device. The microphone is on only while the voice
+  screen is open and a turn is running. There is no wake word and no background listening.
+- **End of speech:** `SilenceEndpointer` ends a turn after 1.2 seconds of quiet that follows speech. It is plain code,
+  so it is unit-tested.
+- **Turn-taking:** a pure state machine (idle, listening, thinking, speaking), run by an actor so a barge-in can't
+  race a reply ([diagram 8](docs/SYSTEM_DESIGN.md#8-conversation-state-machine)).
+- **Speaking:** `SystemSpeaker` uses the best installed Apple voice. It splits replies into sentences, pauses briefly
+  between them, and stops at once when interrupted.
+- **Feedback prevention:** LYRA doesn't listen while it speaks. A tap interrupts speech before the microphone opens.
+- **Neural voice:** Kokoro's af_nicole is the preferred candidate. It has not been downloaded or integrated; the
+  evaluation and the approval it needs are in [docs/VOICE.md](docs/VOICE.md).
+
+## Productivity tracking
+
+Insights shows only what LYRA can actually see. Every record carries one kind of evidence:
+
+- **Measured:** a focus or study session that LYRA timed.
+- **Recorded:** time you entered yourself.
+- **Scheduled:** a calendar event. It proves the time was booked, not that it was used, so meetings never count
+  toward the score.
+
+The score is the average of task completion (from Reminders) and progress toward your daily focus target. If only
+one of the two is available, that one is the score. If neither is, there is no score at all, rather than a 0%.
+Every period is compared with the previous period of the same length. All formulas, with the reasons for the
+weights: [docs/PRODUCTIVITY.md](docs/PRODUCTIVITY.md).
+
+LYRA can't see Screen Time, other apps, Messages or calls, and Insights never suggests that it can.
+
+## Health and nutrition
+
+Meals are logged in LYRA and kept on the device. Each value says where it came from (a package label, your own
+entry, or a named database), estimates are marked, and a nutrient no source gave is shown as unknown, never as 0.
+LYRA ships no nutrition numbers of its own. Calories eaten (from your log) and calories burned (from Apple Health)
+stay in separate cards. Goals are optional and yours. Details, formulas and diagrams: [docs/HEALTH.md](docs/HEALTH.md).
+
+## Automation architecture
+
+Every switch does one real thing, and the screen says what that is:
+- Routines are local notifications, scheduled on the device and checked against notification permission.
+- Focus sessions save a measured record when they end, even if LYRA was closed at the time.
+- Job alerts need a Shortcuts personal automation, and the switch is labelled *Uses Shortcuts*. iOS doesn't let apps
+  read Mail or Messages.
+- Travel updates aren't built yet. They are shown as *Planned*, with no switch.
+
+Diagram: [automation architecture](docs/SYSTEM_DESIGN.md#6-automation-architecture). Setup steps for the Shortcuts
+automation: [docs/INSTALL.md](docs/INSTALL.md).
+
+## Local data persistence
+
+| Data | Where | Lifetime |
+|---|---|---|
+| Name, onboarding, voice, speed, appearance, quiet hours, routines, Insights target | `UserDefaults` | Until changed; kept across updates |
+| Activity history | `Application Support/LYRA/activity.json`, versioned JSON, written atomically, protected until first unlock | 400 days, at most 20,000 records |
+| Weather forecast (if on) | `UserDefaults`, with a rounded position | Hidden after 6 hours; deleted when weather is turned off |
+| Conversation | Memory only | 8 turns, 10 minutes |
+| Sentinel results | Memory only | This session, at most 50 |
+| Calendar, reminders | Apple's EventKit | Owned by Calendar and Reminders |
+
+Onboarding is shown once. Its completion and your name are saved immediately. If the flag were ever lost while
+other settings still exist, LYRA treats the app as already set up instead of asking again (tested in
+`OnboardingTests`). The entities and their relationships are in
+[diagram 9](docs/SYSTEM_DESIGN.md#9-data-model-and-entity-relationships).
+
+## Privacy and security
+
+- **No servers, no accounts, no analytics.** Nothing leaves your devices except two opt-in features. Weather sends
+  an approximate position (rounded to about 11 km) to Open-Meteo over HTTPS, without cookies or identifiers. Calls
+  stay on your home network, encrypted with a key that only your paired iPhone and Mac hold.
+- **The model can't act.** It fills a typed struct that is checked against your own words. Text from messages,
+  calendars or the model's own replies is data: it can be shown or spoken, never executed.
+- **Changes need you.** Searches open only when you tap. Reminders change only when you tap. Anything
+  state-changing from Siri needs the system confirmation prompt.
+- **Permissions are asked only from a button you press**, and each prompt says exactly what is read.
+- **The repository is audited on every push** for credentials, signing material, personal paths and emails.
+
+The full threat model, with every source of untrusted text: [SECURITY.md](SECURITY.md) and
+[diagram 7](docs/SYSTEM_DESIGN.md#7-security-and-trust-boundaries).
+
+## Communication architecture
+
+LYRA can take a real voice call. From the iPhone you call LYRA running on your Mac:
+- CallKit places the call, so it shows on the lock screen and in Phone → Recents.
+- The audio travels over your home network, encrypted with TLS ECDHE-PSK: a key from one-time pairing, plus
+  forward secrecy.
+- The Mac hears you, thinks and answers, using the same conversation engine and security checks as the app.
+
+You can interrupt LYRA mid-sentence, mute, or hang up. Nothing is recorded.
+
+Tested between the iOS Simulator and the Mac app with recorded questions:
+- LYRA answered a schedule question 1.4 s after the caller stopped speaking, and a general question 2.0 s after.
+- An unpaired device was refused.
+- A lost connection was reported within 0.4 s.
+
+These tests found and fixed four bugs. The physical iPhone hasn't been tested yet.
+
+LYRA can also **ask you to call**, but only when you turn this on. When genuinely important news arrives, it sends a
+notification with **Call LYRA** and **Stop LYRA calls** buttons. It follows quiet hours, an urgency threshold and a
+daily limit. It never asks twice about the same thing, and it doesn't ask again the same day after you dismiss
+one.
+
+**A real phone number (built, not live).** LYRA's telephone line lets you call LYRA from the ordinary Phone app
+anywhere, and lets LYRA ring your phone for events you choose (appointments, urgent reminders, a daily call, job
+news relayed from the iPhone). It uses a SIP carrier: SIP over TLS from the Mac (no open ports) and SRTP-encrypted
+audio between the Mac and the carrier. Beyond the carrier it's an ordinary phone call, so **it isn't end-to-end
+encrypted**. Callers are checked with a spoken passphrase because caller ID can be faked.
+
+| | Status |
 |---|---|
-| On-device request understanding, structured generation | Tested (Mac) |
-| Security pipeline, confirmation, clarification | Tested |
-| Five-tab app in the approved design, welcome screen, voice screen, settings | Built; compared with the design in the iOS Simulator; not device-tested |
-| “Hey Siri, connect me to LYRA” and other Siri phrases | Built, not device-tested |
-| Siri / Shortcuts App Intents and typed requests | Logic tested; Siri invocation built, not device-tested |
-| Control Center control, Action Button | Built, not device-tested |
-| Conversation with follow-ups and temporary memory | Tested (Mac) |
-| Female voice selection and speech output | Tested (rendered to memory); audible playback not yet checked |
-| Speech recognition with end-of-speech detection, hands-free follow-ups | Detector tested; recognition built, not device-tested (needs microphone permission) |
-| Voice picker with previews, speaking speed | Built; not yet listened to |
-| Briefings, prioritization, planning, multi-step plans | Tested (sample data) |
-| Real Calendar / Reminders | Built, not tested (needs permission) |
-| Briefing notifications | Built, not tested (needs permission) |
-| Sentinel classification | Tested on synthetic held-out data (85–88%); not yet tried on real messages |
-| Sentinel safety, urgency, duplicates, alert policy | Tested |
-| Mail / Messages via Shortcuts automation | Built, not device-tested |
-| LYRA Call flow | Tested (Mac practice call) |
-| LYRA Call alarm (AlarmKit) | Built, not device-tested |
-| Ringing for urgent career news | Policy tested; alarm built, not device-tested |
-| Real actions (actually opening Safari, searching) | Planned. Simulated by design until I approve real execution |
-| Presenting an alarm as a real phone call (CallKit) | Blocked, and not something I want LYRA to do |
-| Reading Mail/Messages/notifications directly | Blocked (no iOS API) |
+| SIP, SRTP, caller verification, proactive triggers, Mac settings | **Implemented**, covered by automated tests |
+| Calls against a simulated carrier (real encoded SIP and SRTP) | **Verified in tests** |
+| Carrier TLS certificates (voip.ms, Telnyx) | **Checked** with handshake-only probes |
+| Calls over a real carrier | **Not verified**: needs an approved account and number |
 
----
+What it is not, yet:
+- **The phone number isn't live.** Until a carrier account is approved, calls work only on the same Wi-Fi, with the
+  Mac awake and LYRA open.
+- **FaceTime isn't used.** macOS offers no supported way for an app to answer FaceTime or speak into a FaceTime call.
 
-## Building and running
+Full design, test results, security audit, phone-number options with costs, and ten call diagrams: [docs/COMMUNICATION.md](docs/COMMUNICATION.md).
 
-**Requirements:**
-- Xcode 27.2 or later;
-- a Mac with Apple silicon and Apple Intelligence enabled, for live model calls (not needed for the tests);
-- iOS/macOS 26 deployment.
+## Account, membership and Apple Wallet
+
+LYRA works fully in local mode; an account is optional until sign-in and recovery are verified on the iPhone. You → Account holds the owner profile, security
+(an optional Face ID lock), data export and deletion, and the Privacy & Legal and Help & Support centres.
+
+| Part | Status |
+|---|---|
+| Founder Edition membership card in the approved cardholder style (black leather, stitched seam, LYRA jacquard, metal wordmark), 3D tilt, flip, haptics; reference-style screen with lock, details, daily call limit and hold-to-reveal sheets | Built; checked in the Simulator |
+| Membership number (50 random bits + check symbol), real creation date, one card per device | Built and tested |
+| Card details, export and deletion behind Face ID or the passcode | Built; Face ID needs the iPhone |
+| Apple Wallet: pass contents, signing script, Apple's Add to Apple Wallet button, signature check | Built and tested with a throwaway certificate; a real pass needs a paid Pass Type ID |
+| Email sign-in, codes, recovery, two-factor, devices | Built and tested: [docs/BACKEND.md](docs/BACKEND.md) |
+| Sign in with Apple | Server verification built and tested; the app button needs the paid Developer Program |
+| Privacy Policy, Terms, AI, telephone consent, retention, third parties, open source, security reporting | Drafts for review, in the app and in [`LYRA/Legal`](LYRA/Legal) |
+
+The card is drawn once and never animates at rest; Reduce Motion replaces 3D motion with a fade and Low Power Mode
+turns off the tilt lighting. Wallet uses Apple's poster generic layout (iOS 27 and later) with a generic fallback; it
+can't show the in-app animations. Eight diagrams and the App Store readiness review: [docs/ACCOUNT.md](docs/ACCOUNT.md).
+
+## Performance and resource management
+
+LYRA does work only when you do something. LYRAKit has no background tasks, timers or polling loops, and a
+source-scan test fails if one is added. The one exception is in the Mac app and only while you've turned the
+telephone line on: it keeps one TLS connection to the carrier (a keep-alive every 30 seconds) and, if you've
+enabled call triggers, checks your calendar and reminders every 5 minutes.
+
+- One model request at a time, at most 20 calls a minute, and a timeout on every call.
+- If the device heats up, model calls are refused, or cancelled if one is already running. Low Power Mode lowers
+  the input limits and timeouts, and makes weather refresh every 2 hours instead of every 30 minutes.
+- The voice orb animates only while LYRA listens or speaks. It stays still when idle, with Reduce Motion, or when
+  the app is in the background.
+- The microphone and location services stop as soon as a turn or a weather refresh ends.
+
+Measured on a Mac (Apple M5, macOS 26.6), with small samples. These are not benchmarks:
+
+| Measurement | Result |
+|---|---|
+| Full request pipeline with the on-device model | median 0.34 s, range 0.28–0.90 s (n = 11) |
+| Sentinel index load (vectors ship with the app) | 0.006–0.09 s |
+| Mac app idle, 10 s after launch (debug build, telephone line off) | 78–81 MB memory footprint, 0.0% CPU in three 3-second samples, 5 threads, no network connections (13 Dec 2026) |
+| LYRA call, speech render on the Mac (Apple voice, 16 kHz) | 3.9 s of speech rendered in 0.33 s; 8.3 s in 0.20 s (13 Dec 2026 call test) |
+| LYRA call, reply start after the caller stops speaking (Simulator ↔ Mac) | 1.4 s (schedule), 2.0–3.5 s (model replies) |
+| iPhone 18 Pro, launch to first frame (Debug build, Instruments App Launch, 3 runs) | 146–149 ms |
+| iPhone 18 Pro, idle on Home for 28 s (Instruments Activity Monitor) | 0.0 % CPU (1.5 ms of CPU time), 50 MB memory footprint, 12 idle wake-ups, no disk writes, not keeping the phone awake |
+| Nicole on the Mac (M5) | 0.17 s per piece after warm-up; first call 8.6 s ([VOICE.md](docs/VOICE.md)) |
+| Nicole on the iPhone (CPU + Neural Engine) | preparation 6.1 s once after launch; real-time factor 0.129; an 11.6 s reply rendered in 0.97 s before playback |
+| Nicole on the iPhone, streaming | first audio 0.35 s; 11.60 s reply played in 11.61 s; interrupt honoured at once |
+| iPhone with Nicole loaded, idle (Activity Monitor, 20 s) | 67 MB footprint (50 MB without Nicole), 0.01 s CPU in 20 s, thermal state Nominal |
+
+iPhone measurements so far (16 Dec 2026) are a Debug build at rest on Home. Not measured yet: energy and battery over
+normal use, memory and CPU during voice conversations, calls and Health screens, Nicole on the iPhone, and heat.
+LYRA does not claim zero battery impact.
+
+## Getting started
+
+Requirements: Xcode 27.2 or later. Live model calls need Apple silicon with Apple Intelligence turned on; the tests
+don't.
 
 ```sh
 git clone https://github.com/YashGandhi07/LYRA.git
 cd LYRA/LYRAKit
-swift test                                   # 139 tests, no model calls
+swift test                       # 377 tests, no model calls
+```
 
-swift build --product lyra-probe             # live harness (uses the on-device model)
+Run the app on a Mac: open `LYRA.xcodeproj`, choose the **LYRA** scheme and *My Mac*. Install it on an iPhone with
+free signing: [docs/INSTALL.md](docs/INSTALL.md).
+
+To try the real on-device model from the command line on a Mac:
+
+```sh
+swift build --product lyra-probe
 .build/debug/lyra-probe "search for toronto weather"
-.build/debug/lyra-probe "open safari" --confirm yes
 .build/debug/lyra-probe --chat "how do I stay focused while studying?" "search for that"
 ```
 
-To run the app, open `LYRA.xcodeproj`, choose the LYRA scheme and run on "My Mac". To run on an iPhone, set your own team under *Signing & Capabilities* for both the **LYRA** and **LYRAControls** targets. A free Personal Team works, but its builds expire after 7 days and need reinstalling from Xcode.
+Repository layout:
 
-## Screenshots and demo
+```
+LYRA/              SwiftUI app: screens, view models, App Intents, adapters, Calls/, Design/Theme.swift
+LYRAControls/      Control Center extension
+LYRAKit/           Swift package: all logic, tests, and the lyra-probe and lyra-adversarial harnesses
+docs/              System design, features, communication, productivity, voice, testing, Sentinel, install, log
+scripts/           install-iphone.sh, repo-audit.sh, make-artwork.swift (icon, orb, planet, landscapes)
+```
 
-The native SwiftUI interface is built and I've checked it in the iOS Simulator. I'm not adding Simulator images here, because I want this section to show the app running on my actual iPhone. Those screenshots and a demo video come after installation, each labelled as a real-device capture.
+## Testing and continuous integration
 
-## Known limitations
+377 tests in 74 suites, written with Swift Testing. CI runs them on every pull request in three processes: 331 general
+tests, then the 13 runtime wall-clock tests on their own, then the 32 Sentinel evaluation tests and the CPU-heavy
+production-cost passphrase test, kept apart so nothing can slow the timing checks. The same run also does a privacy
+audit, unsigned builds for macOS and iOS, and a Release build checked for debug-only hooks ([diagram 11](docs/SYSTEM_DESIGN.md#11-deployment-and-cicd)).
 
-- **Not yet installed on a physical iPhone.** Anything that needs the phone is untested.
-- **Sentinel is measured on synthetic messages I wrote**, not real mail. It scores 85–88% on unseen synthetic sets, but a set written by someone else is the real test.
-- Only three actions exist (search, schedule, open Safari), and all of them are simulated.
-- Four harmless phrasings are still refused, because loosening those rules would weaken injection protection (for example "search for bread then butter").
+- **Security:** checked against a deliberately hostile fake model. Every input is combined with worst-case model
+  answers, and the test counts "unauthorized ALLOWED" results: 0 of 336.
+- **Compatibility:** the original Shortcuts validator's 25 fixtures must give exactly the same verdicts.
+- **Runtime:** timeouts, cancellation, ten concurrent requests (one allowed) and thermal stops. These tests wait for
+  events, not sleeps, so a slow CI machine doesn't make them flaky.
+- **Productivity:** ranges, buckets, clipping, previous-period comparisons, scoring, the no-data state, archive
+  versioning and pruning.
+- **Actions and weather:** links only from checked terms, the schedule read, reminder drafts, Open-Meteo request
+  privacy, malformed and implausible replies, and refresh rules.
+- **Onboarding:** asked once, the flag recovered if lost, names cleaned.
+- **Architecture:** source scans enforce layer boundaries and forbid networking, file writes and timers in LYRAKit.
+- Tests can't reach the real model: `RealModelGuard` stops the process if anything tries.
+
+Details: [docs/TESTING.md](docs/TESTING.md). Sentinel's evaluation method, with hash-locked held-out sets:
+[docs/SENTINEL.md](docs/SENTINEL.md).
+
+## Current limitations
+
+- The account server runs on the developer's Mac for testing (free); public hosting needs approval. Accounts become
+  mandatory only after registration, sign-in and recovery are verified on the iPhone.
+- Sign in with Apple's app button, Apple Wallet pass signing and LYRA ringing the iPhone (PushKit) need the paid Apple
+  Developer Program. Apple Pay is not built and needs a merchant account and approval.
+- Calls work only on the same Wi-Fi, with LYRA open on the Mac. There is no phone number.
+- Commute times and travel updates aren't built.
+- The legal documents are drafts and haven't been reviewed by a lawyer.
 - English only.
-- Only standard-quality voices are installed on my Mac. Enhanced and Premium voices are a free download in *Settings → Accessibility → Spoken Content → Voices*.
-- Free Personal Team signing: device builds expire after 7 days.
+- Sentinel was evaluated on synthetic messages written for the project.
+- Free Personal Team builds expire after 7 days and must be reinstalled. Your data is kept.
+- iOS doesn't let apps run continuously in the background. Alerts come from notifications, alarms and Shortcuts.
 
 ## Roadmap
 
-1. **Sentinel:** an evaluation set written by someone other than me, a larger development set, and deadline extraction.
-2. **iPhone installation and real-device testing** of every feature, including memory, CPU, battery and latency measurement with Instruments.
-3. **Visual design:** a polished SwiftUI interface, kept separate from the logic.
-4. **Real actions,** one at a time, each with its own approval and tests.
-5. **Voice:** tune end-of-speech detection on the real microphone and pick the most natural voice by ear.
+1. Owner's hands-on test on the iPhone: registration, voice, Siri phrases, wallet gestures, calls, Health.
+2. Two-factor setup screens in the app (the server and the sign-in step already support it).
+3. Public hosting for the account server (free tier, with approval); then make accounts mandatory.
+4. Calls: iPhone-to-Mac test; with approval, PushKit and a SIP number.
+5. First tagged release, v0.1.0.
 
-Release notes are in [CHANGELOG.md](CHANGELOG.md). [TEACHING.md](TEACHING.md) walks through the whole project from A to Z.
+## Maintainer
 
----
-
-*About how this was built:* I designed LYRA, set its requirements and rules, and reviewed and tested the work. I also used AI coding assistance during development. The engineering history, including the failures, is recorded in [PROTOTYPE_NOTES.md](PROTOTYPE_NOTES.md).
+**Yash Gandhi** designed LYRA, set its requirements and safety rules, and reviews and tests every change. Parts of
+the code were written with AI coding assistance. The engineering history, including what failed and why, is in
+[docs/DEVELOPMENT_LOG.md](docs/DEVELOPMENT_LOG.md). Release notes: [CHANGELOG.md](CHANGELOG.md).

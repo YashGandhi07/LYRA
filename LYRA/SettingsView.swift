@@ -4,50 +4,272 @@ import LYRAKit
 import SwiftUI
 import UserNotifications
 
-/// The design's Settings: a centred gear and title over one grouped list; each row opens its own page.
+/// Settings, opened from Home's top-left button: one grouped glass list; each row opens its own page.
 struct SettingsView: View {
     @Bindable var talk: TalkModel
     @Bindable var call: CallModel
     @Environment(AppSettings.self) private var settings
+    @Environment(WeatherService.self) private var weather
+    @State private var previewer = VoicePreviewer()
+    @State private var membership = MembershipStore.shared
+    @State private var walletSheet = false
+    @State private var walletFallback = false
+    @State private var detailsOpen = false
+    @State private var holderCard: DeckCard?
+    @State private var studioCard: DeckCard?
+    @State private var studioOpen = false
+    @AppStorage("you.cardholder") private var cardholderTheme = true
+    #if DEBUG
+    @State private var debugPage = ["health", "membership", "account", "legal", "support"].contains(UserDefaults.standard.string(forKey: "debugTab") ?? "")
+        || (UserDefaults.standard.string(forKey: "debugTab") ?? "").hasPrefix("doc:")
+    private let debugTarget = UserDefaults.standard.string(forKey: "debugTab") ?? ""                       // screenshots only
+    #endif
+
+    /// The three best installed English voices for the inline list (the full list is one tap away).
+    private var topVoices: [VoiceDescriptor] {
+        let active = settings.resolvedVoice().identifier
+        let all = SystemVoiceCatalog.installed()
+            .filter { $0.language.hasPrefix("en") && !$0.isNovelty && !$0.isPersonalVoice && $0.isFemale }
+            .sorted { (-$0.quality.rawValue, $0.name) < (-$1.quality.rawValue, $1.name) }
+        let chosen = all.filter { $0.identifier == active }
+        return Array((chosen + all.filter { $0.identifier != active }).prefix(3))
+    }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    VStack(spacing: 8) {
-                        Image(systemName: "gearshape").font(.system(size: 34, weight: .light))
-                        Text("Settings").font(.title2.weight(.semibold))
-                    }
-                    .padding(.top, 4)
-                    VStack(spacing: 0) {
-                        row("waveform", "Voice", value: SettingsView.voiceLabel(settings.resolvedVoice().identifier)) { VoiceSettingsView(talk: talk) }
-                        row("checkmark.shield", "Permissions") { PermissionsView(talk: talk, call: call) }
-                        row("person", "Personalization") { PersonalizationView() }
-                        row("lock", "Privacy & Data") { PrivacyView(talk: talk) }
-                        row("bolt", "Battery & Performance") { BatteryView(talk: talk) }
-                        row("bell", "Notifications & Alerts") { AlertsSettingsView() }
-                        row("square.stack.3d.up", "Shortcuts & Integrations") { IntegrationsView() }
-                        row("info.circle", "About LYRA", last: true) { AboutView(talk: talk) }
-                    }
-                    .surface()
-                }
-                .padding(.horizontal)
-                .padding(.bottom)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                LYRAWordmark().foregroundStyle(Theme.ink).frame(maxWidth: .infinity).frame(height: 44).padding(.top, 4)
+                Text("You").font(Theme.screenTitle).foregroundStyle(Theme.ink).frame(maxWidth: .infinity).padding(.top, 10)
+                    .accessibilityAddTraits(.isHeader)
+                cardArea.padding(.top, 16)
+                cardButtons.padding(.top, 14)
+                primaryRows.padding(.top, 14)
+                Text("Settings").font(.subheadline).foregroundStyle(Theme.muted).padding(.top, 26).padding(.bottom, 2)
+                settingsRows
             }
-            .screenBackground()
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
+            .padding(.horizontal, 22)
+            .padding(.bottom, 24)
+        }
+        .scrollIndicators(.hidden)
+        #if DEBUG
+        .onAppear {                                              // screenshots only: -debugHolderCard 0|1|2
+            if let i = UserDefaults.standard.object(forKey: "debugHolderCard") as? Int ?? Int(UserDefaults.standard.string(forKey: "debugHolderCard") ?? ""),
+               CardholderStore.shared.cards.indices.contains(i) {
+                holderCard = CardholderStore.shared.cards[i]
+            }
+        }
+        #endif
+        .sheet(isPresented: $walletSheet) {
+            if let m = membership.membership { WalletSheet(membership: m, locked: membership.locked).presentationDetents([.large]) }
+        }
+        .screenBackground()
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
+        #if DEBUG
+        .navigationDestination(isPresented: $debugPage) {
+            switch debugTarget {
+            case "membership": MembershipView().navigationTitle("Membership")
+            case "account": AccountView().screenBackground().navigationTitle("Account")
+            case "legal": LegalCentreView().screenBackground().navigationTitle("Privacy & Legal")
+            case "support": SupportCentreView().screenBackground().navigationTitle("Help & Support")
+            case let t where t.hasPrefix("doc:"): MarkdownDocView(name: String(t.dropFirst(4))).screenBackground()
+            default: HealthView(talk: talk).screenBackground().navigationTitle("System Health")
+            }
+        }
+        #endif
+        .onChange(of: settings.speakingStyle) { _, _ in Task { await talk.settingsChanged() } }
+        .onChange(of: settings.voiceIdentifier) { _, _ in Task { await talk.settingsChanged() } }
+        .onChange(of: settings.speechRate) { _, _ in Task { await talk.settingsChanged() } }
+        .onDisappear { Task { await previewer.stop() } }
+    }
+
+    /// The cardholder (the owner's personal theme, on by default) or, with it off, the membership card alone.
+    @ViewBuilder private var cardArea: some View {
+        if cardholderTheme {
+            CardholderView(selected: $holderCard, onEdit: { studioCard = $0 })
+                .zIndex(1)
+                .sheet(item: $studioCard) { c in NavigationStack { CardEditorView(card: c) } }
+                .contextMenu { Button { studioOpen = true } label: { Label("Wallet Studio", systemImage: "wallet.bifold") } }
+                .navigationDestination(isPresented: $studioOpen) { WalletStudioView() }
+        } else if let m = membership.membership {
+            NavigationLink { MembershipView() } label: {
+                CardFront(membership: m, revealed: false).shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("LYRA membership card for \(m.name). Opens Membership.")
+        } else {
+            NavigationLink { MembershipView() } label: {
+                CardPlaceholder(name: settings.displayName).shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Create your LYRA membership card")
+        }
+    }
+
+    /// "Card details" opens the page for the card that's out (Membership if none); "Add to Wallet" opens the
+    /// Wallet sheet (or Membership, to create the card first).
+    private var cardButtons: some View {
+        HStack(spacing: 12) {
+            Button { detailsOpen = true } label: { outlined("info.circle", "Card details") }
+            Button { if membership.membership != nil { walletSheet = true } else { walletFallback = true } } label: { outlined("wallet.bifold", "Add to Wallet") }
+        }
+        .buttonStyle(.plain)
+        .navigationDestination(isPresented: $detailsOpen) {
+            switch holderCard?.kind {
+            case .account: AccountView().screenBackground().navigationTitle("Account")
+            case .security: SecurityPrivacyView(talk: talk, call: call).screenBackground().navigationTitle("Security & privacy")
+            case .some(let k) where !k.isBuiltIn: CardDetailView(cardID: holderCard?.id ?? "")
+            default: MembershipView()
+            }
+        }
+    }
+
+    private func outlined(_ symbol: String, _ title: String) -> some View {
+        HStack(spacing: 8) { Image(systemName: symbol).font(.system(size: 16, weight: .light)); Text(title).font(.subheadline) }
+            .foregroundStyle(Theme.ink)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.cardBorder, lineWidth: 0.8))
+            .contentShape(Rectangle())
+    }
+
+    /// The reference's rows.
+    private var primaryRows: some View {
+        VStack(spacing: 0) {
+            NavigationLink { MembershipView() } label: { QuietRowLabel(symbol: "person", title: "Membership") }
+            Hairline().padding(.leading, 40)
+            NavigationLink { SecurityPrivacyView(talk: talk, call: call).screenBackground().navigationTitle("Security & privacy") } label: {
+                QuietRowLabel(symbol: "shield", title: "Security & privacy")
+            }
+            Hairline().padding(.leading, 40)
+            NavigationLink { SupportCentreView().screenBackground().navigationTitle("Support") } label: {
+                QuietRowLabel(symbol: "questionmark.circle", title: "Support")
+            }
+        }
+        .buttonStyle(.plain)
+        .navigationDestination(isPresented: $walletFallback) { MembershipView() }
+    }
+
+    private var voicePage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                voiceSection
+                preferencesSection
+            }
+            .padding(.horizontal, 22).padding(.vertical)
+        }
+        .screenBackground()
+        .navigationTitle("Voice & Assistant")
+    }
+
+    /// LYRA has one voice, the owner-approved signature voice: no list, engine choice or tuning (owner's instruction).
+    private var voiceSection: some View {
+        section("LYRA's Voice") {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    Image(systemName: "waveform").font(.title3).foregroundStyle(Theme.accent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Signature voice").font(.headline).foregroundStyle(Theme.ink)
+                        Text(SignatureVoice.isInstalled ? "Spoken on this iPhone. Nothing is sent anywhere."
+                                                        : "Not included in this build. Replies are shown as text.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if SignatureVoice.isInstalled {
+                        Button { Task { await previewSignature() } } label: {
+                            Image(systemName: signaturePlaying ? "stop.fill" : "play.fill").font(.callout)
+                        }
+                        .buttonStyle(.bordered).tint(Theme.accent).accessibilityLabel("Hear LYRA's voice")
+                    }
+                }
+            }
+            .padding(16)
+            .surface()
+        }
+    }
+
+    @State private var signaturePlaying = false
+    @State private var signatureSpeaker: NicoleSpeaker?
+
+    private func previewSignature() async {
+        if signaturePlaying { await signatureSpeaker?.stop(); signaturePlaying = false; return }
+        let s = settings.makeSpeaker(); signatureSpeaker = s; signaturePlaying = true
+        _ = await s.speak("Hi, it's LYRA. This is how I'll sound in conversations, briefings and calls.")
+        signaturePlaying = false
+    }
+
+    private var preferencesSection: some View {
+        @Bindable var settings = settings
+        return section("Assistant Preferences") {
+            VStack(spacing: 0) {
+                HStack {
+                    Label("Response Style", systemImage: "text.bubble").foregroundStyle(Theme.ink)
+                    Spacer()
+                    Picker("Response Style", selection: $settings.speakingStyle) {
+                        ForEach(SpeakingStyle.allCases) { Text($0.label).tag($0) }
+                    }
+                    .labelsHidden().tint(Theme.accentSoft)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                Text(settings.speakingStyle.detail).font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 10)
+                Divider().padding(.leading, 16)
+                VStack(alignment: .leading, spacing: 4) {
+                    LabeledContent { Text(String(format: "%.2f×", settings.speechRate)).monospacedDigit() } label: {
+                        Label("Speaking Speed", systemImage: "speedometer").foregroundStyle(Theme.ink)
+                    }
+                    Slider(value: $settings.speechRate, in: 0.8...1.2, step: 0.05).tint(Theme.accent)
+                        .accessibilityLabel("Speaking speed")
+                }
+                .padding(16)
+                Divider().padding(.leading, 16)
+                Toggle(isOn: $settings.handsFreeFollowUps) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label("Hands-free follow-ups", systemImage: "waveform.badge.mic").foregroundStyle(Theme.ink)
+                        Text("Listen again after each reply, until you go quiet.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .tint(Theme.accentDeep).padding(16)
+                Divider().padding(.leading, 16)
+                Toggle(isOn: $settings.showTranscript) { Label("Show transcript while talking", systemImage: "captions.bubble").foregroundStyle(Theme.ink) }
+                    .tint(Theme.accentDeep).padding(16)
+            }
+            .surface()
+        }
+    }
+
+    private var settingsRows: some View {
+        VStack(spacing: 0) {
+            row("person.crop.circle", "Account", value: settings.displayName.isEmpty ? nil : settings.displayName) { AccountView() }
+            row("waveform", "Voice & Assistant") { voicePage }
+            row("fork.knife", "Health & Nutrition") { NutritionView() }
+            row("person", "Personalisation") { PersonalizationView() }
+            row("wallet.bifold", "Wallet Studio") { WalletStudioView() }
+            row("cloud.sun", "Weather", value: weather.isEnabled ? "On" : "Off") { WeatherSettingsView() }
+            row("bell", "Notifications & Alerts") { AlertsSettingsView() }
+            row("phone", "Calls") { CallsSettingsView() }
+            row("mic.badge.plus", "Siri & Shortcuts") { IntegrationsView() }
+            row("bolt", "Battery & Performance") { BatteryView(talk: talk) }
+            row("stethoscope", "System Health") { HealthView(talk: talk) }
+            row("info.circle", "About LYRA", last: true) { AboutView(talk: talk) }
+        }
+    }
+
+    private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.leading, 4)
+            content()
         }
     }
 
     private func row<D: View>(_ symbol: String, _ title: String, value: String? = nil, last: Bool = false, @ViewBuilder destination: @escaping () -> D) -> some View {
         VStack(spacing: 0) {
             NavigationLink { destination().screenBackground().navigationTitle(title) } label: {
-                SettingsRowLabel(symbol: symbol, title: title, value: value, chevron: true)
+                QuietRowLabel(symbol: symbol, title: title, value: value)
             }
             .buttonStyle(.plain)
-            if !last { Divider().padding(.leading, 52) }
+            if !last { Hairline().padding(.leading, 40) }
         }
     }
 
@@ -75,8 +297,8 @@ struct SettingsRowLabel: View {
     var tint: Color = .primary
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: symbol).font(.body).frame(width: 24).foregroundStyle(tint == .primary ? Color.primary.opacity(0.85) : tint)
-            Text(title).foregroundStyle(tint)
+            Image(systemName: symbol).font(.body).frame(width: 26).foregroundStyle(tint == .primary ? Theme.accentSoft : tint)
+            Text(title).foregroundStyle(tint == .primary ? Theme.ink : tint)
             Spacer()
             if let value { Text(value).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
             if chevron { Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.secondary) }
@@ -88,30 +310,108 @@ struct SettingsRowLabel: View {
 
 // MARK: - Pages
 
+/// The design's "LYRA Voice" page: installed female voices with previews, speaking style, speed, and which engine
+/// is speaking. Voice descriptions are facts (quality and accent), never invented personality traits.
 struct VoiceSettingsView: View {
     @Bindable var talk: TalkModel
     @Environment(AppSettings.self) private var settings
+    @State private var previewer = VoicePreviewer()
+    @State private var membership = MembershipStore.shared
+    @State private var walletSheet = false
+    @State private var walletFallback = false
+    @State private var showAll = false
+
+    private var voices: [VoiceDescriptor] {
+        SystemVoiceCatalog.installed()
+            .filter { $0.language.hasPrefix("en") && !$0.isNovelty && !$0.isPersonalVoice && (showAll || $0.isFemale) }
+            .sorted { (-$0.quality.rawValue, $0.isFemale ? 0 : 1, $0.name) < (-$1.quality.rawValue, $1.isFemale ? 0 : 1, $1.name) }
+    }
+
+    private var active: VoiceDescriptor? {
+        let id = settings.resolvedVoice().identifier
+        return SystemVoiceCatalog.installed().first { $0.identifier == id }
+    }
+
     var body: some View {
         @Bindable var settings = settings
-        Form {
-            Section {
-                NavigationLink { VoicePickerView() } label: {
-                    LabeledContent("Voice", value: SettingsView.voiceName(settings.resolvedVoice().identifier))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 14) {
+                    Image(systemName: "waveform").font(.system(size: 30, weight: .medium))
+                        .foregroundStyle(Theme.accent)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("LYRA Voice").font(.title2.weight(.bold)).foregroundStyle(Theme.ink)
+                        Text("One signature voice, spoken on this iPhone.").font(.subheadline).foregroundStyle(.secondary)
+                    }
                 }
-                VStack(alignment: .leading) {
-                    LabeledContent("Speaking speed", value: String(format: "%.2f×", settings.speechRate))
-                    Slider(value: $settings.speechRate, in: 0.8...1.2, step: 0.05)
+
+
+                VStack(spacing: 0) {
+                    Toggle("Hands-free follow-ups", isOn: $settings.handsFreeFollowUps).padding(16)
+                    Divider().padding(.leading, 16)
+                    Toggle("Show transcript on the voice screen", isOn: $settings.showTranscript).padding(16)
                 }
-            } footer: { Text("LYRA picks the best installed English female voice unless you choose one.") }
-            Section {
-                Toggle("Hands-free follow-ups", isOn: $settings.handsFreeFollowUps)
-                Toggle("Show transcript on the voice screen", isOn: $settings.showTranscript)
-            } footer: { Text("With hands-free follow-ups, LYRA listens again after each reply until you stop talking, close the screen or end the conversation (at most 12 turns).") }
+                .tint(Theme.accent)
+                .surface()
+                Text("With hands-free follow-ups, LYRA listens again after each reply until you stop talking, close the screen or end the conversation (at most 12 turns). She never listens while she is speaking.")
+                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
+            }
+            .padding()
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
         .onChange(of: settings.speechRate) { _, _ in Task { await talk.settingsChanged() } }
         .onChange(of: settings.voiceIdentifier) { _, _ in Task { await talk.settingsChanged() } }
+        .onChange(of: settings.speakingStyle) { _, _ in Task { await talk.settingsChanged() } }
+        .onDisappear { Task { await previewer.stop() } }
+    }
+}
+
+/// One voice: name, quality and accent, a check when chosen, and a preview button.
+struct VoiceRow: View {
+    var voice: VoiceDescriptor
+    var selected: Bool
+    var playing: Bool
+    var select: () -> Void
+    var preview: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: select) {
+                HStack(spacing: 12) {
+                    Image(systemName: "waveform").font(.title3)
+                        .foregroundStyle(LinearGradient(colors: [Theme.urgent.opacity(0.8), Theme.accentSoft], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: 34)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(voice.name).font(.headline).foregroundStyle(Theme.ink)
+                        Text("\(Self.quality(voice.quality)) · \(Self.accent(voice.language))").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if selected { Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(Theme.accent) }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button(action: preview) {
+                Image(systemName: playing ? "stop.fill" : "play.fill").font(.footnote)
+                    .foregroundStyle(selected ? .white : Theme.accentDeep)
+                    .frame(width: 34, height: 34)
+                    .background(selected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.lavender), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(playing ? "Stop preview" : "Preview \(voice.name)")
+        }
+        .padding(.horizontal, 12).padding(.vertical, 12)
+        .background(selected ? AnyShapeStyle(Theme.lavender.opacity(0.75)) : AnyShapeStyle(Color.clear),
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .sensoryFeedback(.selection, trigger: selected)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    static func quality(_ q: VoiceDescriptor.Quality) -> String {
+        switch q { case .premium: "Premium"; case .enhanced: "Enhanced"; default: "Standard" }
+    }
+
+    static func accent(_ language: String) -> String {
+        Locale.current.localizedString(forIdentifier: language) ?? language
     }
 }
 
@@ -165,17 +465,27 @@ struct PermissionsView: View {
 
 struct PersonalizationView: View {
     @Environment(AppSettings.self) private var settings
+    @AppStorage("you.cardholder") private var cardholderTheme = true
+    @AppStorage(LYRALook.key) private var look = LYRALook.executive.rawValue
+    @AppStorage("home.background") private var background = "toronto"
+    @AppStorage("home.briefing") private var showBriefing = true
+    @AppStorage("home.schedule") private var showSchedule = true
+    @AppStorage("home.health") private var showHealth = true
     var body: some View {
         @Bindable var settings = settings
         Form {
-            Section { TextField("Your name (optional)", text: $settings.preferredName) } footer: { Text("Used in the greeting on Home. Stored on this device only.") }
-            Section("Appearance") {
-                Picker("Appearance", selection: $settings.appearance) {
-                    Text("System").tag(AppSettings.Appearance.system)
-                    Text("Dark").tag(AppSettings.Appearance.dark)
-                    Text("Light").tag(AppSettings.Appearance.light)
+            Section { TextField("Your name (optional)", text: $settings.preferredName).textContentType(.givenName) } footer: { Text("Used in greetings. Stored on this device only, and kept across restarts and updates.") }
+            Section {
+                HStack(spacing: 16) {
+                    ProfilePhotoPicker().scaleEffect(0.65).frame(width: 60, height: 60)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Profile photo")
+                        Text("Shown at the top of every tab. Stays on this iPhone.").font(.caption).foregroundStyle(Theme.muted)
+                    }
+                    Spacer()
+                    if ProfilePhoto.shared.image != nil { Button("Remove", role: .destructive) { ProfilePhoto.shared.remove() }.buttonStyle(.borderless) }
                 }
-            }
+            } footer: { Text("LYRA uses one light design: stone, forest green and serif headings.") }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
@@ -187,21 +497,42 @@ struct PrivacyView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(SentinelFeed.self) private var feed
     @State private var confirmReset = false
+    @State private var confirmActivity = false
+    @State private var confirmNutrition = false
     var body: some View {
         Form {
             Section {
                 Button("End conversation and forget it") { Task { await talk.end() } }
                 Button("Clear Sentinel messages") { feed.clear() }
+                Button("Delete activity history", role: .destructive) { confirmActivity = true }
+                if NutritionStore.shared.hasData, let data = try? NutritionStore.shared.exportData() {
+                    ShareLink("Export nutrition", item: NutritionExport(data: data), preview: SharePreview("LYRA nutrition.json"))
+                }
+                Button("Delete nutrition history", role: .destructive) { confirmNutrition = true }
                 Button("Reset all preferences", role: .destructive) { confirmReset = true }
             } footer: {
-                Text("The AI runs on this device. Conversations, messages and briefings are kept in memory only and are gone when LYRA closes. Only your preferences are saved, on this device, and they aren’t synced.")
+                Text("The AI runs on this device. Conversations, messages and briefings are kept in memory only and are gone when LYRA closes. Saved on this device and never synced: your preferences, your Insights activity history and your nutrition log (each kept for 400 days).")
             }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .confirmationDialog("Reset all preferences?", isPresented: $confirmReset) {
             Button("Reset", role: .destructive) { settings.resetAll() }
-        } message: { Text("LYRA returns to the welcome screen. Nothing else is affected.") }
+        } message: { Text("LYRA returns to the welcome screen. Your activity history is kept.") }
+        .confirmationDialog("Delete activity history?", isPresented: $confirmActivity) {
+            Button("Delete", role: .destructive) { ActivityStore.shared.deleteAll() }
+        } message: { Text("Every focus, study and recorded session is removed from Insights. This can't be undone.") }
+        .confirmationDialog("Delete nutrition history?", isPresented: $confirmNutrition) {
+            Button("Delete", role: .destructive) { NutritionStore.shared.deleteAll() }
+        } message: { Text("Every meal, saved food and goal is removed from LYRA. Meals already saved to Apple Health stay there; remove them in the Health app.") }
+    }
+}
+
+/// The nutrition log as a JSON file for the share sheet (the same format LYRA stores).
+struct NutritionExport: Transferable {
+    var data: Data
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .json) { $0.data }.suggestedFileName("LYRA nutrition.json")
     }
 }
 
@@ -283,7 +614,7 @@ struct AboutView: View {
                 if let why = talk.availabilityMessage { Text(why).font(.caption).foregroundStyle(.secondary) }
             }
             Section {
-                Text("LYRA runs Apple’s on-device Foundation Models. Every action passes deterministic security checks, needs your yes if it changes anything, and is simulated in this version.")
+                Text("LYRA runs Apple’s on-device Foundation Models. Every action passes deterministic security checks and needs your yes if it changes anything. LYRA reads your schedule, adds and completes reminders when you tap to, and opens approved searches in Safari. Weather is the only network feature, and it is off unless you turn it on.")
                     .font(.callout).foregroundStyle(.secondary)
                 Link("Source code on GitHub", destination: URL(string: "https://github.com/YashGandhi07/LYRA")!)
             }
@@ -335,74 +666,52 @@ struct PermissionRow: View {
     }
 }
 
-/// Lists installed English voices, female first and best quality first, with a preview button.
-struct VoicePickerView: View {
-    @Environment(AppSettings.self) private var settings
-    @State private var previewer = VoicePreviewer()
-
-    private var voices: [VoiceDescriptor] {
-        SystemVoiceCatalog.installed()
-            .filter { $0.language.hasPrefix("en") && !$0.isNovelty && !$0.isPersonalVoice }
-            .sorted { ($0.isFemale ? 0 : 1, -$0.quality.rawValue, $0.name) < ($1.isFemale ? 0 : 1, -$1.quality.rawValue, $1.name) }
-    }
-
-    var body: some View {
-        List {
-            Section {
-                ForEach(voices, id: \.identifier) { v in
-                    HStack {
-                        Button {
-                            settings.voiceIdentifier = v.identifier
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(v.name)
-                                    Text("\(v.language) · \(Self.quality(v.quality))\(v.isFemale ? " · female" : "")")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if settings.resolvedVoice().identifier == v.identifier { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        Button { Task { await previewer.preview(v.identifier, rate: settings.speechRate) } } label: {
-                            Image(systemName: previewer.playing == v.identifier ? "stop.circle" : "play.circle").font(.title3)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Preview \(v.name)")
-                    }
-                }
-            } footer: {
-                Text("For the most natural sound, download an Enhanced or Premium voice: on iPhone, Settings → Accessibility → Spoken Content → Voices → English; on Mac, System Settings → Accessibility → Spoken Content → System Voice → Manage Voices. Downloads come from Apple and are free.")
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .navigationTitle("Voice")
-        .onDisappear { Task { await previewer.stop() } }
-    }
-
-    static func quality(_ q: VoiceDescriptor.Quality) -> String {
-        switch q { case .premium: "Premium"; case .enhanced: "Enhanced"; default: "Standard" }
-    }
-}
-
 @MainActor @Observable
 final class VoicePreviewer {
     private(set) var playing: String?
     private var speaker: SystemSpeaker?
 
-    func preview(_ id: String, rate: Double) async {
+    func preview(_ id: String, settings: AppSettings) async {
         let wasPlaying = playing
         await stop()
         guard wasPlaying != id else { return }
-        let s = SystemSpeaker(voiceIdentifier: id, rateScale: rate)
+        let s = SystemSpeaker(voiceIdentifier: id, rateScale: settings.speechRate * settings.speakingStyle.rateScale,
+                              sentencePause: settings.speakingStyle.sentencePause)
         speaker = s; playing = id
-        _ = await s.speak("Hi, I'm LYRA. Your next meeting starts at ten, and you have one important career update.")
+        let name = settings.preferredName.trimmingCharacters(in: .whitespaces)
+        _ = await s.speak("Hi\(name.isEmpty ? "" : " \(name)"), I'm LYRA. Your next meeting starts at ten, and you have two reminders due this afternoon.")
         if speaker === s { speaker = nil; playing = nil }
     }
 
     func stop() async {
         await speaker?.stop()
         speaker = nil; playing = nil
+    }
+}
+
+/// You → Security & Privacy: what LYRA can see, what it keeps, and the legal pages, in one place.
+struct SecurityPrivacyView: View {
+    @Bindable var talk: TalkModel
+    @Bindable var call: CallModel
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("LYRA's assistant runs on this device with Apple's on-device model. Conversations aren't sent to a cloud AI and are forgotten when you start a new one. Calendar, Reminders, Health and the microphone are used only after you allow them, and only for what you ask.")
+                    .font(.callout).foregroundStyle(Theme.muted).padding(.bottom, 12)
+                link("hand.raised", "Permissions", "Calendar, Reminders, Health, microphone, notifications") { PermissionsView(talk: talk, call: call) }
+                Hairline().padding(.leading, 40)
+                link("lock", "Your Data", "Export or erase what LYRA stores") { PrivacyView(talk: talk) }
+                Hairline().padding(.leading, 40)
+                link("person.badge.key", "Account & App Lock", "Sign-in, Face ID lock") { AccountView() }
+                Hairline().padding(.leading, 40)
+                link("doc.text", "Privacy & Legal", "Privacy policy, terms, licences") { LegalCentreView() }
+            }
+            .padding(.horizontal, 22).padding(.vertical)
+        }
+    }
+
+    private func link<D: View>(_ symbol: String, _ title: String, _ detail: String, @ViewBuilder _ d: @escaping () -> D) -> some View {
+        NavigationLink { d().screenBackground().navigationTitle(title) } label: { QuietRowLabel(symbol: symbol, title: title, detail: detail) }
+            .buttonStyle(.plain)
     }
 }

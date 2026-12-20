@@ -340,7 +340,7 @@ public enum SentinelClassifier {
 
 // MARK: - Urgency, duplicates, notifications
 
-public enum Urgency: Int, Sendable, Comparable {
+public enum Urgency: Int, Codable, Sendable, Comparable {
     case none = 0, low, normal, high
     public static func < (a: Urgency, b: Urgency) -> Bool { a.rawValue < b.rawValue }
 }
