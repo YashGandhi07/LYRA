@@ -10,12 +10,18 @@ import Testing
         #expect(DeliveryStyle.choose(userText: "Motivate me to start this essay") == .motivational)
     }
 
-    @Test func noExplicitCueStaysProfessional() {
+    @Test func noExplicitCueStaysWarm() {
         #expect(DeliveryStyle.choose(userText: "What's on my calendar tomorrow?", topic: .schedule) == .professional)
-        #expect(DeliveryStyle.choose(userText: "Tell me about the weather") == .professional)
+        #expect(DeliveryStyle.choose(userText: "Tell me about the weather") == .warm)
         // Words that merely appear aren't feelings: "job" or "stress test" alone don't change the style.
-        #expect(DeliveryStyle.choose(userText: "Find me a job posting") == .professional)
-        #expect(DeliveryStyle.choose(userText: "Explain a stress test") == .professional)
+        #expect(DeliveryStyle.choose(userText: "Find me a job posting") == .warm)
+        #expect(DeliveryStyle.choose(userText: "Explain a stress test") == .warm)
+    }
+
+    @Test func playfulOnlyWhenTheUserIsPlayful() {
+        #expect(DeliveryStyle.choose(userText: "haha okay tell me a joke") == .playful)
+        #expect(DeliveryStyle.choose(userText: "I'm bored lol") == .playful)
+        #expect(DeliveryStyle.choose(userText: "I'm stressed lol") == .calm)           // stress wins over a laugh
     }
 
     @Test func topicFallbacks() {

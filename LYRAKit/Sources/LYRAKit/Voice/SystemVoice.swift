@@ -34,6 +34,11 @@ public final class SystemSpeaker: SpeechOutput {
     private let rate: Float
     private let sentencePause: Double
     fileprivate var lastUtterance: AVSpeechUtterance?
+    /// Delivery for the next reply: speed, pitch, loudness and pauses (see DeliveryStyle).
+    public var style: DeliveryStyle = .warm
+    // Streaming: utterances still queued, and whether the reply's last piece has arrived.
+    fileprivate var queued = 0
+    fileprivate var streamEnded = true
     /// Called on the main actor as each word starts, so the UI can move with the real speech.
     public var onWord: (@MainActor () -> Void)?
 
@@ -52,16 +57,9 @@ public final class SystemSpeaker: SpeechOutput {
         finish(.interrupted)                                  // never two utterances at once
         guard !Task.isCancelled else { return .interrupted }  // barge-in arrived before speech started
         guard VoiceAudioSession.forSpeaking() else { return .interrupted }
-        VoiceTrace.note("speak.apple", "\(text.count) characters")
-        let parts = sentencePause > 0 ? SpeechPhrasing.sentences(text) : [text]
-        let voice = voiceIdentifier.flatMap { AVSpeechSynthesisVoice(identifier: $0) }
-        let utterances = (parts.isEmpty ? [text] : parts).map { part -> AVSpeechUtterance in
-            let u = AVSpeechUtterance(string: part)
-            u.rate = rate
-            u.postUtteranceDelay = sentencePause > 0 ? sentencePause : 0.1
-            if let voice { u.voice = voice }
-            return u
-        }
+        VoiceTrace.note("speak.apple", "\(text.count) characters, \(style.rawValue)")
+        let parts = SpeechPhrasing.sentences(text)
+        let utterances = (parts.isEmpty ? [text] : parts).map(utterance)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { c in
                 pending = c
@@ -74,8 +72,58 @@ public final class SystemSpeaker: SpeechOutput {
         }
     }
 
+    /// One sentence with the current style: speed, a small pitch change, loudness, and a pause that fits how it ends.
+    private func utterance(_ part: String) -> AVSpeechUtterance {
+        let u = AVSpeechUtterance(string: part)
+        u.rate = min(max(rate * Float(style.speed), AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
+        u.pitchMultiplier = Float(pow(2, Double(style.pitchCents) / 1200))
+        u.volume = min(style.gain, 1)
+        u.postUtteranceDelay = max(sentencePause, SpeechJoin.pause(after: part, style: style))
+        if let voice = voiceIdentifier.flatMap({ AVSpeechSynthesisVoice(identifier: $0) }) { u.voice = voice }
+        return u
+    }
+
+    /// Streaming: each piece is queued as it arrives, so speech starts before the reply is complete.
+    public func speak(pieces: AsyncStream<String>) async -> SpeechEnd {
+        finish(.interrupted)
+        guard VoiceAudioSession.forSpeaking() else { return .interrupted }
+        VoiceTrace.note("speak.apple.stream", style.rawValue)
+        queued = 0; streamEnded = false
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { c in
+                pending = c
+                Task { @MainActor in
+                    for await piece in pieces {
+                        guard pending != nil else { break }
+                        for part in SpeechPhrasing.sentences(piece).ifEmpty([piece]) {
+                            queued += 1
+                            synthesizer.speak(utterance(part))
+                        }
+                    }
+                    streamEnded = true
+                    if queued == 0 { finish(.finished) }
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in await self?.stop() }
+        }
+    }
+
+    fileprivate func utteranceFinished(_ u: AVSpeechUtterance) {
+        if !streamEnded || queued > 0 {                    // streaming mode
+            queued = max(0, queued - 1)
+            if streamEnded, queued == 0 { finish(.finished) }
+            return
+        }
+        guard let last = lastUtterance, last === u else { return }
+        finish(.finished)
+    }
+
+    public func setStyle(_ style: DeliveryStyle) async { self.style = style }
+
     public func stop() async {
         synthesizer.stopSpeaking(at: .immediate)
+        queued = 0; streamEnded = true
         finish(.interrupted)
     }
 
@@ -90,12 +138,8 @@ public final class SystemSpeaker: SpeechOutput {
 private final class SpeakerDelegate: NSObject, AVSpeechSynthesizerDelegate {
     weak var owner: SystemSpeaker?
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
-        let id = ObjectIdentifier(u)
-        Task { @MainActor in
-            // Several sentences are queued: the reply has finished only when the last one has.
-            guard let owner = self.owner, let last = owner.lastUtterance, ObjectIdentifier(last) == id else { return }
-            owner.finish(.finished)
-        }
+        nonisolated(unsafe) let utterance = u
+        Task { @MainActor in self.owner?.utteranceFinished(utterance) }
     }
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, willSpeakRangeOfSpeechString r: NSRange, utterance u: AVSpeechUtterance) {
         Task { @MainActor in self.owner?.onWord?() }
@@ -314,4 +358,8 @@ public enum VoiceRender {
             if let v { body(v) }
         }
     }
+}
+
+private extension Array {
+    func ifEmpty(_ fallback: [Element]) -> [Element] { isEmpty ? fallback : self }
 }

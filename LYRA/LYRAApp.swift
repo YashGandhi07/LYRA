@@ -50,6 +50,14 @@ struct RootView: View {
     @State private var appLock = AppLock.shared
     @AppStorage(LYRALook.key) private var look = LYRALook.executive.rawValue
 
+    private func lockAndVoice(_ p: ScenePhase) {
+        if p == .background { appLock.wentAway(); return }
+        guard p == .active else { return }
+        appLock.cameBack()
+        // Ava (Premium) downloaded in Settings while LYRA was away: use it from the next reply.
+        if settings.adoptAvaPremiumIfInstalled() { Task { await talk.settingsChanged() } }
+    }
+
     var body: some View {
         @Bindable var router = router
         Group {
@@ -172,9 +180,7 @@ struct RootView: View {
         .overlay { if appLock.locked { LockScreen(lock: appLock) } }
         // The window follows the selected tab, so the status bar and any sheet match the page beneath.
         .preferredColorScheme(settings.onboardingComplete ? scheme(for: router.tab) : .light)
-        .onChange(of: phase) { _, p in
-            if p == .background { appLock.wentAway() } else if p == .active { appLock.cameBack() }
-        }
+        .onChange(of: phase) { _, p in lockAndVoice(p) }
         .onChange(of: phase) { _, p in
             // Leaving the app stops the microphone and speech at once; nothing keeps running in the background.
             guard p == .background else { return }

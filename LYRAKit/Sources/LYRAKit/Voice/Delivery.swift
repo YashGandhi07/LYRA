@@ -4,13 +4,15 @@ import Foundation
 ///
 /// The style comes from what the user explicitly says ("I'm exhausted", "I got the job") and from what the
 /// conversation is about (a schedule, a deadline). LYRA never claims to detect emotions from the voice or face,
-/// and when nothing explicit is said she stays professional. Pure and deterministic, so it is unit-tested.
+/// and when nothing explicit is said she is simply warm (professional for schedules and facts). Pure and deterministic, so it is unit-tested.
 public enum DeliveryStyle: String, CaseIterable, Sendable, Codable {
-    case professional, calm, supportive, motivational, celebratory
+    case warm, playful, professional, calm, supportive, motivational, celebratory
 
     /// Multiplies the user's chosen speed. Small ranges on purpose: big swings sound artificial.
     public var speed: Double {
         switch self {
+        case .warm: 1.0
+        case .playful: 1.04
         case .professional: 1.0
         case .calm: 0.93
         case .supportive: 0.95
@@ -21,6 +23,8 @@ public enum DeliveryStyle: String, CaseIterable, Sendable, Codable {
     /// Multiplies the natural pauses between phrases.
     public var pauseScale: Double {
         switch self {
+        case .warm: 0.95
+        case .playful: 0.85
         case .professional: 1.0
         case .calm: 1.35
         case .supportive: 1.2
@@ -31,6 +35,8 @@ public enum DeliveryStyle: String, CaseIterable, Sendable, Codable {
     /// Playback loudness, relative (energy).
     public var gain: Float {
         switch self {
+        case .warm: 1.0
+        case .playful: 1.04
         case .professional: 1.0
         case .calm: 0.88
         case .supportive: 0.92
@@ -41,6 +47,8 @@ public enum DeliveryStyle: String, CaseIterable, Sendable, Codable {
     /// Pitch offset in cents applied at playback (Kokoro itself has no pitch control). Kept within a quarter-tone.
     public var pitchCents: Float {
         switch self {
+        case .warm: 10
+        case .playful: 30
         case .professional: 0
         case .calm: -30
         case .supportive: -15
@@ -53,6 +61,10 @@ public enum DeliveryStyle: String, CaseIterable, Sendable, Codable {
     /// assistants sound fake.
     public var wordingGuidance: String {
         switch self {
+        case .warm:
+            "Talk like a warm, quick-witted friend who's genuinely good at this: contractions, plain words, natural rhythm. No formal phrasing."
+        case .playful:
+            "Match the user's playful mood with light, dry humour or a gentle tease, once, then still be useful. Never sarcastic about their problems."
         case .professional:
             "Answer directly and concisely, like an experienced executive assistant. No filler, no exclamation marks."
         case .calm:
@@ -77,12 +89,15 @@ public enum DeliveryStyle: String, CaseIterable, Sendable, Codable {
                 "can't sleep", "cannot sleep", "i'm exhausted", "i am exhausted", "calm down", "relax"]) { return .calm }
         if has(["i'm sad", "i feel down", "i'm upset", "rough day", "bad day", "i failed", "i'm worried", "i am worried",
                 "i'm struggling", "didn't get", "rejected", "lonely"]) { return .supportive }
+        if has([" lol ", " lol", "haha", "lmao", "😂", "🤣", "just kidding", "jk ", "tell me a joke", "make me laugh", "i'm bored",
+                "roast me", "be funny"]) { return .playful }
         if has(["motivate me", "push me", "help me focus", "i'm procrastinating", "keep me going", "i can't start",
                 "i don't feel like", "need motivation"]) { return .motivational }
         switch topic {
         case .wellbeing: return .calm
         case .goalProgress: return .motivational
-        case .general, .schedule, .information: return .professional
+        case .general: return .warm
+        case .schedule, .information: return .professional
         }
     }
 

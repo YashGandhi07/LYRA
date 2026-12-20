@@ -102,6 +102,21 @@ final class AppSettings {
         ringForUrgentCareerNews = d.bool(forKey: "ringUrgent")
         speakingStyle = SpeakingStyle(rawValue: d.string(forKey: "speakingStyle") ?? "") ?? .conversational
         nameAsked = d.bool(forKey: "nameAsked")
+        adoptAvaPremiumIfInstalled()
+    }
+
+    /// The owner chose Ava (Premium), Apple's voice recorded from a professional voice actor, as the next voice
+    /// candidate (20 Dec 2026). Once it is downloaded (Settings → Accessibility → Read & Speak → Voices), LYRA
+    /// switches to it once and turns Nicole off; choosing another voice later is respected.
+    static let avaPremiumID = "com.apple.voice.premium.en-US.Ava"
+    var avaPremiumInstalled: Bool { SystemVoiceCatalog.installed().contains { $0.identifier == Self.avaPremiumID } }
+    @discardableResult
+    func adoptAvaPremiumIfInstalled() -> Bool {
+        guard !d.bool(forKey: "voice.candidate.ava"), avaPremiumInstalled else { return false }
+        voiceIdentifier = Self.avaPremiumID
+        d.set(false, forKey: NicoleEngine.enabledKey)
+        d.set(true, forKey: "voice.candidate.ava")
+        return true
     }
 
     /// Finishes the first-run welcome: the optional name and the completed flag are stored together.

@@ -292,6 +292,8 @@ final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
     /// A piece that fails is retried once; if it fails again Nicole stops there (recorded in System Health) rather
     /// than switching voices mid-reply.
     func speak(_ text: String) async -> SpeechEnd {
+        let style = self.style
+        await MainActor.run { apple.style = style }
         lock.withLock { stopped = false; pending = 0; allScheduled = false }
         let t0 = ContinuousClock.now
         let pieces: [String]
@@ -303,7 +305,6 @@ final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
             VoiceTrace.note("speak.nicole.fallback", e.note)
             return await apple.speak(text)
         }
-        let style = self.style
         pitch.pitch = style.pitchCents
         player.volume = min(style.gain, 1)
         VoiceTrace.note("speak.style", style.rawValue)
@@ -349,6 +350,10 @@ final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
     /// talking before the reply is fully written. A piece Nicole can't pronounce is said in Apple's voice once the
     /// audio before it has played (streaming makes an occasional mix unavoidable; it is recorded in the trace).
     func speak(pieces: AsyncStream<String>) async -> SpeechEnd {
+        if !NicoleEngine.isEnabled {                          // an Apple voice (e.g. Ava Premium) is the chosen voice
+            await MainActor.run { apple.style = style }
+            return await apple.speak(pieces: pieces)
+        }
         lock.withLock { stopped = false; pending = 0; allScheduled = false }
         let t0 = ContinuousClock.now
         let style = self.style
