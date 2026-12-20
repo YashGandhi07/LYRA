@@ -21,7 +21,7 @@ struct LYRAApp: App {
     init() {
         ProactiveCaller.shared.register()
         #if DEBUG
-        PerfProbe.mark("init"); PerfProbe.start()
+        PerfProbe.mark("init"); PerfProbe.start(); VoiceTraceFile.install()
         #endif
     }
 
@@ -121,6 +121,7 @@ struct RootView: View {
         .task { DebugDesignImport.runIfRequested() }
         .task { WalletSelfTest.runIfRequested() }
         .task { await VoiceSelfTest.runIfRequested() }
+        .task { if UserDefaults.standard.bool(forKey: "debugVoicePreviews") { await VoicePreviews.run() } }
         .task {
             // Simulator screenshots only (launch arguments): load the labelled sample messages, then ask the
             // local career-updates question. No model call. Not in release builds.

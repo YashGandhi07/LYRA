@@ -49,6 +49,7 @@ final class AppRouter {
         default: break
         }
         voiceOpen = d.bool(forKey: "debugVoice")
+        listenOnOpen = voiceOpen && d.bool(forKey: "debugVoiceListen")   // the voice screen opens already listening
     }
     #endif
 }

@@ -5,6 +5,7 @@ import SwiftUI
 struct NicoleCard: View {
     @Environment(AppSettings.self) private var settings
     @AppStorage(NicoleEngine.enabledKey) private var enabled = true
+    @AppStorage(NicoleEngine.voiceKey) private var voice = "af_nicole"
     @State private var speaker: NicoleSpeaker?
     @State private var result: String?
     @State private var busy = false
@@ -19,6 +20,15 @@ struct NicoleCard: View {
                 }
                 Spacer()
                 Toggle("Nicole", isOn: $enabled).labelsHidden().tint(Theme.accent).disabled(!NicoleEngine.isInstalled)
+            }
+            if NicoleEngine.availableVoices().count > 1 {
+                Picker("Neural voice", selection: $voice) {
+                    ForEach(NicoleEngine.availableVoices(), id: \.self) { v in
+                        Text(v.replacingOccurrences(of: "af_", with: "").capitalized).tag(v)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: voice) { _, v in Task { try? await NicoleEngine.shared.useVoice(v) } }
             }
             Button {
                 Task { await preview() }

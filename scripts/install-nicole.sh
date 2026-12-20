@@ -12,7 +12,9 @@ check() { [ "$(shasum -a 256 "$1" | cut -d' ' -f1)" = "$2" ] || { echo "Checksum
 check "$SRC/kokoro_5s.mlmodelc/weights/weight.bin" 2dfc4610bdac87159e33e6f3d3c011c110928f89916d9a59621eff48e7523c6a
 rm -rf "$DST"; mkdir -p "$DST"
 cp -R "$SRC/kokoro_5s.mlmodelc" "$DST/"
-cp "$SRC/us_gold.json" "$SRC/us_silver.json" "$SRC/vocab_index.json" "$SRC/voices/af_nicole.json" "$DST/"
+cp "$SRC/us_gold.json" "$SRC/us_silver.json" "$SRC/vocab_index.json" "$DST/"
+# Stock Kokoro voices (Apache 2.0, about 10 KB each): Nicole, and the candidates Heart, Bella and Sarah.
+for v in af_nicole af_heart af_bella af_sarah; do [ -f "$SRC/voices/$v.json" ] && cp "$SRC/voices/$v.json" "$DST/"; done
 cat > "$DST/Info.plist" <<'PL'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

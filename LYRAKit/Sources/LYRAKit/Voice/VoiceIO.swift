@@ -12,6 +12,12 @@ public enum SpeechEnd: Sendable, Equatable { case finished, interrupted }
 public protocol SpeechOutput: Sendable {
     func speak(_ text: String) async -> SpeechEnd
     func stop() async
+    /// The delivery for the next reply (speed, pauses, energy). Voices that can't vary simply ignore it.
+    func setStyle(_ style: DeliveryStyle) async
+}
+
+public extension SpeechOutput {
+    func setStyle(_ style: DeliveryStyle) async {}
 }
 
 public enum ListenError: Error, Equatable, Sendable {

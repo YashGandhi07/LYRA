@@ -114,7 +114,8 @@ public actor VoiceConversation {
         if transcript.count > DialogueSession.memoryTurns { transcript.removeFirst(transcript.count - DialogueSession.memoryTurns) }
         state = TurnTaking.next(state, .replyReady).0                     // speaking
         let output = self.output, text = r.text
-        let task = Task { await output.speak(text) }
+        let style = DeliveryStyle.choose(userText: heard)
+        let task = Task { await output.setStyle(style); return await output.speak(text) }
         speaking = task
         Task { [weak self] in
             _ = await task.value

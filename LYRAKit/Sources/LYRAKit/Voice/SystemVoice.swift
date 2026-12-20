@@ -51,6 +51,8 @@ public final class SystemSpeaker: SpeechOutput {
     public func speak(_ text: String) async -> SpeechEnd {
         finish(.interrupted)                                  // never two utterances at once
         guard !Task.isCancelled else { return .interrupted }  // barge-in arrived before speech started
+        guard VoiceAudioSession.forSpeaking() else { return .interrupted }
+        VoiceTrace.note("speak.apple", "\(text.count) characters")
         let parts = sentencePause > 0 ? SpeechPhrasing.sentences(text) : [text]
         let voice = voiceIdentifier.flatMap { AVSpeechSynthesisVoice(identifier: $0) }
         let utterances = (parts.isEmpty ? [text] : parts).map { part -> AVSpeechUtterance in
@@ -120,7 +122,11 @@ public final class OnDeviceListener: SpeechInput, @unchecked Sendable {
         self.permissions = permissions; self.endpointer = endpointer; self.onLevel = onLevel
     }
 
-    public func stopListening() async { lock.withLock { endInput }?() }
+    public func stopListening() async {
+        guard let end = lock.withLock({ endInput }) else { return }
+        VoiceTrace.note("listen.stopped", "ended by the app (tap, screen closed or background)")
+        end()
+    }
 
     public func listen(maxDuration: Duration) async throws(ListenError) -> String {
         guard lock.withLock({ endInput == nil }) else { throw .busy }
@@ -136,8 +142,8 @@ public final class OnDeviceListener: SpeechInput, @unchecked Sendable {
         guard await SpeechModel.isInstalled(locale: locale) else { throw .assetsNotInstalled }
         let text: String
         do { text = try await transcribe(locale: locale, maxDuration: maxDuration) }
-        catch let e as ListenError { throw e }
-        catch { throw .failed(String(describing: type(of: error))) }
+        catch let e as ListenError { VoiceTrace.note("listen.error", "\(e)"); throw e }
+        catch { VoiceTrace.note("listen.error", String(describing: error)); throw .failed(String(describing: type(of: error))) }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw .nothingHeard }
         return trimmed
@@ -151,16 +157,21 @@ public final class OnDeviceListener: SpeechInput, @unchecked Sendable {
         }
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingNewest(64))
 
-        #if os(iOS)
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
-        try session.setActive(true, options: .notifyOthersOnDeactivation)
-        defer { try? session.setActive(false, options: .notifyOthersOnDeactivation) }
-        #endif
+        do { try VoiceAudioSession.forListening() } catch {
+            VoiceTrace.note("listen.session.error", String(describing: error)); throw ListenError.failed("audio session")
+        }
+        VoiceTrace.note("listen.start", "locale=\(locale.identifier)")
 
         let engine = AVAudioEngine()
         let node = engine.inputNode
+        #if os(iOS)
+        // Apple's voice processing: echo cancellation (Nicole's voice isn't heard as the user), automatic gain for
+        // quiet or distant speech, and noise suppression. Read the format after enabling: it can change.
+        do { try node.setVoiceProcessingEnabled(true) } catch { VoiceTrace.note("listen.voiceProcessing.off", String(describing: error)) }
+        #endif
         let source = node.outputFormat(forBus: 0)
+        VoiceTrace.note("listen.input", "\(Int(source.sampleRate)) Hz, \(source.channelCount) ch")
+        guard source.sampleRate > 0, source.channelCount > 0 else { throw ListenError.failed("no microphone input") }
         guard let converter = AVAudioConverter(from: source, to: target) else { throw ListenError.failed("no converter") }
         let tapState = TapState(converter: converter, target: target, endpointer: endpointer)
         let onLevel = self.onLevel
@@ -182,7 +193,7 @@ public final class OnDeviceListener: SpeechInput, @unchecked Sendable {
         }
 
         engine.prepare()
-        try engine.start()
+        do { try engine.start() } catch { VoiceTrace.note("listen.engine.error", String(describing: error)); throw error }
         try await analyzer.start(inputSequence: stream)
         let collector = Task { () throws -> String in
             var text = ""
@@ -196,7 +207,9 @@ public final class OnDeviceListener: SpeechInput, @unchecked Sendable {
         } onCancel: {
             input.finish()
         }
-        return try await collector.value
+        let heard = try await collector.value
+        VoiceTrace.note("listen.done", "\(heard.count) characters, peak level \(String(format: "%.2f", tapState.peak))")
+        return heard
     }
 }
 
@@ -236,16 +249,18 @@ private final class TapState: @unchecked Sendable {
     let target: AVAudioFormat
     private var endpointer: SilenceEndpointer?
     private(set) var ended = false
+    private(set) var peak: Float = 0
     init(converter: AVAudioConverter, target: AVAudioFormat, endpointer: SilenceEndpointer?) {
         self.converter = converter; self.target = target; self.endpointer = endpointer
     }
 
     /// True once the endpointer decides the turn is over.
     func endpoint(rms: Float, seconds: Double) -> Bool {
+        peak = max(peak, rms)
         guard var e = endpointer else { return false }
         let d = e.feed(rms: rms, seconds: seconds)
         endpointer = e
-        if d != .keepListening { ended = true }
+        if d != .keepListening { ended = true; VoiceTrace.note("listen.endpoint", "\(d), peak \(String(format: "%.3f", peak))") }
         return ended
     }
 

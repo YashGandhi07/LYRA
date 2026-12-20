@@ -40,6 +40,21 @@ actor NicoleEngine {
         do { try await task.value } catch { preparing = nil; health.recordFailure(now: Date()); throw error }
     }
 
+    /// The stock Kokoro voice in use (af_nicole by default; af_heart, af_bella, af_sarah are candidates).
+    nonisolated static let voiceKey = "voice.neural.name"
+    nonisolated static var voiceName: String { UserDefaults.standard.string(forKey: voiceKey) ?? "af_nicole" }
+    nonisolated static func availableVoices() -> [String] {
+        ["af_nicole", "af_heart", "af_bella", "af_sarah"].filter { v in
+            folder.map { FileManager.default.fileExists(atPath: $0.appending(path: "\(v).json").path) } ?? false
+        }
+    }
+
+    /// Switches the voice without reloading the model: only the 256-number style changes.
+    func useVoice(_ name: String) throws {
+        guard let dir = Self.folder else { throw NicoleError.notInstalled }
+        style = try Loaded.style(dir: dir, voice: name)
+    }
+
     private func install(_ l: Loaded) {
         model = l.model; vocab = l.vocab; style = l.style
         var d = l.dictionary
@@ -102,21 +117,25 @@ actor NicoleEngine {
     }
 
     /// One piece, retried once on failure. Nil after two failures (recorded for the voice policy).
-    func renderPiece(_ p: String, speed: Double) -> [Float]? {
+    func renderPiece(_ p: String, speed: Double, style: DeliveryStyle = .professional) -> [Float]? {
         for attempt in 0..<2 {
-            if let a = try? render(p, speed: speed), !a.isEmpty { return a }
+            // Each clip comes with its own silent lead-in and tail (about 0.4 s each): trim them and put back a pause
+            // that fits the punctuation, so phrases join like natural speech.
+            if let a = try? render(p, speed: speed * style.speed), !a.isEmpty {
+                return SpeechJoin.trim(a) + SpeechJoin.silence(SpeechJoin.pause(after: p, style: style))
+            }
             if attempt == 1 { health.recordFailure(now: Date()); lastNote = "Nicole couldn't render part of a reply." }
         }
         return nil
     }
 
     /// Every piece rendered before anything plays, so a failure can still hand the whole reply to Apple's voice.
-    func renderAll(_ pieces: [String], speed: Double) -> [Float]? {
+    func renderAll(_ pieces: [String], speed: Double, style: DeliveryStyle = .professional) -> [Float]? {
         var out: [Float] = []
         do {
             for p in pieces {
-                out += try render(p, speed: speed)
-                out += [Float](repeating: 0, count: 2_400)    // 0.1 s between pieces
+                out += SpeechJoin.trim(try render(p, speed: speed * style.speed))
+                out += SpeechJoin.silence(SpeechJoin.pause(after: p, style: style))
             }
             return out
         } catch {
@@ -202,14 +221,20 @@ actor NicoleEngine {
         init(dir: URL) throws {
             func json(_ f: String) throws -> Any { try JSONSerialization.jsonObject(with: Data(contentsOf: dir.appending(path: f))) }
             guard let v = (try json("vocab_index.json") as? [String: Any])?["vocab"] as? [String: Int],
-                  let gold = try json("us_gold.json") as? [String: Any], let silver = try json("us_silver.json") as? [String: Any],
-                  let e = (try json("af_nicole.json") as? [String: Any])?["embedding"] as? [Double], e.count == 256 else { throw NicoleError.badOutput }
+                  let gold = try json("us_gold.json") as? [String: Any], let silver = try json("us_silver.json") as? [String: Any] else { throw NicoleError.badOutput }
             // Never the GPU: on iPhone 18 Pro (iOS 27.2.1) the GPU compiler aborts the process on this model
             // ("axes in perm tensor must be unique", a failed assertion that can't be caught). CPU + Neural Engine only.
             let cfg = MLModelConfiguration(); cfg.computeUnits = .cpuAndNeuralEngine
             model = try MLModel(contentsOf: dir.appending(path: "kokoro_5s.mlmodelc"), configuration: cfg)
             dictionary = PronunciationDictionary(gold: gold, silver: silver)
-            vocab = v; style = e.map(Float.init)
+            vocab = v; style = try Self.style(dir: dir, voice: NicoleEngine.voiceName)
+        }
+
+        static func style(dir: URL, voice: String) throws -> [Float] {
+            let file = dir.appending(path: "\(voice).json")
+            guard let obj = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any],
+                  let e = obj["embedding"] as? [Double], e.count == 256 else { throw NicoleError.badOutput }
+            return e.map(Float.init)
         }
     }
 }
@@ -237,6 +262,9 @@ final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
     private let speed: Double
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
+    private let pitch = AVAudioUnitTimePitch()
+    /// Delivery for the next reply: speed and pauses at rendering, loudness and a small pitch offset at playback.
+    nonisolated(unsafe) var style: DeliveryStyle = .professional
     private let lock = NSLock()
     private var stopped = false
     private var finish: CheckedContinuation<SpeechEnd, Never>?
@@ -249,7 +277,9 @@ final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
     init(apple: SystemSpeaker, use: NeuralVoicePolicy.Use, speed: Double) {
         self.apple = apple; self.use = use; self.speed = speed
         engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: Self.format)
+        engine.attach(pitch)
+        engine.connect(player, to: pitch, format: Self.format)
+        engine.connect(pitch, to: engine.mainMixerNode, format: Self.format)
     }
 
     static let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!
@@ -265,17 +295,28 @@ final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
         switch await NicoleEngine.shared.plan(text, use: use) {
         case .success(let p) where !p.isEmpty: pieces = p
         case .success: return .finished
-        case .failure(let e): lastUsedNicole = false; lastNote = e.note; return await apple.speak(text)
+        case .failure(let e):
+            lastUsedNicole = false; lastNote = e.note
+            VoiceTrace.note("speak.nicole.fallback", e.note)
+            return await apple.speak(text)
         }
-        guard let first = await NicoleEngine.shared.renderPiece(pieces[0], speed: speed) else {
+        let style = self.style
+        pitch.pitch = style.pitchCents
+        player.volume = min(style.gain, 1)
+        VoiceTrace.note("speak.style", style.rawValue)
+        guard let first = await NicoleEngine.shared.renderPiece(pieces[0], speed: speed, style: style) else {
             lastUsedNicole = false; lastNote = "Nicole couldn't render this reply."
+            VoiceTrace.note("speak.nicole.renderFailed")
             return await apple.speak(text)                      // nothing has played yet: whole reply in Apple's voice
         }
         if lock.withLock({ stopped }) { return .interrupted }
+        guard VoiceAudioSession.forSpeaking() else { return .interrupted }
         do { if !engine.isRunning { try engine.start() } } catch {
             lastUsedNicole = false; lastNote = "Audio output wasn't available."
+            VoiceTrace.note("speak.nicole.engineError", String(describing: error))
             return await apple.speak(text)
         }
+        VoiceTrace.note("speak.nicole", "\(pieces.count) pieces, first audio after \(t0.duration(to: .now))")
         lastUsedNicole = true; lastNote = nil
         Task { @MainActor in self.onWord?() }
         return await withCheckedContinuation { c in
@@ -287,7 +328,7 @@ final class NicoleSpeaker: SpeechOutput, @unchecked Sendable {
             Task.detached { [self] in
                 for p in pieces.dropFirst() {
                     if lock.withLock({ stopped }) { break }
-                    guard let a = await NicoleEngine.shared.renderPiece(p, speed: speed) else {
+                    guard let a = await NicoleEngine.shared.renderPiece(p, speed: speed, style: style) else {
                         lastNote = "Nicole stopped early: part of the reply couldn't be rendered."
                         break
                     }

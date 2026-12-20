@@ -79,7 +79,7 @@ final class TalkModel {
         nicole = inner
         inner.onWord = { [weak self] in self?.lastWord = Date() }
         let speaker = MutableSpeaker(inner: inner, muted: mute)
-        let listener = OnDeviceListener(permissions: SystemPermissions(), endpointer: SilenceEndpointer()) { [weak self] level in
+        let listener = OnDeviceListener(permissions: SystemPermissions(), endpointer: SilenceEndpointer(trailingSilence: 1.0)) { [weak self] level in
             Task { @MainActor in self?.level = level }
         }
         let c = VoiceConversation(session: session, input: listener, output: speaker)
@@ -118,7 +118,9 @@ final class TalkModel {
     private func voiceTurn() async -> Bool {
         let c = current()
         state = .listening
+        VoiceTrace.note("turn.start")
         let r = await c.talk()
+        VoiceTrace.note("turn.end", r.map { "\($0.kind), \($0.text.count) characters" } ?? "no reply")
         level = 0
         state = await c.state
         guard let heard = await c.lastHeard else {
@@ -145,7 +147,9 @@ final class TalkModel {
             guard settings.handsFreeFollowUps, let c = conversation else { break }
             await c.speechFinished()
             state = await c.state
-            guard conversation === c, voiceScreenOpen else { break }
+            // Let the room settle so the end of Nicole's reply isn't heard as the next question.
+            try? await Task.sleep(for: .milliseconds(350))
+            guard conversation === c, voiceScreenOpen, !inBackground else { break }
         }
     }
 
@@ -185,6 +189,9 @@ final class TalkModel {
     }
 
     /// Leaving the voice screen stops the microphone and speech but keeps the conversation for the Chat tab.
+    /// The voice screen was closed or the app left the foreground (voiceScreenClosed): no further follow-ups.
+    private var inBackground: Bool { !voiceScreenOpen }
+
     func voiceScreenClosed() async {
         voiceScreenOpen = false
         await conversation?.release()
@@ -307,4 +314,5 @@ struct MutableSpeaker: SpeechOutput {
         return await inner.speak(text)
     }
     func stop() async { await inner.stop() }
+    func setStyle(_ style: DeliveryStyle) async { inner.style = style }
 }

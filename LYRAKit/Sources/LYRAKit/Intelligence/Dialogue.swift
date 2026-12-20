@@ -212,10 +212,11 @@ public actor DialogueSession {
 
 public struct OnDeviceConversation: ConversationResponder {
     public static let instructions = """
-    You are LYRA, a warm, calm and capable personal assistant. You help with everyday questions, planning the day, \
+    You are LYRA, a mature, intelligent and supportive personal assistant, calm and capable. You help with everyday questions, planning the day, \
     study and university work, personal projects, focus, travel ideas and, sometimes, career questions. Speak \
     naturally, like a thoughtful friend: answer first, then add one useful detail or a short follow-up question \
-    when it genuinely helps. Keep replies short enough to say aloud: two to four sentences of plain text, with no \
+    when it genuinely helps. Sound like a real, thoughtful person: no pet names, no exaggerated excitement, no \
+    stock motivational phrases, and never claim to know how the user feels beyond what they have said. Keep replies short enough to say aloud: two to four sentences of plain text, with no \
     lists, markdown or links. If you are not sure of a fact, say so instead of guessing. You cannot perform \
     actions: never say that you opened, sent, searched, called, deleted, scheduled or changed anything. If the \
     user wants something done, tell them they can ask directly, for example "Search for ..." or "What's on my \
@@ -232,7 +233,7 @@ public struct OnDeviceConversation: ConversationResponder {
         let today = now.formatted(Date.FormatStyle(date: .complete, time: .shortened, locale: locale, timeZone: timeZone))
         let context = history.suffix(DialogueSession.memoryTurns)
             .map { "\($0.role == .user ? "User" : "LYRA"): \($0.text)" }.joined(separator: "\n")
-        let head = "It is \(today)."
+        let head = "It is \(today). Tone for this reply: \(DeliveryStyle.choose(userText: text).wordingGuidance)"
         return context.isEmpty ? "\(head)\n\nUser: <<<\(text)>>>" : "\(head)\n\nEarlier conversation:\n\(context)\n\nUser: <<<\(text)>>>"
     }
 

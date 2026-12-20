@@ -42,6 +42,7 @@ struct VoiceView: View {
 /// transcript with "You" and "LYRA" over each turn, then mute, end and keyboard, and the message field.
 /// The microphone is on only while this screen shows it is, and only after the user taps.
 struct ConversationScreen: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var model: TalkModel
     var presented: Bool
     @Environment(AppSettings.self) private var settings
@@ -142,6 +143,9 @@ struct ConversationScreen: View {
             }
         }
         .onAppear { model.voiceScreenOpen = true }
+        // Coming back from the background (lock, app switch) marks the screen open again; without this the
+        // microphone button did nothing until the screen was closed and reopened.
+        .onChange(of: scenePhase) { _, p in if p == .active { model.voiceScreenOpen = true } }
         .onDisappear { Task { await model.voiceScreenClosed() } }
     }
 
