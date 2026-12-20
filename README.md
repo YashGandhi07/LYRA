@@ -98,17 +98,23 @@ Each feature has one of four statuses:
 | | Custom routines (up to 10) | Tested |
 | | Job alerts from Mail or Messages | Built; uses a Shortcuts personal automation |
 | | Travel updates | Planned: shown with no switch |
-| Apple integration | Siri ("Hey Siri, connect me to LYRA"), App Shortcuts, Action Button | Built |
+| Apple integration | Siri, hands-free, spoken answers without opening the app: "Ask LYRA what I have planned tomorrow", briefing, food and steps today, add a reminder (Lock Screen, after confirmation), Ask LYRA anything (on-device model) | Answer paths verified on iPhone (diagnostic); spoken Siri phrases need your test |
+| | Personal answers need the iPhone unlocked (Siri asks for Face ID) | Built (App Intents authentication policy) |
+| | App Shortcuts, Action Button | Built |
 | | Control Center control | Built |
 | | Wake-up alarm and urgent alerts (AlarmKit) | Built |
-| Voice | On-device speech recognition, end-of-speech detection, barge-in, hands-free follow-ups | Detector tested; microphone path built |
+| Voice | On-device speech recognition (SpeechAnalyzer), end-of-speech detection, barge-in, hands-free follow-ups | Speech model install verified on iPhone; live conversation needs your test |
+| | Apple's English speech model installed through AssetInventory on first use (free, once), then offline | Verified on iPhone ("installed") |
 | | Best installed Apple voice, previews, speed, speaking style | Built |
-| | Neural voice (Kokoro, af_nicole) | Planned: evaluation awaiting approval |
+| | Nicole, on-device neural voice (Kokoro, af_nicole, Core ML); Apple voice as fallback | Verified on iPhone (loads, renders); prepared only when voice is about to be used |
 | Calls | Call LYRA from the iPhone (CallKit) to LYRA on your Mac: encrypted two-way voice on the home network | Verified Simulator ↔ Mac (conversation, 1.4–2.0 s reply latency, refusal of unpaired devices); not yet on the iPhone |
 | | LYRA asks you to call (notification with Call LYRA), with quiet hours, limits and instant opt-out | Built; policy tested; needs the iPhone |
 | | LYRA ringing your iPhone | Blocked: needs PushKit (paid Apple Developer Program) |
 | | A real phone number for LYRA | Researched; needs a carrier account and approval |
-| Personalisation | Name asked once at onboarding, kept across launches and updates, editable in You | Tested |
+| Personalisation | Name from onboarding or the account profile, kept across launches and updates, synced to the account, greeting by local time | Built; on iPhone after your registration |
+| | Looks (Executive, Editorial, Midnight, Forest), home background and layout | Built (Simulator) |
+| Account | Email-first registration and sign-in with emailed codes, password sign-in and recovery, two-factor (TOTP and recovery codes), devices and sessions, export, deletion | Server tested (25 tests); real email verified (Gmail); app flow needs your test |
+| Wallet | Personal cardholder: credit/debit profiles (last four only), student, membership, loyalty, gift and custom cards; encrypted; Face ID for details; imported holder photos | Verified on iPhone (self-test, rendering) |
 | Not possible | Reading Mail or Messages directly; Screen Time data; presenting an alarm as a phone call | Not allowed by iOS, or not done on purpose |
 
 The full audit, with what each feature does and how it was checked, is in [docs/FEATURES.md](docs/FEATURES.md).
@@ -171,6 +177,51 @@ The colours mean the same thing in every diagram:
 | Red | Rejected requests and errors |
 
 A dashed box means *planned*.
+
+## System overview
+
+Colours: blue, the app on the device; green, on-device intelligence and voice; amber, Apple frameworks; purple, the
+account server; grey, optional external services.
+
+```mermaid
+flowchart LR
+    classDef app fill:#1f3a5f,stroke:#7fa7d9,color:#fff
+    classDef ai fill:#1f4d3a,stroke:#7fc9a0,color:#fff
+    classDef apple fill:#5c4416,stroke:#e0b45c,color:#fff
+    classDef server fill:#3d2a5c,stroke:#b394e6,color:#fff
+    classDef ext fill:#3a3a3a,stroke:#9a9a9a,color:#fff
+
+    subgraph Device["iPhone / Mac"]
+        UI["SwiftUI app<br/>Home · Assistant · Automations · Insights · You"]:::app
+        ONB["Onboarding and account client<br/>Keychain refresh token"]:::app
+        WAL["Cardholder<br/>AES-GCM vault · Face ID"]:::app
+        SIRI["App Intents<br/>Siri · Shortcuts · Action Button"]:::app
+        KIT["LYRAKit<br/>pipeline · checks · validator"]:::ai
+        FM["Foundation Models<br/>on-device LLM"]:::ai
+        STT["SpeechAnalyzer<br/>on-device speech model"]:::ai
+        TTS["Nicole (Kokoro, Core ML)<br/>Apple voice fallback"]:::ai
+        AF["EventKit · HealthKit · AlarmKit<br/>CallKit · PassKit · Vision"]:::apple
+    end
+    subgraph Server["Account server (FastAPI)"]
+        API["REST API /v1<br/>auth · account · sessions"]:::server
+        PG[("PostgreSQL<br/>row-level security")]:::server
+    end
+    MAIL["Gmail SMTP<br/>verification codes"]:::ext
+    WX["Open-Meteo, USDA, Open Food Facts<br/>opt-in"]:::ext
+
+    UI --> KIT --> FM
+    SIRI --> KIT
+    UI --> STT
+    KIT --> TTS
+    UI --> AF
+    UI --> WAL
+    ONB -- "HTTPS / local network" --> API --> PG
+    API --> MAIL
+    UI -. opt-in .-> WX
+```
+
+Wallet cards, health data, messages and conversations never leave the device; the server holds only the account
+(email, name, settings, signed-in devices). Details: [docs/BACKEND.md](docs/BACKEND.md).
 
 ## High-level architecture
 
@@ -415,7 +466,7 @@ Full design, test results, security audit, phone-number options with costs, and 
 
 ## Account, membership and Apple Wallet
 
-LYRA works fully in local mode: no server and no online account. You → Account holds the owner profile, security
+LYRA works fully in local mode; an account is optional until sign-in and recovery are verified on the iPhone. You → Account holds the owner profile, security
 (an optional Face ID lock), data export and deletion, and the Privacy & Legal and Help & Support centres.
 
 | Part | Status |
@@ -424,7 +475,8 @@ LYRA works fully in local mode: no server and no online account. You → Account
 | Membership number (50 random bits + check symbol), real creation date, one card per device | Built and tested |
 | Card details, export and deletion behind Face ID or the passcode | Built; Face ID needs the iPhone |
 | Apple Wallet: pass contents, signing script, Apple's Add to Apple Wallet button, signature check | Built and tested with a throwaway certificate; a real pass needs a paid Pass Type ID |
-| Sign in with Apple, email sign-in and recovery | Planned; needs a paid developer membership and an authentication service |
+| Email sign-in, codes, recovery, two-factor, devices | Built and tested: [docs/BACKEND.md](docs/BACKEND.md) |
+| Sign in with Apple | Server verification built and tested; the app button needs the paid Developer Program |
 | Privacy Policy, Terms, AI, telephone consent, retention, third parties, open source, security reporting | Drafts for review, in the app and in [`LYRA/Legal`](LYRA/Legal) |
 
 The card is drawn once and never animates at rest; Reduce Motion replaces 3D motion with a fade and Low Power Mode
@@ -522,32 +574,25 @@ Details: [docs/TESTING.md](docs/TESTING.md). Sentinel's evaluation method, with 
 
 ## Current limitations
 
-- The current design, voice conversation, Siri and alarms still have to be verified on the iPhone.
-- The voice is Apple's speech synthesizer. Enhanced and Premium voices sound much better, but they are a manual
-  download in iOS Settings. A neural voice is still being evaluated.
-- Only a few actions are real: reading the schedule, searching or opening Safari, and adding or completing reminders.
-- Calls work only on the same Wi-Fi, with LYRA open on the Mac. LYRA can't ring the iPhone, and there is no phone
-  number (see [Communication architecture](#communication-architecture)).
+- The account server runs on the developer's Mac for testing (free); public hosting needs approval. Accounts become
+  mandatory only after registration, sign-in and recovery are verified on the iPhone.
+- Sign in with Apple's app button, Apple Wallet pass signing and LYRA ringing the iPhone (PushKit) need the paid Apple
+  Developer Program. Apple Pay is not built and needs a merchant account and approval.
+- Calls work only on the same Wi-Fi, with LYRA open on the Mac. There is no phone number.
 - Commute times and travel updates aren't built.
-- No online account yet: Sign in with Apple, email sign-in and pass updates pushed to Wallet need paid or external
-  services. A real Wallet pass needs a Pass Type ID certificate.
 - The legal documents are drafts and haven't been reviewed by a lawyer.
 - English only.
-- Sentinel was evaluated on synthetic messages written for the project. A set written by someone else is the real
-  test.
+- Sentinel was evaluated on synthetic messages written for the project.
 - Free Personal Team builds expire after 7 days and must be reinstalled. Your data is kept.
-- iOS doesn't let apps run continuously in the background. Alerts come from notifications, alarms and Shortcuts
-  automations.
+- iOS doesn't let apps run continuously in the background. Alerts come from notifications, alarms and Shortcuts.
 
 ## Roadmap
 
-1. Verify every screen, voice, Siri, alarms and notifications on the iPhone; replace Simulator screenshots.
-2. Measure launch time, memory, CPU and energy on the device with Instruments.
-3. Evaluate Kokoro (af_nicole) on the iPhone, after approval of its licence, size and download.
-4. Calls: test iPhone-to-Mac calls; with approval, PushKit for LYRA calling you and a SIP number.
-5. More real actions: calendar events through the system editor, focus filters.
-6. Sentinel: an evaluation set written by someone else.
-7. First tagged release, v0.1.0.
+1. Owner's hands-on test on the iPhone: registration, voice, Siri phrases, wallet gestures, calls, Health.
+2. Two-factor setup screens in the app (the server and the sign-in step already support it).
+3. Public hosting for the account server (free tier, with approval); then make accounts mandatory.
+4. Calls: iPhone-to-Mac test; with approval, PushKit and a SIP number.
+5. First tagged release, v0.1.0.
 
 ## Maintainer
 
