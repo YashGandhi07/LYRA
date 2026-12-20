@@ -444,14 +444,19 @@ extension View {
 /// photographs for each time of day are licensed). Static: it changes only when the time of day does.
 struct CityPhoto: View {
     var phase: DayPhase = .dusk
+    /// Which part of the photo stays in view when the frame is narrower than the photo (portrait screens).
+    var focus: UnitPoint = .center
     var body: some View {
         // The image fills whatever frame the caller gives, without its own width pushing the layout wider.
         Color.clear
             .overlay {
-                Image("Toronto").resizable().interpolation(.high).scaledToFill()
-                    .colorMultiply(grade.tint)
-                    .saturation(grade.saturation)
-                    .brightness(grade.brightness)
+                GeometryReader { g in
+                    Image("Toronto").resizable().interpolation(.high).scaledToFill()
+                        .colorMultiply(grade.tint)
+                        .saturation(grade.saturation)
+                        .brightness(grade.brightness)
+                        .frame(width: g.size.width, height: g.size.height, alignment: Alignment(horizontal: focus.x < 0.4 ? .leading : focus.x > 0.6 ? .trailing : .center, vertical: .center))
+                }
             }
             .overlay { if phase == .night { LinearGradient(colors: [Color(red: 0.02, green: 0.04, blue: 0.10).opacity(0.55), .clear], startPoint: .top, endPoint: .bottom) } }
             .clipped()

@@ -60,21 +60,27 @@ struct OnboardingFlow: View {
     // MARK: Welcome
 
     private var welcome: some View {
-        ZStack(alignment: .bottom) {
-            CityPhoto(phase: DayPhase.at(hour: AppClock.hour())).ignoresSafeArea()
-            LinearGradient(colors: [.black.opacity(0.35), .clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+        // The photo keeps roughly its own shape (it is 1152 x 450): stretched to the full screen height it would blur.
+        ZStack(alignment: .top) {
+            Theme.night.ignoresSafeArea()
+            CityPhoto(phase: DayPhase.at(hour: AppClock.hour()), focus: .trailing)
+                .aspectRatio(1.2, contentMode: .fit)
+                .overlay { LinearGradient(colors: [.black.opacity(0.45), .clear, .clear, Theme.night], startPoint: .top, endPoint: .bottom) }
+                .ignoresSafeArea(edges: .top)
             VStack(spacing: 0) {
                 Text("LYRA").font(.system(size: 24, weight: .regular, design: .serif)).tracking(10).foregroundStyle(.white).padding(.top, 24)
                 Spacer()
                 Text("Your day,\nin harmony.").font(.system(size: 40, weight: .regular, design: .serif)).foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 26)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 12)
+                Text("Your plans, health and progress in one quiet place. Private by design, and it works offline.")
+                    .font(.callout).foregroundStyle(.white.opacity(0.7)).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 28)
                 if client.isConfigured {
                     Button { go(.email) } label: { Text("Continue with email").frame(maxWidth: .infinity, minHeight: 50) }
                         .buttonStyle(.plain).foregroundStyle(Self.ink).background(.white, in: RoundedRectangle(cornerRadius: 10))
                 }
                 Button { go(.yours) } label: { Text("Use LYRA offline").frame(maxWidth: .infinity, minHeight: 46) }
                     .buttonStyle(.plain).foregroundStyle(.white)
-                    .overlay(client.isConfigured ? nil : RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.8)))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(client.isConfigured ? 0.5 : 0.8)))
                     .padding(.top, 10)
                 HStack(spacing: 8) {
                     Button("Privacy") { legalDoc = "legal-privacy" }; Text("·"); Button("Terms") { legalDoc = "legal-terms" }
