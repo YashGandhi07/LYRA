@@ -63,10 +63,10 @@ struct OnboardingFlow: View {
     private var welcome: some View {
         // The photo keeps roughly its own shape (it is 1152 x 450): stretched to the full screen height it would blur.
         ZStack(alignment: .top) {
-            Theme.night.ignoresSafeArea()
+            Theme.ink.ignoresSafeArea()
             CityPhoto(phase: DayPhase.at(hour: AppClock.hour()), focus: .trailing)
                 .aspectRatio(1.2, contentMode: .fit)
-                .overlay { LinearGradient(colors: [.black.opacity(0.45), .clear, .clear, Theme.night], startPoint: .top, endPoint: .bottom) }
+                .overlay { LinearGradient(colors: [.black.opacity(0.45), .clear, .clear, Theme.ink], startPoint: .top, endPoint: .bottom) }
                 .ignoresSafeArea(edges: .top)
             VStack(spacing: 0) {
                 Text("LYRA").font(.system(size: 24, weight: .regular, design: .serif)).tracking(10).foregroundStyle(.white).padding(.top, 24)

@@ -68,7 +68,7 @@ final class HealthKitService {
         }
         return s
     }
-    private var writeTypes: Set<HKSampleType> { Set(Self.dietary.map { HKQuantityType($0.1) }) }
+    private var writeTypes: Set<HKSampleType> { Set(Self.dietary.map { HKQuantityType($0.1) } as [HKSampleType]).union([HKObjectType.workoutType()]) }
 
     static let dietary: [(Nutrient, HKQuantityTypeIdentifier, HKUnit)] = [
         (.energy, .dietaryEnergyConsumed, .kilocalorie()), (.protein, .dietaryProtein, .gram()),
@@ -90,6 +90,24 @@ final class HealthKitService {
             state = .failed("Apple Health couldn't be connected")
             HealthLog.shared.record("Apple Health", "Apple Health couldn't be connected. This build may not include the HealthKit capability.")
         }
+        #endif
+    }
+
+    /// Saves a strength workout logged in LYRA to Apple Health (when connected). Returns false if it wasn't saved.
+    func saveStrengthWorkout(start: Date, end: Date) async -> Bool {
+        #if canImport(HealthKit)
+        guard state == .connected, store.authorizationStatus(for: HKObjectType.workoutType()) == .sharingAuthorized else { return false }
+        let config = HKWorkoutConfiguration(); config.activityType = .traditionalStrengthTraining
+        let builder = HKWorkoutBuilder(healthStore: store, configuration: config, device: .local())
+        do {
+            try await builder.beginCollection(at: start)
+            try await builder.endCollection(at: end)
+            _ = try await builder.finishWorkout()
+            await refresh()
+            return true
+        } catch { return false }
+        #else
+        return false
         #endif
     }
 

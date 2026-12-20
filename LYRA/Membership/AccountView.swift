@@ -155,12 +155,12 @@ struct LockScreen: View {
     let lock: AppLock
     var body: some View {
         ZStack {
-            CardPalette.graphite.ignoresSafeArea()
+            Theme.background.ignoresSafeArea()
             VStack(spacing: 18) {
-                StarMark().fill(CardPalette.metal).frame(width: 44, height: 44)
-                Text("LYRA is locked").font(.title3.weight(.light)).foregroundStyle(CardPalette.champagne)
+                Text("LYRA").font(.system(size: 24, design: .serif)).tracking(10).foregroundStyle(Theme.ink)
+                Text("LYRA is locked").font(.system(size: 20, design: .serif)).foregroundStyle(Theme.ink)
                 Button("Unlock with \(DeviceAuth.biometryName)") { Task { await lock.unlock() } }
-                    .buttonStyle(.borderedProminent).tint(CardPalette.bronze)
+                    .buttonStyle(.borderedProminent).tint(Theme.accent)
             }
         }
         .task { await lock.unlock() }

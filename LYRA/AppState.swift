@@ -8,10 +8,10 @@ import SwiftUI
 @MainActor @Observable
 final class AppRouter {
     static let shared = AppRouter()
-    /// The five tabs: Home, Assistant, Automations, Insights and You (voice and settings).
-    enum Destination: Hashable { case home, chat, automations, insights, you }
-    /// Pages pushed on Home. Every Home card opens one of these.
-    enum HomeRoute: Hashable { case briefing, schedule, tasks, career, nutrition }
+    /// The five tabs of the final design: Today (home), Focus, Health, Wallet and LYRA (the assistant, `chat`).
+    enum Destination: Hashable { case home, focus, health, wallet, chat }
+    /// Pages pushed on Today: calendar, notifications, weather, You (account) and the older pages they link to.
+    enum HomeRoute: Hashable { case briefing, schedule, tasks, career, nutrition, calendar, notifications, weather, you, automations, insights, scanBarcode, scanMeal, walletStudio, intelligence }
     var tab: Destination = .home
     var homePath: [HomeRoute] = []
     /// True while the full-screen voice conversation is showing.
@@ -25,7 +25,7 @@ final class AppRouter {
     func show(_ route: HomeRoute) {
         voiceOpen = false
         tab = .home
-        homePath = [route]
+        if homePath.last != route { homePath = [route] }
     }
 
     /// Career updates (Sentinel) are one module of LYRA, opened from Home's Career card.
@@ -37,15 +37,24 @@ final class AppRouter {
         let d = UserDefaults.standard
         switch d.string(forKey: "debugTab") {
         case "chat": tab = .chat
-        case "automations": tab = .automations
-        case "insights": tab = .insights
-        case "settings", "you", "health", "membership", "account", "legal", "support": tab = .you
+        case "focus", "insights": tab = .focus
+        case "health": tab = .health
+        case "wallet", "membership": tab = .wallet
+        case "automations": homePath = [.automations]
+        case "calendar": homePath = [.calendar]
+        case "notifications": homePath = [.notifications]
+        case "weather": homePath = [.weather]
+        case "settings", "you", "account", "legal", "support": homePath = [.you]
         case "sentinel", "career": homePath = [.career]
         case "briefing": homePath = [.briefing]
         case "schedule": homePath = [.schedule]
         case "tasks": homePath = [.tasks]
         case "nutrition": homePath = [.nutrition]
-        case let t? where t.hasPrefix("doc:"): tab = .you
+        case "scanbarcode": homePath = [.scanBarcode]
+        case "scanmeal": homePath = [.scanMeal]
+        case "studio": homePath = [.walletStudio]
+        case "intelligence": homePath = [.intelligence]
+        case let t? where t.hasPrefix("doc:"): homePath = [.you]
         default: break
         }
         voiceOpen = d.bool(forKey: "debugVoice")

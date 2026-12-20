@@ -39,70 +39,114 @@ struct HomeView: View {
         @Bindable var router = router
         NavigationStack(path: $router.homePath) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    LYRAHeaderBar {
-                        HeaderIconButton(symbol: "bell", label: feed.newImportant.isEmpty ? "Updates" : "\(feed.newImportant.count) new important updates",
-                                         dot: !feed.newImportant.isEmpty) {
-                            feed.filter = feed.newImportant.isEmpty ? .all : .important
-                            router.showCareer()
+                VStack(alignment: .leading, spacing: 18) {
+                    StoneHeader(centered: false) {
+                        Button { router.show(.calendar) } label: { Image(systemName: "calendar").font(.system(size: 21, weight: .light)) }
+                            .foregroundStyle(Theme.ink).accessibilityLabel("Calendar")
+                        Button { router.show(.notifications) } label: {
+                            Image(systemName: "bell").font(.system(size: 21, weight: .light))
+                                .overlay(alignment: .topTrailing) {
+                                    if notices.unread > 0 {
+                                        Text("\(notices.unread)").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
+                                            .frame(minWidth: 16, minHeight: 16).background(Circle().fill(Theme.accent)).offset(x: 8, y: -6)
+                                    }
+                                }
                         }
-                        .padding(.trailing, -10)
+                        .foregroundStyle(Theme.ink)
+                        .accessibilityLabel(notices.unread > 0 ? "Notifications, \(notices.unread) unread" : "Notifications")
                     }
-                    .padding(.top, 4)
-                    // Redrawn only at the hours the greeting or the time of day changes: no timer, no polling.
-                    // The schedule starts at `now`: an explicit timeline renders its first entry first, so without it
-                    // the page would show the *next* period (seen on the iPhone: the night photo at 5:31 PM).
+                    // Redrawn only when the greeting changes (morning, afternoon, evening): no timer.
                     TimelineView(.explicit([now] + Greeting.nextChanges(after: now, calendar: .current))) { context in
-                        let hour = AppClock.hour(at: context.date)
-                        VStack(alignment: .leading, spacing: 0) {
-                            greeting(hour: hour).padding(.top, 22)
-                            if showBriefing { BriefingHero(briefing: briefing, phase: DayPhase.at(hour: hour)).padding(.top, 20) }
+                        Text(DayPhase.greeting(hour: AppClock.hour(at: context.date), name: settings.displayName.split(separator: " ").first.map(String.init) ?? ""))
+                            .font(.system(size: 33, weight: .regular, design: .serif)).foregroundStyle(Theme.ink)
+                            .lineLimit(2).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+                    }
+                    Button { router.show(.weather) } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: weather.current.map { $0.condition.symbol(isDay: $0.isDay) } ?? "cloud")
+                                .font(.system(size: 20, weight: .light))
+                            Text(weatherLine).font(.system(size: 17))
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.system(size: 14, weight: .medium))
                         }
+                        .foregroundStyle(Theme.ink).padding(.horizontal, 16).frame(height: 44)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.ink.opacity(0.12)))
                     }
-                    if showHealth {
-                        stats.padding(.top, 22)
-                        Hairline().padding(.top, 18)
+                    .buttonStyle(.plain)
+                    Image("Toronto").resizable().scaledToFill()
+                        .frame(maxWidth: .infinity).frame(height: 228).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .accessibilityLabel("Toronto skyline with the CN Tower")
+                    StoneSection(text: "Next up")
+                    Button { router.show(.calendar) } label: {
+                        HStack(spacing: 12) {
+                            Rectangle().fill(Theme.accent).frame(width: 3).padding(.vertical, 6)
+                            VStack(alignment: .leading, spacing: 3) {
+                                if let e = briefing.upcoming.first {
+                                    Text("\(e.isAllDay ? "All day" : e.start.formatted(date: .omitted, time: .shortened))  ·  \(e.title)")
+                                        .font(.system(size: 17, weight: .medium))
+                                    if let loc = e.location, !loc.isEmpty { Text(loc).font(.system(size: 15)).foregroundStyle(Theme.ink.opacity(0.75)) }
+                                } else {
+                                    Text("Nothing else scheduled today").font(.system(size: 17))
+                                }
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.system(size: 14, weight: .medium))
+                        }
+                        .foregroundStyle(Theme.ink).padding(.horizontal, 14).padding(.vertical, 10)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
                     }
-                    if let why = talk.availabilityMessage {
-                        Label(why, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Theme.amber).padding(.top, 14)
+                    .buttonStyle(.plain)
+                    Button { router.show(.calendar) } label: {
+                        HStack(spacing: 6) { Text("View your day"); Image(systemName: "chevron.right").font(.caption) }
+                            .font(.system(size: 17)).foregroundStyle(Theme.ink)
                     }
-                    if showSchedule {
-                        today.padding(.top, 16)
-                        Hairline().padding(.top, 8)
-                    }
-                    shortcuts.padding(.top, 4)
+                    .padding(.leading, 12)
                     if briefing.isSimulated {
-                        Text("Events and tasks are sample data until you allow Calendar and Reminders in You → Security & Privacy.")
-                            .font(.caption).foregroundStyle(Theme.muted).padding(.top, 14)
+                        Text("Calendar events appear after you allow Calendar in You → Security & privacy.")
+                            .font(.caption).foregroundStyle(Theme.muted)
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.bottom, 28)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 24)
             }
             .scrollIndicators(.hidden)
-            .screenBackground()
+            .background(Theme.background.ignoresSafeArea())
             #if os(iOS)
             .toolbar(.hidden, for: .navigationBar)
             #endif
-            .refreshable { now = Date(); await briefing.load() }
-            .task { now = Date(); if briefing.loadedAt == nil { await briefing.load() } }
-            .onChange(of: scenePhase) { _, p in if p == .active { now = Date() } }       // back from the background
+            .refreshable { now = Date(); await briefing.load(); await weather.refresh(userAsked: true) }
+            .task { now = Date(); notices.refresh(); if briefing.loadedAt == nil { await briefing.load() } }
+            .onChange(of: scenePhase) { _, p in if p == .active { now = Date(); notices.refresh() } }
             .navigationDestination(for: AppRouter.HomeRoute.self) { route in
                 switch route {
                 case .briefing: BriefingView(model: briefing)
                 case .schedule: ScheduleView(briefing: briefing)
                 case .tasks: TasksView(briefing: briefing)
                 case .career: SentinelView()
-                case .nutrition: NutritionView().screenBackground().navigationTitle("Health & Nutrition")
+                case .nutrition: NutritionView().screenBackground().navigationTitle("Nutrition")
+                case .calendar: CalendarScreen()
+                case .notifications: NotificationsScreen()
+                case .weather: WeatherScreen()
+                case .you: YouScreen(talk: talk, call: call)
+                case .automations: AutomationsView(call: call)
+                case .insights: InsightsView()
+                case .scanBarcode: ScanBarcodeScreen()
+                case .scanMeal: ScanMealScreen()
+                case .walletStudio: WalletStudioDesignsScreen()
+                case .intelligence: IntelligenceView()
                 }
             }
         }
     }
 
-    // MARK: Sections
+    @State private var notices = NotificationCentreStore.shared
 
-    /// "Good morning, Yash" and "Sat, Dec 19, 2026", from the iPhone's local time and the saved name. Without a
-    /// name it's just "Good morning", with a one-time offer to add one.
+    private var weatherLine: String {
+        let date = now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        guard weather.isEnabled, let w = weather.current else { return date }
+        return "\(date)  ·  \(Temperature.short(w.temperature)) \(w.condition.label)"
+    }
+
     private func greeting(hour: Int) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(DayPhase.greeting(hour: hour, name: settings.displayName))
@@ -137,7 +181,7 @@ struct HomeView: View {
                                        isTracking: activity.isTracking, now: now, calendar: .current).workMinutes
         let steps = HealthKitService.shared.today.steps
         return HStack(alignment: .top, spacing: 0) {
-            Button { router.tab = .insights } label: {
+            Button { router.tab = .focus } label: {
                 StatBlock(symbol: "scope", title: "Focus") {
                     if activity.isTracking || focus > 0 {
                         HoursMinutes(minutes: Int(focus.rounded()))

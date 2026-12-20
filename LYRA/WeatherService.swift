@@ -20,6 +20,8 @@ final class WeatherService {
     private let defaults: UserDefaults
 
     private(set) var snapshot: WeatherSnapshot?
+    /// The city for the rounded forecast position (Apple's geocoder, once per new position; cached, never the exact location).
+    private(set) var placeName: String? = UserDefaults.standard.string(forKey: "weather.place")
     private(set) var status: Status
     private(set) var lastAttempt: Date?
     private var inFlight = false
@@ -47,10 +49,20 @@ final class WeatherService {
             status = .idle
             Task { await refresh(userAsked: true) }
         } else {
-            snapshot = nil; lastAttempt = nil
+            snapshot = nil; lastAttempt = nil; placeName = nil
+            defaults.removeObject(forKey: "weather.place"); defaults.removeObject(forKey: "weather.placeKey")
             defaults.removeObject(forKey: Self.cacheKey)
             status = .off
         }
+    }
+
+    private func nameThePlace(_ s: WeatherSnapshot) async {
+        let key = String(format: "%.1f,%.1f", s.latitude, s.longitude)
+        guard defaults.string(forKey: "weather.placeKey") != key else { return }
+        let marks = try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: s.latitude, longitude: s.longitude))
+        guard let city = marks?.first?.locality else { return }
+        placeName = city
+        defaults.set(city, forKey: "weather.place"); defaults.set(key, forKey: "weather.placeKey")
     }
 
     /// Refreshes if the policy allows. `userAsked` is a pull to refresh or the first time weather is turned on.
@@ -84,6 +96,7 @@ final class WeatherService {
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw OpenMeteo.Failure.malformed }
             let s = try OpenMeteo.decode(data, fetchedAt: Date())
             snapshot = s
+            Task { await nameThePlace(s) }
             defaults.set(try JSONEncoder().encode(s), forKey: Self.cacheKey)
             status = .idle
         } catch is OpenMeteo.Failure {

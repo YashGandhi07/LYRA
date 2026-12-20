@@ -143,7 +143,7 @@ struct InsightsView: View {
         Card(title: "Start tracking", symbol: "sparkles") {
             Text("Insights fills in as you use LYRA. Run a focus or study session in Automations, record time you've already spent with +, or allow Reminders and Calendar in You → Privacy & Permissions.")
                 .font(.callout).foregroundStyle(.secondary)
-            Button("Open Automations") { router.tab = .automations }.font(.subheadline.weight(.semibold)).tint(Theme.accent)
+            Button("Open Automations") { router.show(.automations) }.font(.subheadline.weight(.semibold)).tint(Theme.accent)
         }
     }
 

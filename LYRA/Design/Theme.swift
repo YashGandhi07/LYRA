@@ -12,13 +12,14 @@ import SwiftUI
 
 enum Theme {
     // Champagne: accents, the active tab, the waveform, the primary button.
-    static let accent = Color.adaptive(light: (0.478, 0.392, 0.282), dark: (0.722, 0.635, 0.514))      // #7A6448 / #B8A283
+    // Final approved design (20 Dec 2026): stone grounds, forest-green accents, charcoal type, always light.
+    static let accent = Color(red: 0.204, green: 0.286, blue: 0.173)                                   // #34492C forest
     static let accentSoft = accent
     static let champagne = Color(red: 0.675, green: 0.600, blue: 0.494)                                // #AC997E, both
     static let accentDeep = champagne
     static let violet = accent
     // Forest green: charts, rings, the selected segment.
-    static let forest = Color.adaptive(light: (0.231, 0.290, 0.243), dark: (0.231, 0.290, 0.243))      // #3B4A3E
+    static let forest = accent
     static let forestBar = Color.adaptive(light: (0.326, 0.380, 0.329), dark: (0.420, 0.490, 0.430))   // #536154
     // Muted teal: the newest reference's charts, heatmap and completion ring.
     static let teal = Color.adaptive(light: (0.251, 0.486, 0.404), dark: (0.400, 0.640, 0.560))       // #407C67
@@ -26,37 +27,37 @@ enum Theme {
     /// Heatmap steps, empty to most focused.
     static let heat: [Color] = [Color(red: 0.847, green: 0.886, blue: 0.843), Color(red: 0.616, green: 0.776, blue: 0.698),
                                 Color(red: 0.322, green: 0.576, blue: 0.490), Color(red: 0.204, green: 0.467, blue: 0.388)]
-    static let positive = Color.adaptive(light: (0.231, 0.290, 0.243), dark: (0.560, 0.647, 0.573))
+    static let positive = accent
     static let silver = Color.adaptive(light: (0.557, 0.541, 0.514), dark: (0.631, 0.620, 0.596))      // warm grey
     static let pink = accent
     static let amber = Color.adaptive(light: (0.560, 0.430, 0.240), dark: (0.800, 0.690, 0.520))       // warnings
     static let urgent = Color.adaptive(light: (0.620, 0.255, 0.204), dark: (0.851, 0.545, 0.478))      // errors only
     // Text.
-    static let ink = Color.adaptive(light: (0.122, 0.118, 0.106), dark: (0.953, 0.941, 0.918))         // #1F1E1B / #F3F0EA
-    static let muted = Color.adaptive(light: (0.463, 0.451, 0.435), dark: (0.631, 0.620, 0.596))       // #76736F / #A19E98
+    static let ink = Color(red: 0.133, green: 0.129, blue: 0.118)                                      // #22211E charcoal
+    static let muted = Color(red: 0.420, green: 0.408, blue: 0.388)                                    // #6B6863
     // Grounds.
-    static let background = Color.ground(.background, light: (0.969, 0.929, 0.886))                     // #F7EDE2 / look
+    static let background = Color(red: 0.965, green: 0.945, blue: 0.918)                               // #F6F1EA stone
     static let backgroundLow = background
-    static let card = Color.ground(.card, light: (0.973, 0.957, 0.933))                                 // raised a step
+    static let card = Color(red: 0.933, green: 0.910, blue: 0.878)                                     // #EEE8E0
     static let cardRaised = card
-    static let control = Color.ground(.control, light: (0.914, 0.875, 0.831))                           // #E9DFD4
+    static let control = Color(red: 0.906, green: 0.882, blue: 0.851)                                  // #E7E1D9
     /// The soft panel behind the cardholder on You.
-    static let panel = Color.ground(.card, light: (0.941, 0.906, 0.863))                                // #F0E7DC
-    static let cardBorder = Color.ground(.border, light: (0.894, 0.871, 0.839))                         // hairlines
+    static let panel = card
+    static let cardBorder = Color(red: 0.878, green: 0.855, blue: 0.820)                               // #E0DAD1 hairlines
     static let lavender = control                                                                       // selected fills
     static let iconWell = control
     static let userBubble = control
     static let shadow = Color.black
 
     /// Always-black ground for the Assistant, calls and the launch screen.
-    static let night = Color.ground(.background, light: nil)
+    static let night = background                                                                      // no dark screens
     static let nightLow = night
 
     static let corner: CGFloat = 18
     static let spacing: CGFloat = 14
 
     /// Kept for call sites: the primary fill is flat champagne, not a gradient.
-    static var buttonGradient: LinearGradient { LinearGradient(colors: [champagne, champagne], startPoint: .top, endPoint: .bottom) }
+    static var buttonGradient: LinearGradient { LinearGradient(colors: [accent, accent], startPoint: .top, endPoint: .bottom) }
     static var iridescent: LinearGradient { buttonGradient }
     static var waveGradient: LinearGradient { buttonGradient }
 

@@ -1,5 +1,8 @@
 import LYRAKit
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 @main
 struct LYRAApp: App {
@@ -14,6 +17,7 @@ struct LYRAApp: App {
     @State private var feed = SentinelFeed.shared
 
     static func prepareNicole() {
+        if SignatureVoice.isInstalled { SignatureVoice.prepare(); return }      // the one voice; Nicole isn't loaded
         guard NicoleEngine.isInstalled, NicoleEngine.isEnabled, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
         Task(priority: .userInitiated) { try? await NicoleEngine.shared.prepare() }     // a no-op once prepared
     }
@@ -35,6 +39,9 @@ struct LYRAApp: App {
                 .tint(Theme.accent)
                 .environment(ActivityStore.shared)
                 .environment(WeatherService.shared)
+                .environment(call)
+                .environment(HealthKitService.shared)
+                .environment(NutritionStore.shared)
         }
     }
 }
@@ -65,20 +72,20 @@ struct RootView: View {
                 VStack(spacing: 0) {
                 TabView(selection: $router.tab) {
                     Tab(value: AppRouter.Destination.home) {
-                        HomeView(talk: talk, briefing: briefing, call: call).tabPage(scheme(for: .home))
-                    } label: { Label("Home", systemImage: "house") }
+                        HomeView(talk: talk, briefing: briefing, call: call).tabPage(.light)
+                    } label: { Label("Today", systemImage: "calendar") }
+                    Tab(value: AppRouter.Destination.focus) {
+                        NavigationStack { FocusView() }.tabPage(.light)
+                    } label: { Label("Focus", systemImage: "scope") }
+                    Tab(value: AppRouter.Destination.health) {
+                        NavigationStack { HealthTabView() }.tabPage(.light)
+                    } label: { Label("Health", systemImage: "heart") }
+                    Tab(value: AppRouter.Destination.wallet) {
+                        NavigationStack { WalletHomeView() }.tabPage(.light)
+                    } label: { Label("Wallet", systemImage: "wallet.bifold") }
                     Tab(value: AppRouter.Destination.chat) {
-                        ChatView(model: talk).tabPage(.dark)
-                    } label: { Label("Assistant", systemImage: "waveform") }
-                    Tab(value: AppRouter.Destination.automations) {
-                        AutomationsView(call: call).tabPage(scheme(for: .automations))
-                    } label: { Label("Automations", systemImage: "square.3.layers.3d") }
-                    Tab(value: AppRouter.Destination.insights) {
-                        InsightsView().tabPage(.light)
-                    } label: { Label("Insights", systemImage: "chart.bar") }
-                    Tab(value: AppRouter.Destination.you) {
-                        NavigationStack { SettingsView(talk: talk, call: call) }.tabPage(.light)
-                    } label: { Label("You", systemImage: "person") }
+                        NavigationStack { AssistantHomeView(talk: talk, briefing: briefing) }.tabPage(.light)
+                    } label: { Label("LYRA", systemImage: "sparkle") }
                 }
                 #if os(iOS)
                 // Below the pages, not over them, so nothing on a page is ever hidden behind it.
@@ -136,15 +143,18 @@ struct RootView: View {
             let d = UserDefaults.standard
             if d.bool(forKey: "debugSamples") { await SentinelFeed.shared.loadSamples() }
             if d.bool(forKey: "debugNicole") { await NicoleEngine.debugMeasure(speaker: settings.makeSpeaker()) }
+            if d.bool(forKey: "debugSignature") { await SignatureVoiceProbe.run(speaker: settings.makeSpeaker()) }
             if d.integer(forKey: "debugNicoleMinutes") > 0 {   // sustained-speech energy test (Debug only)
                 let s = settings.makeSpeaker(), end = Date().addingTimeInterval(Double(min(d.integer(forKey: "debugNicoleMinutes"), 10)) * 60)
                 var n = 0, peak: UInt64 = 0, thermal = Set<String>()
-                let cpu0 = DebugUsage.cpuSeconds(), t0 = Date()
+                let cpu0 = DebugUsage.cpuSeconds(), t0 = Date(), battery0 = DebugUsage.battery()
                 while Date() < end {
                     _ = await s.speak("Here is your afternoon. You have two meetings, the first at three thirty. It will stay cloudy, with a high of four degrees, and you have walked six thousand steps so far.")
                     n += 1; peak = max(peak, DebugUsage.footprint()); thermal.insert("\(ProcessInfo.processInfo.thermalState.rawValue)")
                 }
                 let wall = Date().timeIntervalSince(t0), cpu = DebugUsage.cpuSeconds() - cpu0
+                VoiceTrace.note("loop", String(format: "%d replies in %.0f s, battery %.0f%%→%.0f%%, CPU %.0f%% of one core, peak %.0f MB, thermal %@",
+                    n, wall, battery0 * 100, DebugUsage.battery() * 100, 100 * cpu / wall, Double(peak) / 1_048_576, thermal.sorted().joined(separator: ",")))
                 print(String(format: "NICOLE loop: %d replies in %.0f s, nicole=%@, CPU %.1f s (%.1f %% of one core), peak footprint %.0f MB, thermal states %@ (0 nominal, 1 fair, 2 serious, 3 critical)",
                              n, wall, s.lastUsedNicole ? "yes" : "no", cpu, 100 * cpu / wall, Double(peak) / 1_048_576, thermal.sorted().joined(separator: ",")))
             }
@@ -230,14 +240,8 @@ struct TalkButton: View {
 extension RootView {
     /// The reference fixes each tab's appearance: Home and the Assistant are obsidian, Insights and You are ivory.
     /// Automations isn't in the reference: it follows Appearance in You → Personalisation, obsidian when that is System.
-    func scheme(for tab: AppRouter.Destination) -> ColorScheme {
-        switch tab {
-        case .home: look == LYRALook.editorial.rawValue ? .light : .dark
-        case .chat: .dark
-        case .insights, .you: .light
-        default: settings.colorScheme ?? .dark
-        }
-    }
+    /// The final design is always light: stone grounds and charcoal type on every tab.
+    func scheme(for tab: AppRouter.Destination) -> ColorScheme { .light }
 }
 
 extension View {
@@ -253,13 +257,13 @@ extension View {
 /// The reference's tab bar: flat, the page's own colour, a hairline on top, line icons with small labels; the
 /// selected tab in champagne. Drawn here because the system bar on iOS 27 floats over the page in glass.
 struct LYRATabBar: View {
-    static let height: CGFloat = 58
+    static let height: CGFloat = 70
     @Binding var selection: AppRouter.Destination
     @Environment(\.colorScheme) private var scheme
 
     static let items: [(AppRouter.Destination, String, String)] = [
-        (.home, "Home", "house"), (.chat, "Assistant", "waveform"), (.automations, "Automations", "square.3.layers.3d"),
-        (.insights, "Insights", "chart.bar"), (.you, "You", "person"),
+        (.home, "Today", "calendar"), (.focus, "Focus", "scope"), (.health, "Health", "heart"),
+        (.wallet, "Wallet", "wallet.bifold"), (.chat, "LYRA", "sparkle"),
     ]
 
     var body: some View {
@@ -268,16 +272,17 @@ struct LYRATabBar: View {
                 let on = selection == tab
                 Button { selection = tab } label: {
                     VStack(spacing: 4) {
-                        Image(systemName: symbol).symbolVariant(on ? .fill : .none)
-                            .font(.system(size: 21, weight: .light)).frame(height: 26)
-                        Text(title).font(.system(size: 10.5, weight: on ? .medium : .regular))
+                        Image(systemName: symbol)
+                            .font(.system(size: 20, weight: .light)).frame(height: 24)
+                        Text(title).font(.system(size: 12, weight: on ? .medium : .regular))
                     }
-                    // Obsidian pages: the selected tab in champagne. Ivory pages: in ink, on a soft pill (newest reference).
-                    .foregroundStyle(on ? (scheme == .dark ? Theme.accent : Theme.ink) : Theme.ink.opacity(scheme == .dark ? 0.78 : 0.82))
-                    .frame(maxWidth: .infinity, minHeight: 50)
+                    // Final design: the selected tab is a forest-green pill with a white icon and label.
+                    .foregroundStyle(on ? Color.white : Theme.ink)
+                    .frame(width: 62, height: 56)
                     .background {
-                        if on && scheme == .light { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.control).padding(.horizontal, 4) }
+                        if on { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.accent) }
                     }
+                    .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -297,6 +302,15 @@ struct LYRATabBar: View {
 #if DEBUG
 /// Debug measurements only: this process's CPU time and memory footprint.
 enum DebugUsage {
+    /// Battery level 0…1 (-1 when unknown, e.g. on the Mac). 1 % steps, so only long runs show a change.
+    @MainActor static func battery() -> Float {
+        #if os(iOS)
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        return UIDevice.current.batteryLevel
+        #else
+        return -1
+        #endif
+    }
     static func cpuSeconds() -> Double {
         var u = rusage(); getrusage(RUSAGE_SELF, &u)
         return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1_000_000

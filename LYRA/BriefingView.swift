@@ -111,9 +111,9 @@ struct BriefingView: View {
     private var playButton: some View {
         Button { Task { await model.speak(settings: settings) } } label: {
             HStack(spacing: 12) {
-                Image(systemName: model.isSpeaking ? "stop.fill" : "play.fill").font(.callout).foregroundStyle(Theme.night)
+                Image(systemName: model.isSpeaking ? "stop.fill" : "play.fill").font(.callout).foregroundStyle(Theme.accent)
                     .frame(width: 40, height: 40)
-                    .background(Color(red: 0.96, green: 0.94, blue: 0.91), in: Circle())
+                    .background(Theme.background, in: Circle())
                 VStack(alignment: .leading, spacing: 1) {
                     Text(model.isSpeaking ? "Playing…" : "Listen to your briefing").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                     Text(estimate).font(.caption).foregroundStyle(.white.opacity(0.7))
@@ -121,7 +121,7 @@ struct BriefingView: View {
                 LYRAWave(width: 70, active: model.isSpeaking).opacity(model.isSpeaking ? 1 : 0.4)
             }
             .padding(.leading, 6).padding(.trailing, 14).padding(.vertical, 6)
-            .background(Theme.control, in: Capsule())
+            .background(Theme.accent, in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(model.isSpeaking ? "Stop briefing" : "Play briefing")
