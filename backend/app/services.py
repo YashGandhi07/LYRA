@@ -28,6 +28,10 @@ def send_code(email: str, purpose: str, code: str) -> None:
         SENT.append((email, purpose, code))
     elif cfg.email_backend == "console":
         log.warning("development email to %s***: %s code %s", email[:2], purpose, code)   # never in production
+        if cfg.dev_notify:                     # development on a Mac: also show the code as a local notification
+            import subprocess
+            subprocess.run(["osascript", "-e", f'display notification "Code {code}" with title "LYRA development email"'],
+                           check=False, timeout=5)
     else:
         msg = EmailMessage()
         msg["From"], msg["To"], msg["Subject"] = cfg.smtp_from, email, SUBJECTS[purpose]

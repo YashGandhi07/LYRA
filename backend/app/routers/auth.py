@@ -63,6 +63,41 @@ def request_code(body: sc.CodeRequest, request: Request):
     return ACCEPTED
 
 
+@router.post("/email", status_code=202)
+def email_start(body: sc.EmailOnly, request: Request):
+    """Email-first sign-in: a sign-in code for an existing account, or a confirmation code that creates one (no
+    password needed; one can be added later). The answer is the same either way."""
+    _per_ip(request, "code")
+    email = sc.norm(body.email)
+    sv.limit(f"code:{email}", 5, 3600)
+    with scoped(auth=True) as s:
+        user = s.execute(select(User).where(User.email == email)).scalar()
+        if user is None:
+            s.add(User(email=email))
+            sv.issue_code(s, email, "verify_email")
+        else:
+            sv.issue_code(s, email, "login" if user.email_verified_at else "verify_email")
+    return ACCEPTED
+
+
+@router.post("/email/verify")
+def email_verify(body: sc.CodeSubmit, request: Request):
+    """The code from /email, whichever kind it was."""
+    _per_ip(request, "verify")
+    email = sc.norm(body.email)
+    if sv.check_code(email, "login", body.code):
+        kind = "login_code"
+    elif sv.check_code(email, "verify_email", body.code):
+        kind = "email_verified"
+    else:
+        raise BAD_CODE
+    with scoped(auth=True) as s:
+        user = s.execute(select(User).where(User.email == email)).scalar_one()
+        if user.email_verified_at is None:
+            user.email_verified_at = sec.now()
+        return _signed_in(s, user, body.device, request, kind)
+
+
 @router.post("/verify-email")
 def verify_email(body: sc.CodeSubmit, request: Request):
     _per_ip(request, "verify")

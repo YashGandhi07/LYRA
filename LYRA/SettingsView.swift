@@ -500,10 +500,22 @@ struct PermissionsView: View {
 struct PersonalizationView: View {
     @Environment(AppSettings.self) private var settings
     @AppStorage("you.cardholder") private var cardholderTheme = true
+    @AppStorage(LYRALook.key) private var look = LYRALook.executive.rawValue
+    @AppStorage("home.background") private var background = "toronto"
+    @AppStorage("home.briefing") private var showBriefing = true
+    @AppStorage("home.schedule") private var showSchedule = true
+    @AppStorage("home.health") private var showHealth = true
     var body: some View {
         @Bindable var settings = settings
         Form {
             Section { TextField("Your name (optional)", text: $settings.preferredName).textContentType(.givenName) } footer: { Text("Used in greetings. Stored on this device only, and kept across restarts and updates.") }
+            Section {
+                Picker("Look", selection: $look) { ForEach(LYRALook.allCases) { Text($0.name).tag($0.rawValue) } }
+                Picker("Home background", selection: $background) { Text("Toronto").tag("toronto"); Text("Minimal").tag("minimal") }
+                Toggle("Daily briefing", isOn: $showBriefing)
+                Toggle("Today's schedule", isOn: $showSchedule)
+                Toggle("Health & focus", isOn: $showHealth)
+            } header: { Text("Home") } footer: { Text("Changing the look redraws LYRA.") }
             Section {
                 Toggle("Cardholder on You", isOn: $cardholderTheme)
             } footer: { Text("Shows your LYRA cards in a leather cardholder. Turn off to show the membership card on its own.") }

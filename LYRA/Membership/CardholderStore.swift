@@ -20,7 +20,7 @@ final class CardholderStore {
     @ObservationIgnored private var working: Set<String> = []
     /// Bumped when a processed picture becomes ready, so views redraw with it.
     private(set) var revision = 0
-    @ObservationIgnored private var sealedButUnreadable = false
+    @ObservationIgnored private(set) var sealedButUnreadable = false
 
     init(directory: URL? = nil) {
         let base = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("LYRA")

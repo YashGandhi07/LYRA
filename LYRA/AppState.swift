@@ -64,7 +64,13 @@ final class AppSettings {
 
     var onboardingComplete: Bool { didSet { d.set(onboardingComplete, forKey: "onboardingComplete") } }
     /// Saved as typed (so editing in Settings feels normal) and read back normalised on the next launch.
-    var preferredName: String { didSet { d.set(String(preferredName.prefix(UserName.maxLength)), forKey: "preferredName") } }
+    /// Saved on the device (kept across restarts and updates) and, when signed in, in the account profile.
+    var preferredName: String {
+        didSet {
+            d.set(String(preferredName.prefix(UserName.maxLength)), forKey: "preferredName")
+            if preferredName != oldValue { let n = preferredName; Task { @MainActor in AccountClient.shared.localNameChanged(n) } }
+        }
+    }
     var voiceIdentifier: String? { didSet { d.set(voiceIdentifier, forKey: "voiceIdentifier") } }
     var speechRate: Double { didSet { d.set(speechRate, forKey: "speechRate") } }
     var appearance: Appearance { didSet { d.set(appearance.rawValue, forKey: "appearance") } }

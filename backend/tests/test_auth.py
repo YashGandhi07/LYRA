@@ -221,3 +221,31 @@ def test_apple_does_not_take_over_an_existing_email(client, account, monkeypatch
     r = client.post("/v1/auth/apple", json={"identity_token": _apple_token(key, sub="999.x", email="taken@example.com")})
     me = client.get("/v1/me", headers=bearer(r.json())).json()
     assert me["email"] is None
+
+
+def test_email_first_creates_then_signs_in(client):
+    r = client.post("/v1/auth/email", json={"email": "first@example.com"})
+    assert r.status_code == 202
+    t = client.post("/v1/auth/email/verify", json={"email": "first@example.com", "code": last_code("first@example.com", "verify_email")}).json()
+    me = client.get("/v1/me", headers=bearer(t)).json()
+    assert me["email_verified"] and not me["has_password"]
+    # second time: a sign-in code, same answer
+    assert client.post("/v1/auth/email", json={"email": "first@example.com"}).json() == r.json()
+    t2 = client.post("/v1/auth/email/verify", json={"email": "first@example.com", "code": last_code("first@example.com", "login")})
+    assert t2.status_code == 200
+    # a passwordless account can add a password, then sign in with it
+    assert client.post("/v1/me/password", headers=bearer(t), json={"new_password": "added later passphrase"}).status_code == 200
+    assert client.post("/v1/auth/login", json={"email": "first@example.com", "password": "added later passphrase"}).status_code == 200
+
+
+def test_register_cannot_set_password_on_someone_elses_passwordless_account(client):
+    client.post("/v1/auth/email", json={"email": "owner@example.com"})
+    client.post("/v1/auth/email/verify", json={"email": "owner@example.com", "code": last_code("owner@example.com", "verify_email")})
+    client.post("/v1/auth/register", json={"email": "owner@example.com", "password": "attacker passphrase"})
+    assert client.post("/v1/auth/login", json={"email": "owner@example.com", "password": "attacker passphrase"}).status_code == 401
+
+
+def test_email_verify_wrong_code(client):
+    client.post("/v1/auth/email", json={"email": "x@example.com"})
+    good = last_code("x@example.com", "verify_email")
+    assert client.post("/v1/auth/email/verify", json={"email": "x@example.com", "code": "000000" if good != "000000" else "111111"}).status_code == 400

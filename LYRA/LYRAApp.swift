@@ -35,6 +35,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var phase
     @State private var inbox = CallInbox.shared
     @State private var appLock = AppLock.shared
+    @AppStorage(LYRALook.key) private var look = LYRALook.executive.rawValue
 
     var body: some View {
         @Bindable var router = router
@@ -43,7 +44,7 @@ struct RootView: View {
                 VStack(spacing: 0) {
                 TabView(selection: $router.tab) {
                     Tab(value: AppRouter.Destination.home) {
-                        HomeView(talk: talk, briefing: briefing, call: call).tabPage(.dark)
+                        HomeView(talk: talk, briefing: briefing, call: call).tabPage(scheme(for: .home))
                     } label: { Label("Home", systemImage: "house") }
                     Tab(value: AppRouter.Destination.chat) {
                         ChatView(model: talk).tabPage(.dark)
@@ -64,7 +65,7 @@ struct RootView: View {
                 #endif
                 }
             } else {
-                OnboardingView()
+                OnboardingFlow(talk: talk, call: call)
             }
         }
         .voiceCover(isPresented: $router.voiceOpen) {
@@ -102,6 +103,7 @@ struct RootView: View {
         #else
         .task { await AppSigning.scheduleReminder() }
         #endif
+        .task { await AccountClient.shared.refreshAtLaunch() }
         #if DEBUG
         .task { WalletSelfTest.runIfRequested() }
         .task {
@@ -150,9 +152,10 @@ struct RootView: View {
             }
         }
         #endif
+        .id(look)                                                // a new look redraws every ground
         .overlay { if appLock.locked { LockScreen(lock: appLock) } }
         // The window follows the selected tab, so the status bar and any sheet match the page beneath.
-        .preferredColorScheme(settings.onboardingComplete ? scheme(for: router.tab) : .dark)
+        .preferredColorScheme(settings.onboardingComplete ? scheme(for: router.tab) : .light)
         .onChange(of: phase) { _, p in
             if p == .background { appLock.wentAway() } else if p == .active { appLock.cameBack() }
         }
@@ -207,7 +210,8 @@ extension RootView {
     /// Automations isn't in the reference: it follows Appearance in You → Personalisation, obsidian when that is System.
     func scheme(for tab: AppRouter.Destination) -> ColorScheme {
         switch tab {
-        case .home, .chat: .dark
+        case .home: look == LYRALook.editorial.rawValue ? .light : .dark
+        case .chat: .dark
         case .insights, .you: .light
         default: settings.colorScheme ?? .dark
         }

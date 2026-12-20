@@ -20,12 +20,34 @@ final class AccountClient {
 
     private(set) var profile: Profile?
     private var access: String?
+
+    init() {
+        // Keychain items outlive an uninstall; the app's settings don't. A sign-in left from a previous install is
+        // removed, so a reinstall really starts signed out.
+        if !UserDefaults.standard.bool(forKey: "account.installed") {
+            Self.deleteRefresh()
+            UserDefaults.standard.set(true, forKey: "account.installed")
+        }
+    }
+
+    /// At launch: picks up the account's name and settings when signed in. Offline, the device copies stay in use.
+    func refreshAtLaunch() async {
+        guard isConfigured, hasSession else { return }
+        try? await loadProfile()
+    }
     private static let keychainAccount = "refresh-token-v1"
     private static let keychainService = "app.lyra.account"
 
     /// The server address. Empty in Release until a server is deployed; DEBUG builds can point at a development server.
     var serverURL: String {
-        get { UserDefaults.standard.string(forKey: "account.server") ?? "" }
+        get {
+            if let s = UserDefaults.standard.string(forKey: "account.server"), !s.isEmpty { return s }
+            #if DEBUG
+            // Development builds: the server on the developer's Mac (Local.xcconfig LYRA_DEV_SERVER, never committed).
+            if let s = Bundle.main.object(forInfoDictionaryKey: "LYRADevServer") as? String, s.hasPrefix("http") { return s }
+            #endif
+            return ""
+        }
         set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespaces), forKey: "account.server") }
     }
     var isConfigured: Bool { URL(string: serverURL)?.host != nil }
@@ -35,6 +57,12 @@ final class AccountClient {
 
     func register(email: String, password: String, name: String) async throws {
         _ = try await send("POST", "/v1/auth/register", ["email": email, "password": password, "display_name": name], auth: false)
+    }
+    func emailStart(email: String) async throws {
+        _ = try await send("POST", "/v1/auth/email", ["email": email], auth: false)
+    }
+    func emailVerify(email: String, code: String) async throws -> SignIn {
+        try await signIn(send("POST", "/v1/auth/email/verify", ["email": email, "code": code, "device": device], auth: false))
     }
     func requestCode(email: String, purpose: String) async throws {
         _ = try await send("POST", "/v1/auth/code", ["email": email, "purpose": purpose], auth: false)
@@ -57,7 +85,32 @@ final class AccountClient {
 
     // MARK: Account
 
-    func loadProfile() async throws { profile = try decode(Profile.self, await send("GET", "/v1/me")) }
+    func loadProfile() async throws {
+        let p = try decode(Profile.self, await send("GET", "/v1/me"))
+        profile = p
+        // The account's name wins after signing in, so a new device or a reinstall greets you by name. A name used
+        // offline before the account had one is sent up instead.
+        let local = AppSettings.shared.preferredName
+        if !p.displayName.isEmpty {
+            if p.displayName != local { syncing = true; AppSettings.shared.preferredName = p.displayName; syncing = false }
+            AppSettings.shared.nameAsked = true
+        } else if !local.isEmpty {
+            try? await updateName(local)
+        }
+    }
+
+    /// Profile edits made on the device; sent when signed in. Offline, the device copy is kept and sent at next sign-in.
+    private var syncing = false
+    func localNameChanged(_ name: String) {
+        guard !syncing, isConfigured, hasSession, let p = profile, p.displayName != name else { return }
+        Task { try? await updateName(name) }
+    }
+    func updateName(_ name: String) async throws {
+        profile = try decode(Profile.self, await send("PATCH", "/v1/me", ["display_name": String(name.prefix(60))]))
+    }
+    func updatePreferences(_ prefs: [String: Any]) async throws {
+        profile = try decode(Profile.self, await send("PATCH", "/v1/me", ["preferences": prefs]))
+    }
     func devices() async throws -> [Device] { try decode([Device].self, await send("GET", "/v1/me/sessions")) }
     func revoke(_ id: String) async throws { _ = try await send("DELETE", "/v1/me/sessions/\(id)") }
     func signOut() async {

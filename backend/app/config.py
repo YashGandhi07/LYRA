@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     apple_issuer: str = "https://appleid.apple.com"
     apple_jwks_url: str = "https://appleid.apple.com/auth/keys"
     trust_proxy_headers: bool = False
+    dev_notify: bool = False                       # console backend only: show codes as a macOS notification
 
     @model_validator(mode="after")
     def production_rules(self):
@@ -37,6 +38,8 @@ class Settings(BaseSettings):
                 raise ValueError("production needs LYRA_EMAIL_BACKEND=smtp")
             if not self.database_url.startswith("postgresql"):
                 raise ValueError("production needs PostgreSQL")
+        if self.dev_notify and self.env != "development":
+            raise ValueError("LYRA_DEV_NOTIFY is for development only")
         if self.email_backend == "memory" and self.env != "test":
             raise ValueError("the memory email backend is for tests only")
         return self

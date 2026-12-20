@@ -35,21 +35,21 @@ enum Theme {
     static let ink = Color.adaptive(light: (0.122, 0.118, 0.106), dark: (0.953, 0.941, 0.918))         // #1F1E1B / #F3F0EA
     static let muted = Color.adaptive(light: (0.463, 0.451, 0.435), dark: (0.631, 0.620, 0.596))       // #76736F / #A19E98
     // Grounds.
-    static let background = Color.adaptive(light: (0.969, 0.929, 0.886), dark: (0.063, 0.071, 0.063)) // #F7EDE2 / #101210
+    static let background = Color.ground(.background, light: (0.969, 0.929, 0.886))                     // #F7EDE2 / look
     static let backgroundLow = background
-    static let card = Color.adaptive(light: (0.973, 0.957, 0.933), dark: (0.098, 0.102, 0.094))       // raised a step
+    static let card = Color.ground(.card, light: (0.973, 0.957, 0.933))                                 // raised a step
     static let cardRaised = card
-    static let control = Color.adaptive(light: (0.914, 0.875, 0.831), dark: (0.137, 0.141, 0.137))    // #E9DFD4 / #232423
+    static let control = Color.ground(.control, light: (0.914, 0.875, 0.831))                           // #E9DFD4
     /// The soft panel behind the cardholder on You.
-    static let panel = Color.adaptive(light: (0.941, 0.906, 0.863), dark: (0.098, 0.102, 0.094))      // #F0E7DC
-    static let cardBorder = Color.adaptive(light: (0.894, 0.871, 0.839), dark: (0.149, 0.153, 0.145))  // hairlines
+    static let panel = Color.ground(.card, light: (0.941, 0.906, 0.863))                                // #F0E7DC
+    static let cardBorder = Color.ground(.border, light: (0.894, 0.871, 0.839))                         // hairlines
     static let lavender = control                                                                       // selected fills
     static let iconWell = control
     static let userBubble = control
     static let shadow = Color.black
 
     /// Always-black ground for the Assistant, calls and the launch screen.
-    static let night = Color(red: 0.063, green: 0.071, blue: 0.063)
+    static let night = Color.ground(.background, light: nil)
     static let nightLow = night
 
     static let corner: CGFloat = 18
@@ -82,6 +82,54 @@ extension Color {
         #else
         Color(nsColor: NSColor(name: nil) { a in
             let c = a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            return NSColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
+        })
+        #endif
+    }
+}
+
+// MARK: - Looks
+
+/// The four looks from the approved personalisation reference. They change only the dark grounds (Home, the
+/// Assistant, calls); Editorial puts Home on ivory instead. Champagne accents, type and the ivory screens stay as they are.
+enum LYRALook: String, CaseIterable, Identifiable {
+    case executive, editorial, midnight, forest
+    var id: String { rawValue }
+    var name: String { rawValue.capitalized }
+    static let key = "look"
+    static var current: LYRALook { LYRALook(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .executive }
+
+    enum Ground { case background, card, control, border }
+    /// Dark values per ground. Executive is LYRA's obsidian; Midnight and Forest follow the reference's tiles.
+    func dark(_ g: Ground) -> (Double, Double, Double) {
+        switch (self, g) {
+        case (.midnight, .background): (0.071, 0.086, 0.129)      // #121621
+        case (.midnight, .card): (0.106, 0.125, 0.176)            // #1B202D
+        case (.midnight, .control): (0.145, 0.165, 0.220)
+        case (.midnight, .border): (0.165, 0.184, 0.239)
+        case (.forest, .background): (0.059, 0.110, 0.090)        // #0F1C17
+        case (.forest, .card): (0.090, 0.149, 0.125)              // #172620
+        case (.forest, .control): (0.122, 0.188, 0.161)
+        case (.forest, .border): (0.141, 0.208, 0.180)
+        case (_, .background): (0.063, 0.071, 0.063)              // #101210
+        case (_, .card): (0.098, 0.102, 0.094)
+        case (_, .control): (0.137, 0.141, 0.137)                 // #232423
+        case (_, .border): (0.149, 0.153, 0.145)
+        }
+    }
+}
+
+extension Color {
+    /// A ground that follows the chosen look when dark. With light nil it is always the dark value (night screens).
+    static func ground(_ g: LYRALook.Ground, light: (Double, Double, Double)?) -> Color {
+        #if os(iOS)
+        Color(uiColor: UIColor { t in
+            let c = (light == nil || t.userInterfaceStyle == .dark) ? LYRALook.current.dark(g) : light!
+            return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
+        })
+        #else
+        Color(nsColor: NSColor(name: nil) { a in
+            let c = (light == nil || a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua) ? LYRALook.current.dark(g) : light!
             return NSColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
         })
         #endif

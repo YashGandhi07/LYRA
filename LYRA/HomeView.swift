@@ -30,6 +30,11 @@ struct HomeView: View {
         return shown.joined(separator: ", ") + (rest > 0 ? ", and \(rest) more" : "")
     }
 
+    // Layout chosen in onboarding or You → Personalisation.
+    @AppStorage("home.briefing") private var showBriefing = true
+    @AppStorage("home.schedule") private var showSchedule = true
+    @AppStorage("home.health") private var showHealth = true
+
     var body: some View {
         @Bindable var router = router
         NavigationStack(path: $router.homePath) {
@@ -51,16 +56,20 @@ struct HomeView: View {
                         let hour = AppClock.hour(at: context.date)
                         VStack(alignment: .leading, spacing: 0) {
                             greeting(hour: hour).padding(.top, 22)
-                            BriefingHero(briefing: briefing, phase: DayPhase.at(hour: hour)).padding(.top, 20)
+                            if showBriefing { BriefingHero(briefing: briefing, phase: DayPhase.at(hour: hour)).padding(.top, 20) }
                         }
                     }
-                    stats.padding(.top, 22)
-                    Hairline().padding(.top, 18)
+                    if showHealth {
+                        stats.padding(.top, 22)
+                        Hairline().padding(.top, 18)
+                    }
                     if let why = talk.availabilityMessage {
                         Label(why, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Theme.amber).padding(.top, 14)
                     }
-                    today.padding(.top, 16)
-                    Hairline().padding(.top, 8)
+                    if showSchedule {
+                        today.padding(.top, 16)
+                        Hairline().padding(.top, 8)
+                    }
                     shortcuts.padding(.top, 4)
                     if briefing.isSimulated {
                         Text("Events and tasks are sample data until you allow Calendar and Reminders in You → Security & Privacy.")
@@ -207,6 +216,7 @@ struct HomeView: View {
 struct BriefingHero: View {
     var briefing: BriefingModel
     var phase: DayPhase = DayPhase.at(hour: AppClock.hour())
+    @AppStorage("home.background") private var background = "toronto"
     @Environment(AppSettings.self) private var settings
     @Environment(AppRouter.self) private var router
 
@@ -217,7 +227,9 @@ struct BriefingHero: View {
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            Button { router.homePath = [.briefing] } label: { CityPhoto(phase: phase) }
+            Button { router.homePath = [.briefing] } label: {
+                if background == "minimal" { Rectangle().fill(Theme.card) } else { CityPhoto(phase: phase) }
+            }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Open \(briefing.kind == .evening ? "evening review" : "daily briefing")")
             LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .center, endPoint: .bottom).allowsHitTesting(false)

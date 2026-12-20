@@ -12,6 +12,10 @@ enum WalletSelfTest {
     static func runIfRequested() {
         guard UserDefaults.standard.bool(forKey: "debugWalletSelfTest") else { return }
         var results: [String: Bool] = [:]
+        // The owner's own wallet (read only): it opened, so its key survived.
+        let own = CardholderStore.shared
+        results["own wallet readable"] = !own.sealedButUnreadable
+        results["own designs present"] = own.state.designs.count >= 2
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wallet-selftest-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
 
