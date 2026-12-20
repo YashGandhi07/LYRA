@@ -5,7 +5,7 @@ set -euo pipefail
 bin=$1
 # A missing or unreadable binary must fail, not pass silently.
 [ -f "$bin" ] && strings -a "$bin" >/dev/null || { echo "release-hooks: not a readable binary: $bin" >&2; exit 2; }
-hooks="debugTab debugSheet debugMembershipName debugUnlock debugInsights debugSamples debugCall debugCallPairing debugCallDial debugCallHangUpAfter debugCallPurpose debugCallUtterances debugVoice debugHour debugChat debugNicole debugNicoleMinutes debugHolderCard"
+hooks="debugTab debugSheet debugMembershipName debugUnlock debugInsights debugSamples debugCall debugCallPairing debugCallDial debugCallHangUpAfter debugCallPurpose debugCallUtterances debugVoice debugHour debugChat debugNicole debugNicoleMinutes debugHolderCard debugWalletSelfTest"
 found=0
 for h in $hooks; do
   if strings -a "$bin" | grep -q "$h"; then echo "FAIL: '$h' is in the Release binary" >&2; found=1; fi

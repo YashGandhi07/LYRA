@@ -103,6 +103,7 @@ struct RootView: View {
         .task { await AppSigning.scheduleReminder() }
         #endif
         #if DEBUG
+        .task { WalletSelfTest.runIfRequested() }
         .task {
             // Simulator screenshots only (launch arguments): load the labelled sample messages, then ask the
             // local career-updates question. No model call. Not in release builds.
