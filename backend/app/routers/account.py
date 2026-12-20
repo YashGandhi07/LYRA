@@ -9,6 +9,7 @@ from sqlalchemy import delete, select, update
 
 from .. import schemas as sc
 from .. import security as sec
+from .. import emails
 from .. import services as sv
 from ..config import settings
 from ..deps import Caller, caller
@@ -71,6 +72,7 @@ def change_password(body: sc.PasswordChange, request: Request, c: Caller = Depen
                                              DeviceSession.revoked_at.is_(None)).values(revoked_at=sec.now()))
     c.db.flush()
     sv.event("password_changed", c.user.id, request, c.db)
+    sv.notify(c.user.email, emails.alert_email("password_changed", c.user.display_name))
     return {"status": "ok", "detail": "Password changed. Other devices have been signed out."}
 
 
@@ -123,6 +125,7 @@ def mfa_confirm(body: sc.Code, request: Request, c: Caller = Depends(caller)):
     codes = _new_recovery(c)
     c.db.flush()
     sv.event("mfa_enabled", c.user.id, request, c.db)
+    sv.notify(c.user.email, emails.alert_email("mfa_enabled", c.user.display_name))
     return {"recovery_codes": codes, "detail": "Save these recovery codes somewhere safe. Each works once."}
 
 
@@ -135,6 +138,7 @@ def mfa_disable(body: sc.Code, request: Request, c: Caller = Depends(caller)):
     c.db.execute(delete(RecoveryCode).where(RecoveryCode.user_id == c.user.id))
     c.db.flush()
     sv.event("mfa_disabled", c.user.id, request, c.db)
+    sv.notify(c.user.email, emails.alert_email("mfa_disabled", c.user.display_name))
     return {"status": "ok"}
 
 
@@ -173,5 +177,7 @@ def delete_account(body: sc.Delete, request: Request, c: Caller = Depends(caller
             raise HTTPException(400, "Your password isn't right.")
     elif not recent:
         raise HTTPException(403, "Sign in again to delete your account.")
+    to, name = c.user.email, c.user.display_name
     c.db.delete(c.user)                   # sessions, recovery codes and the security log go with it (on delete cascade)
     c.db.flush()
+    sv.notify(to, emails.alert_email("account_deleted", name))

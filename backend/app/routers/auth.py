@@ -7,6 +7,7 @@ from sqlalchemy import select, update
 
 from .. import schemas as sc
 from .. import security as sec
+from .. import emails
 from .. import services as sv
 from ..db import scoped
 from ..deps import UNAUTHORIZED, Caller, caller
@@ -28,6 +29,10 @@ def _signed_in(s, user: User, device: sc.Device, request: Request, kind: str) ->
         return {"mfa_required": True, "mfa_token": sec.mfa_token(user.id, device.model_dump())}
     out = sv.start_session(s, user, device.model_dump())
     sv.event(kind, user.id, request, s)
+    if kind == "email_verified":
+        sv.notify(user.email, emails.welcome_email(user.display_name))
+    else:
+        sv.notify(user.email, emails.alert_email("new_sign_in", user.display_name, device.name))
     return out
 
 
@@ -170,6 +175,7 @@ def mfa(body: sc.MfaLogin, request: Request):
         if kind:
             out = sv.start_session(s, user, claims.get("dev") or {})
             sv.event(kind, uid, request, s)
+            sv.notify(user.email, emails.alert_email("new_sign_in", user.display_name, (claims.get("dev") or {}).get("name")))
             return out
     sv.event("mfa_failed", uid, request)
     raise HTTPException(401, "That code isn't right.")
@@ -208,6 +214,7 @@ def reset_password(body: sc.Reset, request: Request):
         s.execute(update(DeviceSession).where(DeviceSession.user_id == user.id, DeviceSession.revoked_at.is_(None))
                   .values(revoked_at=sec.now()))
         sv.event("password_reset", user.id, request, s)
+        sv.notify(user.email, emails.alert_email("password_reset", user.display_name))
     return {"status": "ok", "detail": "Password changed. You've been signed out everywhere."}
 
 

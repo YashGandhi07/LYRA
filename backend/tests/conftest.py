@@ -35,7 +35,7 @@ def clean(database):
     from app import services
     with database.connect() as c:
         c.execute(text("truncate users, verification_codes, rate_limits, auth_events cascade"))
-    services.SENT.clear()
+    services.SENT.clear(); services.NOTICES.clear()
     yield
 
 

@@ -10,6 +10,7 @@ from fastapi import HTTPException, Request
 from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
+from . import emails
 from . import security as sec
 from .config import settings
 from .db import scoped
@@ -18,30 +19,55 @@ from .models import AuthEvent, DeviceSession, User, VerificationCode
 log = logging.getLogger("lyra")
 SENT: list[tuple[str, str, str]] = []        # memory backend (tests only): (email, purpose, code)
 
-SUBJECTS = {"verify_email": "Verify your email for LYRA", "login": "Your LYRA sign-in code",
-            "reset_password": "Reset your LYRA password"}
+NOTICES: list[tuple[str, str]] = []      # memory backend (tests only): (email, subject) of non-code emails
 
 
-def send_code(email: str, purpose: str, code: str) -> None:
+def deliver(to: str, mail: "emails.Email") -> None:
+    """Sends one email: HTML with the star inline, plus the plain-text part."""
+    cfg = settings()
+    if cfg.email_backend == "memory":
+        return
+    if cfg.email_backend == "console":
+        log.warning("development email to %s***: %s", to[:2], mail.subject)
+        return
+    msg = emails.build(mail, cfg.smtp_from, to)
+    with smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=15) as s:
+        s.starttls()
+        if cfg.smtp_user:
+            s.login(cfg.smtp_user, cfg.smtp_password)
+        s.send_message(msg)
+
+
+def send_code(email: str, purpose: str, code: str, name: str | None = None) -> None:
     cfg = settings()
     if cfg.email_backend == "memory":
         SENT.append((email, purpose, code))
-    elif cfg.email_backend == "console":
+        return
+    if cfg.email_backend == "console":
         log.warning("development email to %s***: %s code %s", email[:2], purpose, code)   # never in production
         if cfg.dev_notify:                     # development on a Mac: also show the code as a local notification
             import subprocess
             subprocess.run(["osascript", "-e", f'display notification "Code {code}" with title "LYRA development email"'],
                            check=False, timeout=5)
-    else:
-        msg = EmailMessage()
-        msg["From"], msg["To"], msg["Subject"] = cfg.smtp_from, email, SUBJECTS[purpose]
-        msg.set_content(f"Your code is {code}. It expires in {cfg.code_minutes} minutes. "
-                        "If you didn't ask for it, you can ignore this email.")
-        with smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=10) as s:
-            s.starttls()
-            if cfg.smtp_user:
-                s.login(cfg.smtp_user, cfg.smtp_password)
-            s.send_message(msg)
+        return
+    deliver(email, emails.code_email(purpose, code, cfg.code_minutes, name))     # synchronous: a failure is reported
+
+
+def notify(to: str | None, mail: "emails.Email") -> None:
+    """Welcome and security emails: sent in the background so the request never waits on the mail server. A failed
+    send is logged (without the address) and never breaks the request."""
+    if not to:
+        return
+    if settings().email_backend == "memory":
+        NOTICES.append((to, mail.subject))
+        return
+    def run():
+        try:
+            deliver(to, mail)
+        except Exception as e:                  # noqa: BLE001
+            log.warning("notification email not sent: %s", type(e).__name__)
+    import threading
+    threading.Thread(target=run, daemon=True).start()
 
 
 def client_ip(request: Request) -> str:
@@ -80,7 +106,8 @@ def issue_code(s: Session, email: str, purpose: str) -> None:
     code = sec.new_code()
     s.add(VerificationCode(email=email, purpose=purpose, code_hash=sec.code_hash(email, purpose, code),
                            expires_at=sec.now() + timedelta(minutes=settings().code_minutes)))
-    send_code(email, purpose, code)
+    name = s.execute(select(User.display_name).where(User.email == email)).scalar()
+    send_code(email, purpose, code, name or None)
 
 
 def check_code(email: str, purpose: str, code: str) -> bool:
